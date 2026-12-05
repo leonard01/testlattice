@@ -1,0 +1,53 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,rm,readFile,readdir,writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {createHash} from "node:crypto";
+import {makeExecutionApproval} from "../../dist/execution-approval.js";
+import {quarantineExecutionStep,readExecutionQuarantine,isExecutionQuarantined} from "../../dist/execution-memory-quarantine.js";
+import {makeControlObservation,retainApprovedControls,getControlMemoryHints,classifyControlObservation} from "../../dist/control-memory.js";
+import {makeExecutionTransition,retainApprovedTransitions,getExecutionTransitionHints} from "../../dist/execution-transition-memory.js";
+const origin="https://example.test",url=origin+"/";
+const run="8f22b9ae-9d52-4bca-8293-8b9bc87025df",independent="7f22b9ae-9d52-4bca-8293-8b9bc87025df";
+const report={status:"passed",steps:["before","wrong","after"].map(id=>({id,status:"passed"}))};
+const approve=(id,runId=run)=>makeExecutionApproval(runId,report,id);
+const control=name=>makeControlObservation(url,url,{kind:"click",target:{by:"role",role:"button",name}});
+const hash=value=>createHash("sha256").update(value).digest("hex");
+const state=(name,kind)=>{const controls=[{index:0,kind,visible:true,disabled:false,nameFingerprint:hash(origin+"\0"+name)}];return {source:"execution-dom-observation",siteOrigin:origin,status:"observed",pageFingerprint:hash(url),requestedPageFingerprint:hash(url),stateFingerprint:hash(JSON.stringify(controls)),observedAt:new Date().toISOString(),controls};};
+test("quarantine excludes an incorrect step and its later observations from both memory sources",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"memory-quarantine-"));
+ try{
+  for(const [name,id,source] of [["Earlier","before",run],["Wrong","wrong",run],["Later","after",run],["Independent","after",independent]])
+    await retainApprovedControls(root,url,[control(name)],approve(id,source));
+  const transition=makeExecutionTransition(state("Wrong","button"),state("Later","heading"),origin,"Wrong");
+  await retainApprovedTransitions(root,url,[transition],approve("wrong"));
+  const requirements="Click Earlier. Click Wrong. Click Later. Click Independent.";
+  const names=async()=> (await getControlMemoryHints(root,url,requirements)).map(s=>JSON.parse(s).target.name).sort();
+  assert.deepEqual(await names(),["Earlier","Independent","Later","Wrong"]);
+  assert.equal((await getExecutionTransitionHints(root,url,"Click Wrong. Click Later.")).length,1);
+  await quarantineExecutionStep(root,url,run,"wrong");
+  await quarantineExecutionStep(root,url,run,"wrong");
+  const roots=await readExecutionQuarantine(root,url);
+  assert.equal(roots.size,1);
+  assert.ok(isExecutionQuarantined(roots,approve("after")));
+  assert.ok(!isExecutionQuarantined(roots,approve("before")));
+  assert.deepEqual(await names(),["Earlier","Independent"]);
+  assert.deepEqual(await getExecutionTransitionHints(root,url,"Click Wrong. Click Later."),[]);
+  assert.equal(await retainApprovedControls(root,url,[control("Later")],approve("after")),0);
+  assert.equal(await retainApprovedTransitions(root,url,[transition],approve("wrong")),0);
+  assert.equal(await classifyControlObservation(root,url,control("Later")),"stale");
+  await retainApprovedControls(root,url,[control("Later")],approve("after",independent));
+  await retainApprovedTransitions(root,url,[transition],approve("wrong",independent));
+  assert.deepEqual(await names(),["Earlier","Independent","Later"]);
+  assert.equal((await getExecutionTransitionHints(root,url,"Click Wrong. Click Later.")).length,1);
+  assert.equal((await readExecutionQuarantine(root,"https://other.test")).size,0);
+  const folder=join(root,"execution-memory-quarantine");
+  const path=join(folder,(await readdir(folder))[0]);
+  const raw=await readFile(path,"utf8");
+  assert.ok(!raw.includes('"wrong"'));
+  await writeFile(path,"corrupt");
+  assert.deepEqual(await names(),[]);
+  assert.deepEqual(await getExecutionTransitionHints(root,url,"Click Wrong. Click Later."),[]);
+ }finally{await rm(root,{recursive:true,force:true});}
+});

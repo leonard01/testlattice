@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Native HTML controls | Capability laboratory</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem;color:#17202a}section{border:1px solid #c9d2dd;border-radius:8px;margin:1rem 0;padding:1rem}label{display:block;margin:.5rem 0}input,select,button,textarea{font:inherit;padding:.3rem}input[type=image]{width:96px;height:32px}output{display:block} [contenteditable]{border:1px solid #999;padding:.5rem} .row{display:flex;gap:1rem;flex-wrap:wrap} [hidden]{display:none!important}</style></head>
+<body><header><h1>Native HTML controls</h1><nav><a href="/">Return to capability laboratory</a></nav><p>All standard input types are present. Use synthetic values only. State resets on reload.</p></header>
+<main>
+<section><h2>Input type inventory</h2><form id="native-form">
+<input type="hidden" name="hidden" value="hidden-fixture" data-testid="native-hidden">
+<label>Text <input type="text" name="text" data-testid="native-text"></label>
+<label>Search <input type="search" name="search" data-testid="native-search"></label>
+<label>Telephone <input type="tel" name="tel" data-testid="native-tel"></label>
+<label>Website URL <input type="url" name="url" data-testid="native-url"></label>
+<label>Email <input type="email" name="email" data-testid="native-email"></label>
+<label>Synthetic password <input type="password" name="password" autocomplete="off" data-testid="native-password"></label>
+<label>Date <input type="date" name="date" data-testid="native-date"></label>
+<label>Month <input type="month" name="month" data-testid="native-month"></label>
+<label>Week <input type="week" name="week" data-testid="native-week"></label>
+<label>Time <input type="time" name="time" data-testid="native-time"></label>
+<label>Local date and time <input type="datetime-local" name="datetime-local" data-testid="native-datetime-local"></label>
+<label>Number <input type="number" name="number" min="0" max="100" step="2" data-testid="native-number"></label>
+<label>Range <input type="range" name="range" min="0" max="10" value="5" data-testid="native-range"></label>
+<label>Colour <input type="color" name="color" value="#008080" data-testid="native-color"></label>
+<label><input type="checkbox" name="checkbox" data-testid="native-checkbox"> Accept sample terms</label>
+<fieldset><legend>Delivery</legend><label><input type="radio" name="delivery" value="normal" checked data-testid="native-radio"> Standard</label><label><input type="radio" name="delivery" value="express"> Express</label></fieldset>
+<label>Choose synthetic file <input type="file" name="file" data-testid="native-file" accept=".txt" multiple></label>
+<div class="row"><input type="submit" value="Submit native form" data-testid="native-submit"><input type="image" alt="Submit image button" data-testid="native-image" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='32'%3E%3Crect width='96' height='32' fill='%2300658c'/%3E%3Ctext x='8' y='21' fill='white'%3ESubmit%3C/text%3E%3C/svg%3E"><input type="reset" value="Reset native form" data-testid="native-reset"><input type="button" value="Native input button" data-testid="native-button"></div>
+<output role="status" id="native-status">Ready</output>
+</form></section>
+<section><h2>Dropdowns and editable content</h2>
+<label>Native single selection <select id="single-select"><optgroup label="Colours"><option value="r">Red</option><option value="g">Green</option><option value="b" disabled>Blue unavailable</option></optgroup></select></label>
+<label>Native multiple selection <select id="multiple-select" multiple size="4"><option value="a">Alpha</option><option value="b">Beta</option><option value="c">Gamma</option><option value="d" disabled>Delta unavailable</option></select></label>
+<label>Native autocomplete <input list="suggestions" id="autocomplete" placeholder="Choose a fruit"><datalist id="suggestions"><option value="Apple"><option value="Pear"><option value="Orange"></datalist></label>
+<label>Multiline notes <textarea id="native-notes"></textarea></label>
+<div aria-label="Editable note" role="textbox" contenteditable="true" id="editable" tabindex="0">Editable note</div>
+<label>Readonly field <input readonly value="Locked value"></label>
+<label>Disabled field <input disabled value="Disabled value"></label>
+<label>Required field <input required pattern="[A-Z]{3}" placeholder="Three uppercase letters"></label>
+<output id="selection-status" role="status">No selection change</output></section>
+<section><h2>Disclosure and dialogs</h2>
+<details><summary>Show additional information</summary><p>Additional information is visible</p></details>
+<button id="open-dialog">Open native modal</button><dialog id="native-dialog"><h3>Confirm sample action</h3><form method="dialog"><button value="confirm">Confirm</button><button value="cancel">Cancel</button></form></dialog><output id="dialog-status" role="status">Dialog closed</output>
+<button popovertarget="sample-popover">Toggle native popover</button><div popover id="sample-popover">Popover content <button popovertarget="sample-popover" popovertargetaction="hide">Close popover</button></div></section>
+<section><h2>Measurement and document links</h2><label>Progress <progress value="40" max="100">40%</progress></label><label>Capacity <meter min="0" max="100" value="65">65%</meter></label><a href="/next?view=details#summary">Follow details link</a> · <a href="#native-form">Jump to form</a> · <a href="/sample.txt" download>Download sample text</a> · <a href="/next" target="_blank" rel="noopener">Open new tab</a></section>
+</main><script>
+const $=id=>document.getElementById(id);
+$("native-form").addEventListener("submit",e=>{e.preventDefault();$("native-status").textContent="Native form submitted"});
+$("native-form").addEventListener("reset",()=>{$("native-status").textContent="Native form reset"});
+document.querySelector('[data-testid="native-button"]').onclick=()=>$("native-status").textContent="Native button clicked";
+for(const id of ["single-select","multiple-select","autocomplete"])$(id).addEventListener("change",()=>{$("selection-status").textContent=id+": "+($(id).multiple?[...$(id).selectedOptions].map(o=>o.value).join(","):$(id).value)});
+$("open-dialog").onclick=()=>$("native-dialog").showModal();
+$("native-dialog").addEventListener("close",()=>{$("dialog-status").textContent="Dialog result: "+$("native-dialog").returnValue});
+</script></body></html>

@@ -1,0 +1,532 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium, type Browser, type ElementHandle, type Page } from "playwright";
+import { ensureAllowedNavigation } from "./inspect.js";
+import { browserRequestDecision } from "./browser-request-policy.js";
+import { discoveryDemoAttachment, flowNativeValueInputs, flowTextInputTypes, isDiscoveryDemoAttachmentPage, sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
+
+export const discoveryLimits = { nodes: 2000, controls: 200, navigationMs: 10000, pages: 5, urlChars: 2048 } as const;
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+
+export const discoveryElementActions = {
+  button: ["Click"], link: ["Click"], textbox: ["Enter text", "Clear text"],
+  checkbox: ["Check", "Uncheck"], radio: ["Select"], dropdown: ["Select option"],
+  file: ["Upload file"], slider: ["Set value"], date: ["Select date"], time: ["Set time"],
+  number: ["Set value"], color: ["Select color"], disclosure: ["Expand", "Collapse"], switch: ["Toggle"],
+} satisfies Record<string, string[]>;
+type ElementType = keyof typeof discoveryElementActions;
+type ElementObservation = {
+  type: ElementType;
+  visible: boolean;
+  disabled: boolean;
+  readOnly: boolean;
+  flowTextEntry?: true;
+  flowNativeFormControl?: boolean;
+  flowFieldEvidence?: "text" | "username" | "password" | "blocked";
+  flowUsernameInput?: true;
+  flowFieldFingerprint?: string;
+  identityFingerprint?: string;
+  locator: { strategy: "css"; selector: string; matches: 1 };
+};
+
+/** Transient interactive controls from a single rendering. A new scan creates new IDs. */
+export async function scanPageElements(url: string, browser?: Browser) {
+  const observations: ElementObservation[] = [];
+  const report = await discoverApplication(url, browser, undefined, observations);
+  const counts = new Map<ElementType, number>();
+  const elements = observations.map(observation => {
+    const number = (counts.get(observation.type) ?? 0) + 1;
+    counts.set(observation.type, number);
+    return { ...observation, id: randomUUID(), name: observation.type + number, actions: discoveryElementActions[observation.type] };
+  });
+  return { status: report.status, elements, limitations: report.limitations, observedAt: report.observedAt,
+    requestedPageMatched: report.pageFingerprint === report.requestedPageFingerprint };
+}
+
+/** Transient, explicitly requested review material. Never part of a saved report. */
+export interface DiscoveryNameCandidate {controlIndex:number;name:string;kind:string}
+export interface DiscoveryNameReview {stateId:string;stateFingerprint:string;candidates:DiscoveryNameCandidate[]}
+export function discoveryNameReview(report:ApplicationDiscovery,candidates:DiscoveryNameCandidate[]):DiscoveryNameReview|undefined{
+ if(!report.stateFingerprint||!candidates.length)return undefined;
+ return {stateId:report.source==="guided-dom-observation"?report.pageFingerprint+"-guided-"+report.stateFingerprint:report.pageFingerprint,
+  stateFingerprint:report.stateFingerprint,candidates};
+}
+const candidateKinds=new Set(["button","link","checkbox","radio","combobox","select","textbox","input","textarea","heading","searchbox","tab","switch","summary","menuitem"]);
+function candidateName(name:string){
+ return name.length<=80&&name.split(/\s+/).length<=8&&/^[\p{L}][\p{L}\p{N} _'-]*(?:[?!:])?$/u.test(name);
+}
+export interface DiscoveredControl {
+  /** Position in this observation, NOT a stable locator or cross-state identity. */
+  index: number;
+  tag: string;
+  kind: string;
+  inputType?: string;
+  visible: boolean;
+  disabled: boolean;
+  editable: boolean;
+  container?: string;
+  /** Local observation fingerprint; names and option values are never persisted. */
+  nameFingerprint?: string;
+  optionCount?: number;
+  link?: { scope: "same-origin" | "external" | "unsupported"; destinationFingerprint?: string };
+}
+export interface ApplicationDiscovery {
+  schemaVersion: 1;
+  source: "read-only-dom-observation" | "guided-dom-observation" | "execution-dom-observation";
+  /** Structural observation identity, not a proof of semantic state equality. */
+  stateFingerprint?: string;
+  siteOrigin: string;
+  /** Exact requested entry, distinct from an observed redirect destination. */
+  requestedPageFingerprint: string;
+  pageFingerprint: string;
+  observedAt: string;
+  status: "observed" | "partial" | "blocked" | "unavailable";
+  documentStatus: number | null;
+  controls: DiscoveredControl[];
+  scannedNodes: number;
+  frameCount: number;
+  openShadowRootCount: number;
+  blockedRequests: number;
+  pageErrors: number;
+  limitations: string[];
+}
+
+/**
+ * Explicitly requested single-page inventory. Does not call a model, execute
+ * a test, follow links, fill fields, submit forms or replay existing scripts.
+ * GET/HEAD are not a guarantee of side-effect-free application behavior.
+ * Like the existing browser policy, this is not a network sandbox.
+ */
+export async function discoverApplication(baseURL: string, suppliedBrowser?: Browser, reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[]): Promise<ApplicationDiscovery> {
+  const entry = ensureAllowedNavigation(baseURL, new URL(baseURL));
+  const report: ApplicationDiscovery = {
+    schemaVersion:1,source:"read-only-dom-observation",siteOrigin:entry.origin,
+    requestedPageFingerprint:hash(entry.href),pageFingerprint:hash(entry.href),observedAt:new Date().toISOString(),
+    status:"unavailable",documentStatus:null,controls:[],scannedNodes:0,
+    frameCount:0,openShadowRootCount:0,blockedRequests:0,pageErrors:0,
+    limitations:elements?[]:["Single initial page/state only; links are inventoried, not followed.",
+      "Names and destinations are fingerprints; no raw field values, page text or DOM are retained.",
+      "Control kinds are DOM-derived candidates, not verified accessible roles or executable locators."],
+  };
+  const browser = suppliedBrowser ?? await chromium.launch();
+  try {
+    const context = await browser.newContext({serviceWorkers:"block",acceptDownloads:false});
+    try {
+      await context.route("**/*", route=>{
+        const request=route.request();
+        if(!["GET","HEAD"].includes(request.method().toUpperCase()) ||
+            browserRequestDecision(request,entry.origin)==="blocked"){
+          report.blockedRequests++;
+          return route.abort("blockedbyclient");
+        }
+        return route.fallback();
+      });
+      // Do not allow a page to send application commands via WebSockets.
+      await context.routeWebSocket("**/*",socket=>{report.blockedRequests++;socket.close();});
+      const page=await context.newPage();
+      page.on("pageerror",()=>{report.pageErrors++;});
+      const response=await page.goto(entry.href,{waitUntil:"domcontentloaded",timeout:discoveryLimits.navigationMs});
+      report.documentStatus=response?.status()??null;
+      if(new URL(page.url()).origin!==entry.origin){
+        report.status="blocked";report.limitations.push("Navigation left the approved origin.");return report;
+      }
+      if(report.documentStatus!==null&&report.documentStatus>=400){
+        report.status="blocked";report.limitations.push("The document returned an HTTP error; no controls were learned.");return report;
+      }
+      report.pageFingerprint=hash(page.url());
+      const redirected=report.pageFingerprint!==report.requestedPageFingerprint;
+      if(redirected)report.limitations.push("The requested URL resolved to a different URL; the requested page was not directly observed.");
+      await inventoryPage(page,report,page.url(),reviewCandidates,elements);
+      return report;
+    } catch {
+      report.limitations.push("Navigation or DOM inspection did not complete; no controls were learned.");
+      report.controls=[];elements?.splice(0);report.status="unavailable";return report;
+    } finally {await context.close();}
+  } finally {if(!suppliedBrowser)await browser.close();}
+}
+
+const flowIdentityFingerprint = (url: string, evidence: string) => hash(JSON.stringify(["saved-control/v1", url, evidence]));
+
+/** Shared read-only DOM inspection for the original scan and the pinned live target. */
+async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinnedTarget?: ElementHandle) {
+      return page.evaluate(async ({nodes,controls,elementScan,pinnedTarget,flowTextInputTypes,sensitiveFlowAutocomplete,flowNativeValueInputs,demoFileInputId})=>{
+        const knownRoles=new Set(["button","link","checkbox","radio","combobox","listbox","option","textbox","searchbox","slider","spinbutton","switch","tab","tabpanel","menu","menuitem","tree","treeitem","grid","gridcell","row","list","listitem","article","group","dialog","alertdialog","status","alert","tooltip","heading","progressbar","navigation","region","img","table"]);
+        const selector="button,input:not([type=hidden]),select,textarea,a[href],area[href],summary,details,[role],[contenteditable]:not([contenteditable=false]),[tabindex],h1,h2,h3,h4,h5,h6,output,progress,meter";
+        const types=new Set(["button","checkbox","color","date","datetime-local","email","file","image","month","number","password","radio","range","reset","search","submit","tel","text","time","url","week"]);
+        const elementRoles = new Map<string, ElementType>([
+          ["button", "button"], ["link", "link"], ["textbox", "textbox"], ["searchbox", "textbox"],
+          ["checkbox", "checkbox"], ["radio", "radio"], ["combobox", "dropdown"], ["slider", "slider"],
+          ["spinbutton", "number"], ["switch", "switch"],
+        ]);
+        function classifyElement(node: HTMLElement, tag: string, role: string): ElementType | undefined {
+          if (node instanceof HTMLInputElement) {
+            const type = node.type;
+            if (["button", "submit", "reset", "image"].includes(type)) return "button";
+            if (["text", "email", "password", "search", "tel", "url"].includes(type)) return "textbox";
+            if (["date", "datetime-local", "month", "week"].includes(type)) return "date";
+            if (type === "range") return "slider";
+            if (type === "checkbox" && role === "switch") return "switch";
+            if (type === "checkbox" || type === "radio" || type === "number" || type === "file" || type === "color" || type === "time") return type;
+            return undefined;
+          }
+          if (tag === "textarea") return "textbox";
+          if (tag === "select") return "dropdown";
+          if (tag === "button") return "button";
+          if (node.matches("a[href],area[href]")) return elementRoles.get(role) ?? "link";
+          if (tag === "summary" && node.parentElement?.matches("details")) return "disclosure";
+          if (node.hasAttribute("contenteditable") && node.isContentEditable) return "textbox";
+          return elementRoles.get(role);
+        }
+        function structuralLocator(node: HTMLElement): ElementObservation["locator"] | undefined {
+          const segments: string[] = [];
+          for (let current: Element | null = node; current; current = current.parentElement) {
+            if (segments.length >= 32) return undefined;
+            const name: string = current.localName;
+            const byType = /^[a-z][a-z0-9-]*$/.test(name);
+            let index = 1;
+            for (let sibling = current.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+              if (!byType || sibling.localName === name) index++;
+            }
+            segments.push(!current.parentElement ? "html" : byType ? `${name}:nth-of-type(${index})` : `:nth-child(${index})`);
+          }
+          const selector = segments.reverse().join(" > ");
+          if (selector.length > 1024) return undefined;
+          const matches = document.querySelectorAll(selector);
+          return matches.length === 1 && matches[0] === node ? { strategy: "css", selector, matches: 1 } : undefined;
+        }
+        function allowsFlowTextEntry(node: HTMLElement): boolean {
+          const autocomplete = (node.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
+          if (autocomplete.some(token => new RegExp(sensitiveFlowAutocomplete).test(token))) return false;
+          if (node instanceof HTMLInputElement) return flowTextInputTypes.includes(node.type);
+          return node instanceof HTMLTextAreaElement || (node.hasAttribute("contenteditable") && node.isContentEditable);
+        }
+        function fieldEvidence(node: HTMLElement): ElementObservation["flowFieldEvidence"] {
+          if (!(node instanceof HTMLInputElement)) {
+            return allowsFlowTextEntry(node) ? "text" : "blocked";
+          }
+          const tokens = (node.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
+          const sensitive = new RegExp(sensitiveFlowAutocomplete);
+          const purposes = tokens.filter(token => sensitive.test(token));
+          if (purposes.some(token => !["username", "current-password", "new-password"].includes(token))) return "blocked";
+          if (node.type === "password") return purposes.includes("username") ? "blocked" : "password";
+          if (!flowTextInputTypes.includes(node.type)) return "blocked";
+          if (purposes.some(token => token !== "username")) return "blocked";
+          return purposes.length ? "username" : "text";
+        }
+        const clip=(s:string|null|undefined)=> (s??"").trim().replace(/\s+/g," ").slice(0,180);
+        function identityText(element: Element | null) {
+          const omitted = "input,select,textarea,output,[contenteditable],script,style";
+          if (!element || element.matches(omitted)) return "";
+          const copy = element.cloneNode(true) as Element;
+          copy.querySelectorAll(omitted).forEach(node => node.remove());
+          return copy.textContent ?? "";
+        }
+        const rawLabel=(el:HTMLElement, forIdentity = false)=>{
+          const referenced=(el.getAttribute("aria-labelledby")??"").split(/\s+/).slice(0,8).map(id=>{
+            const reference = document.getElementById(id);
+            return forIdentity ? identityText(reference) : reference?.textContent ?? "";
+          }).join(" ");
+          const associated=Array.from((el as HTMLInputElement).labels??[]).slice(0,4).map(l=>{
+            const copy=l.cloneNode(true) as HTMLElement;
+            copy.querySelectorAll("input,select,textarea,button,output").forEach(n=>n.remove());
+            return forIdentity ? identityText(copy) : copy.textContent??"";
+          }).join(" ");
+          return referenced||el.getAttribute("aria-label")||associated||el.getAttribute("placeholder")||
+            (el.matches("button,a[href],summary,h1,h2,h3,h4,h5,h6")?(forIdentity ? identityText(el) : el.textContent):"")||"";
+        };
+        function identityMaterial(node: HTMLElement) {
+          const input = node instanceof HTMLInputElement;
+          const inputType = input || node instanceof HTMLButtonElement ? node.type : "";
+          const role = (node.getAttribute("role") ?? "").split(/\s+/)[0];
+          const type = classifyElement(node, node.localName, role);
+          if (!type || role.length > 64 || inputType === "password" || (node.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/)
+            .some(token => new RegExp(sensitiveFlowAutocomplete).test(token))) return;
+          const caption = !node.isContentEditable && (type === "button" || type === "link" || type === "disclosure") ? identityText(node) : "";
+          // A native radio's configured option key and an input button's caption are authored attributes.
+          // Exclude editable values, selected state and other properties that can change during a flow.
+          const fixedValue = input && ["radio", "button", "submit", "reset"].includes(inputType) ? node.getAttribute("value") : "";
+          const hints = ["id", "data-testid", "data-test", "data-qa", "name", "alt"].map(key => node.getAttribute(key))
+            .concat(rawLabel(node, true), caption, fixedValue)
+            .map(value => (value ?? "").replace(/\s+/g, " ").trim());
+          if (!hints.some(Boolean) || hints.some(value => value.length > 512)) return;
+          return JSON.stringify([node.localName, type, inputType, role, hints]);
+        }
+        if (pinnedTarget) {
+          if (!(pinnedTarget instanceof HTMLElement) || !pinnedTarget.isConnected)
+            return { kind: "identity" as const, url: location.href };
+          const key = identityMaterial(pinnedTarget);
+          if (!key) return { kind: "identity" as const, url: location.href };
+          const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
+          let node: Node | null = walker.currentNode, count = 0, matches = 0, foundTarget = false;
+          while (node && count++ < nodes) {
+            if (node === pinnedTarget) foundTarget = true;
+            if (node instanceof HTMLElement && node.localName === pinnedTarget.localName && node.matches(selector) &&
+              identityMaterial(node) === key && ++matches > 1) break;
+            node = walker.nextNode();
+          }
+          return { kind: "identity" as const, url: location.href, evidence: !node && foundTarget && matches === 1 ? key : undefined };
+        }
+        const out:Array<{tag:string;kind:string;inputType?:string;visible:boolean;disabled:boolean;editable:boolean;container?:string;name:string;optionCount?:number;href?:string}>=[];
+        const elementResults: ElementObservation[] = [];
+        const identityCounts = new Map<string, number>(), elementIdentities: (string | undefined)[] = [];
+        const fingerprintInputs: { observation: ElementObservation; data: string }[] = [];
+        let count=0,frames=0,shadows=0,overflow=false,locatorLimited=false;
+        const walker=document.createTreeWalker(document.documentElement,NodeFilter.SHOW_ELEMENT);
+        let node:Node|null=walker.currentNode;
+        while(node&&count<nodes){
+          count++;
+          if(node instanceof HTMLElement){
+            if(node.matches("iframe,frame"))frames++;
+            if(node.shadowRoot)shadows++;
+            if(node.matches(selector)){
+              const tag=node.tagName.toLowerCase();
+              const rawRole=(node.getAttribute("role")??"").split(/\s+/)[0];
+              if (elementScan) {
+                const type = classifyElement(node, tag, rawRole);
+                if (type) {
+                  const identity = identityMaterial(node);
+                  if (identity) identityCounts.set(identity, (identityCounts.get(identity) ?? 0) + 1);
+                  if (elementResults.length >= controls) overflow = true;
+                  else {
+                    const locator = structuralLocator(node);
+                    if (!locator) locatorLimited = true;
+                    else {
+                      const style = getComputedStyle(node);
+                      const purpose = type === "textbox" ? fieldEvidence(node) : undefined;
+                      const observation: ElementObservation = { type, locator,
+                        ...(type === "textbox" && allowsFlowTextEntry(node) ? { flowTextEntry: true } : {}),
+                        ...(purpose && { flowFieldEvidence: purpose }),
+                        visible: node.getClientRects().length > 0 && !["hidden", "collapse"].includes(style.visibility),
+                        disabled: node.matches(":disabled") || !!node.closest('[aria-disabled="true"],[inert]'),
+                        readOnly: node.matches('[aria-readonly="true"],input[readonly],textarea[readonly]'),
+                      };
+                      if (type === "dropdown") observation.flowNativeFormControl = node instanceof HTMLSelectElement && !node.multiple && node.size <= 1;
+                      if (type === "radio" || type === "number") observation.flowNativeFormControl = node instanceof HTMLInputElement && node.type === type;
+                      if (type === "slider" || type === "date" || type === "time" || type === "color")
+                        observation.flowNativeFormControl = node instanceof HTMLInputElement && node.type === flowNativeValueInputs[type];
+                      if (type === "switch") observation.flowNativeFormControl = node instanceof HTMLInputElement && node.type === "checkbox";
+                      if (type === "disclosure") observation.flowNativeFormControl = node.parentElement instanceof HTMLDetailsElement &&
+                        node.parentElement.querySelector(":scope > summary") === node;
+                      if (type === "file") observation.flowNativeFormControl = !!demoFileInputId && node instanceof HTMLInputElement &&
+                        node.id === demoFileInputId && !node.multiple;
+                      elementResults.push(observation);
+                      elementIdentities.push(identity);
+                      if (purpose && purpose !== "blocked" && node instanceof HTMLInputElement) {
+                        const { form, name, id, type } = node;
+                        if (form && name && Array.from(form.elements).filter(item => item.getAttribute("name") === name).length === 1)
+                          fingerprintInputs.push({ observation, data: JSON.stringify([type, id, name,
+                            form.id, form.action, form.method, form.enctype, form.target]) });
+                      }
+                    }
+                  }
+                }
+                node=walker.nextNode();continue;
+              }
+              if(out.length>=controls){overflow=true;node=walker.nextNode();continue;}
+              const type=node instanceof HTMLInputElement&&types.has(node.type)?node.type:undefined;
+              const kind=knownRoles.has(rawRole)?rawRole:tag==="input"?
+                (type==="checkbox"||type==="radio"?type:type==="range"?"slider":type==="number"?"spinbutton":
+                type&&["button","submit","reset","image"].includes(type)?"button":"input"):
+                tag==="a"||tag==="area"?"link":tag==="select"?"select":/^h[1-6]$/.test(tag)?"heading":
+                node.isContentEditable?"editable":rawRole?"other-role":tag;
+              const scope=node.parentElement?.closest("form,fieldset,li,article,tr,section,nav,dialog,[role=group],[role=row],[role=listitem]");
+              const style=getComputedStyle(node);
+              out.push({tag,kind,...(type?{inputType:type}:{}),
+                visible:node.getClientRects().length>0&&!["hidden","collapse"].includes(style.visibility),
+                disabled:node.matches(":disabled,[aria-disabled=true]"),
+                editable:node.isContentEditable||node.matches("textarea:not([readonly]):not(:disabled),input:not([readonly]):not(:disabled):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=file]):not([type=range]):not([type=color])"),
+                ...(scope?{container:scope.tagName.toLowerCase()}:{}),
+                name:clip(rawLabel(node)),
+                ...(node instanceof HTMLSelectElement?{optionCount:node.options.length}:{}),
+                ...(node instanceof HTMLAnchorElement||node instanceof HTMLAreaElement?{href:node.href}:{})});
+            }
+          }
+          node=walker.nextNode();
+        }
+        if (globalThis.crypto?.subtle) await Promise.all(fingerprintInputs.map(async ({ observation, data }) => {
+          const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
+          observation.flowFieldFingerprint = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+          if (observation.flowFieldEvidence === "text") observation.flowUsernameInput = true;
+        }));
+        return {kind:"inventory" as const,url:location.href,controls:out,count,frames,shadows,truncated:!!node||overflow,elementResults,locatorLimited,
+          identityEvidence: elementIdentities.map(key => key && !node && identityCounts.get(key) === 1 ? key : null) };
+      },{nodes:discoveryLimits.nodes,controls:discoveryLimits.controls,elementScan,pinnedTarget,flowTextInputTypes,sensitiveFlowAutocomplete,flowNativeValueInputs,
+        demoFileInputId:isDiscoveryDemoAttachmentPage(page.url()) ? discoveryDemoAttachment.inputId : undefined});
+}
+
+export async function readPinnedDiscoveryIdentity(page: Page, target: ElementHandle, url: string) {
+  const observed = await inspectDiscoveryDocument(page, false, target);
+  if (observed.kind === "identity" && observed.url === url && page.url() === url && observed.evidence)
+    return flowIdentityFingerprint(url, observed.evidence);
+}
+
+/** Shared bounded structural inventory; no DOM interaction or model call. */
+async function inventoryPage(page:Page,report:ApplicationDiscovery,expectedURL:string,reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[]):Promise<void>{
+      const snapshot=await inspectDiscoveryDocument(page, elements!==undefined);
+      if(snapshot.kind!=="inventory")throw Error("Page inventory unavailable.");
+      if(snapshot.url!==expectedURL||page.url()!==expectedURL)throw Error("Page changed during discovery.");
+      report.scannedNodes=snapshot.count;report.frameCount=snapshot.frames;report.openShadowRootCount=snapshot.shadows;
+      elements?.push(...snapshot.elementResults.map((element, index) => {
+        const evidence = snapshot.identityEvidence[index];
+        return evidence ? { ...element, identityFingerprint: flowIdentityFingerprint(expectedURL, evidence) } : element;
+      }));
+      report.controls=snapshot.controls.map(({name,href,...control},index)=>{
+        let link:DiscoveredControl["link"];
+        if(href){
+          try{
+            const url=new URL(href);
+            link=!["http:","https:"].includes(url.protocol)||url.username||url.password?{scope:"unsupported"}:
+              url.origin===report.siteOrigin?{scope:"same-origin",destinationFingerprint:hash(url.href)}:{scope:"external"};
+          }catch{link={scope:"unsupported"};}
+        }
+        return {index,...control,...(name?{nameFingerprint:hash(report.siteOrigin+"\0"+name)}:{}),...(link?{link}:{})};
+      });
+      if(reviewCandidates){
+        for(const [index,c] of snapshot.controls.entries()){
+          if(!c.visible||c.disabled||c.inputType==="password"||!candidateKinds.has(c.kind)||!candidateName(c.name))continue;
+          // Omit obvious sensitive field labels; labels may still contain private
+          // data, so review requires explicit opt-in and approval.
+          if(/password|secret|token|credit card|social security|passcode/i.test(c.name))continue;
+          if(snapshot.controls.filter(other=>other.visible&&other.name===c.name).length!==1)continue;
+          reviewCandidates.push({controlIndex:index,name:c.name,kind:c.kind});
+        }
+      }
+      if(snapshot.truncated)report.limitations.push("Inventory limit reached; additional elements may exist.");
+      if(snapshot.locatorLimited)report.limitations.push("Some controls exceeded the locator bounds.");
+      if(snapshot.frames)report.limitations.push("Child frames are not traversed.");
+      if(snapshot.shadows)report.limitations.push("Open shadow roots are detected but not traversed; closed roots are not observable.");
+      if(report.blockedRequests)report.limitations.push("Some browser requests were blocked by the discovery policy.");
+      if(report.pageErrors)report.limitations.push("Page JavaScript errors were observed.");
+      report.stateFingerprint=hash(JSON.stringify(report.controls));
+      report.status=report.requestedPageFingerprint!==report.pageFingerprint||snapshot.truncated||snapshot.locatorLimited||snapshot.frames||snapshot.shadows||report.blockedRequests||report.pageErrors?"partial":"observed";
+
+}
+
+/** Explicit capture of the current human-guided state. The operator, not the
+ * agent, navigates and authenticates. Never collect browser storage or values.
+ */
+export async function captureGuidedDiscovery(page:Page,approvedOrigin:string,documentStatus:number|null,reviewCandidates?:DiscoveryNameCandidate[]):Promise<ApplicationDiscovery>{
+  const url=page.url();
+  const destination=ensureAllowedNavigation(url,new URL(approvedOrigin));
+  const fingerprint=hash(destination.href);
+  const report:ApplicationDiscovery={
+    schemaVersion:1,source:"guided-dom-observation",siteOrigin:destination.origin,
+    requestedPageFingerprint:fingerprint,pageFingerprint:fingerprint,observedAt:new Date().toISOString(),
+    status:"unavailable",documentStatus,controls:[],scannedNodes:0,frameCount:0,openShadowRootCount:0,
+    blockedRequests:0,pageErrors:0,
+    limitations:["Human-guided current state only; authentication status is not independently verified.",
+      "Names and destinations are fingerprints; no entered values, browser storage or raw DOM are retained.",
+      "Structural fingerprints are not proof that application states are equivalent.",
+      "Control kinds are DOM-derived candidates, not verified executable locators."],
+  };
+  if(documentStatus!==null&&documentStatus>=400){
+    report.status="blocked";report.limitations.push("The document returned an HTTP error; no controls were learned.");return report;
+  }
+  try{
+    await inventoryPage(page,report,url,reviewCandidates);
+    if(documentStatus===null){
+      report.status="partial";report.limitations.push("No matching document response was observed for this state.");
+    }
+  }catch{
+    report.status="unavailable";report.controls=[];
+    report.limitations.push("The current page changed or could not be inspected; no controls were learned.");
+  }
+  return report;
+}
+
+/** Reuse the bounded inventory without representing an execution as a
+ * human-guided capture. Execution evidence is persisted separately.
+ */
+export async function captureExecutionDiscovery(page:Page,approvedOrigin:string,documentStatus:number|null):Promise<ApplicationDiscovery>{
+ const observation=await captureGuidedDiscovery(page,approvedOrigin,documentStatus);
+ return {...observation,source:"execution-dom-observation",limitations:[
+  "Current state observed during execution, not a human-attested transition.",
+  ...observation.limitations.slice(1)
+ ]};
+}
+
+/** Latest observation per exact page; no merge into generation memory yet. */
+export async function saveApplicationDiscovery(workspace:string,report:ApplicationDiscovery):Promise<string>{
+  if(report.source==="execution-dom-observation")throw Error("Execution observations must use the separate execution evidence store.");
+  if(!["observed","partial"].includes(report.status))throw new Error("Only completed DOM observations can be saved");
+  if(!/^[a-f0-9]{64}$/.test(report.pageFingerprint)||new URL(report.siteOrigin).origin!==report.siteOrigin)throw new Error("Invalid discovery scope");
+  const folder=join(workspace,"application-discovery",hash(report.siteOrigin));
+  await mkdir(folder,{recursive:true});
+  // Separate guided states from ordinary unauthenticated URL observations.
+  const state=report.stateFingerprint;
+  if(report.source==="guided-dom-observation"&&(!state||!/^[a-f0-9]{64}$/.test(state)))
+    throw Error("Guided observation requires a structural fingerprint.");
+  const filename=report.source==="guided-dom-observation"?report.pageFingerprint+"-guided-"+state+".json":report.pageFingerprint+".json";
+  const path=join(folder,filename),temporary=path+"."+randomUUID()+".tmp";
+  try{await writeFile(temporary,JSON.stringify(report,null,2)+"\n",{mode:0o600});await rename(temporary,path);}
+  finally{await unlink(temporary).catch(()=>{});}
+  return path;
+}
+
+/** Validate the entire user-supplied list before any browser opens.
+ * Root-relative paths are literal site paths, including "/" (not the
+ * special test-script navigation shorthand). Preserve exact query/hash.
+ */
+export function discoveryPageURLs(baseURL: string, additionalURLs: unknown): string[] {
+  const base=ensureAllowedNavigation(baseURL,new URL(baseURL));
+  if(base.href.length>discoveryLimits.urlChars)throw new Error("Application URL is too long.");
+  if(!Array.isArray(additionalURLs)||additionalURLs.length>=discoveryLimits.pages)
+    throw new Error("Supply at most "+(discoveryLimits.pages-1)+" additional pages.");
+  const urls=[base.href];
+  for(const [index,raw] of additionalURLs.entries()){
+    if(typeof raw!=="string"||!raw.trim()||raw.length>discoveryLimits.urlChars)
+      throw new Error("Invalid additional URL at line "+(index+1)+".");
+    const value=raw.trim();
+    if(!/^https?:\/\//i.test(value)&&!/^\/(?!\/)/.test(value))
+      throw new Error("Use a full HTTP(S) URL or root-relative path at line "+(index+1)+".");
+    let destination:URL;
+    try{
+      destination=new URL(value,base);
+      ensureAllowedNavigation(destination.href,base);
+      if(destination.href.length>discoveryLimits.urlChars)throw Error("length");
+    }catch{
+      throw new Error("Additional URL at line "+(index+1)+" must remain on the same application origin without credentials.");
+    }
+    if(!urls.includes(destination.href))urls.push(destination.href);
+  }
+  return urls;
+}
+
+export interface DiscoveryPageResult {
+  /** Normalized, deduplicated request position; raw URLs are not returned or stored. */
+  index: number;
+  discovery?: ApplicationDiscovery;
+  saved: boolean;
+  redirected: boolean;
+  nameReview?:DiscoveryNameReview;
+  error?: "inspection-failed" | "persistence-failed";
+}
+
+/** Each requested page has a fresh isolated context. One failed page does
+ * not prevent discovery of the remaining explicitly supplied pages.
+ */
+export async function discoverApplicationPages(workspace:string,baseURL:string,additionalURLs:unknown,suppliedBrowser?:Browser,reviewNames=false):Promise<DiscoveryPageResult[]>{
+  const urls=discoveryPageURLs(baseURL,additionalURLs);
+  const browser=suppliedBrowser??await chromium.launch();
+  const results:DiscoveryPageResult[]=[];
+  try{
+    for(const [index,url] of urls.entries()){
+      const row:DiscoveryPageResult={index,saved:false,redirected:false};
+      results.push(row);
+      const candidates:DiscoveryNameCandidate[]=[];
+      try{row.discovery=await discoverApplication(url,browser,reviewNames?candidates:undefined);}
+      catch{row.error="inspection-failed";continue;}
+      const report=row.discovery;
+      row.redirected=report.requestedPageFingerprint!==report.pageFingerprint;
+      // Do not silently replace the requested protected/canonical page with
+      // an observation of the landing page. The tester can supply it separately.
+      if(row.redirected||!["observed","partial"].includes(report.status))continue;
+      try{await saveApplicationDiscovery(workspace,report);row.saved=true;
+        if(reviewNames)row.nameReview=discoveryNameReview(report,candidates);
+      }
+      catch{row.error="persistence-failed";}
+    }
+  }finally{if(!suppliedBrowser)await browser.close();}
+  return results;
+}

@@ -1,0 +1,2577 @@
+{
+  "version": 1,
+  "asOf": "2026-11-29",
+  "sources": [
+    "https://html.spec.whatwg.org/multipage/indices.html",
+    "https://html.spec.whatwg.org/multipage/input.html",
+    "https://www.w3.org/WAI/ARIA/apg/patterns/",
+    "https://www.w3.org/TR/wai-aria/",
+    "https://playwright.dev/docs/input",
+    "https://playwright.dev/docs/locators"
+  ],
+  "scope": "Standards-based inventory; custom widgets are classified by observable interaction, state and context. No blanket support claims; unverified entries are explicit gaps. Obsolete markup tracked separately.",
+  "tags": [
+    {
+      "tag": "html",
+      "category": "document",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "head",
+      "category": "document",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "body",
+      "category": "document",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "title",
+      "category": "document",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "base",
+      "category": "document",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "link",
+      "category": "document",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "meta",
+      "category": "document",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "style",
+      "category": "document",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "script",
+      "category": "document",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "noscript",
+      "category": "document",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "template",
+      "category": "document",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "address",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "article",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "aside",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "footer",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "header",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "h1",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "h2",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "h3",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "h4",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "h5",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "h6",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "hgroup",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "main",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "nav",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "search",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "section",
+      "category": "sectioning",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "blockquote",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "dd",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "div",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "dl",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "dt",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "figcaption",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "figure",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "hr",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "li",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "menu",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "ol",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "p",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "pre",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "ul",
+      "category": "grouping",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "abbr",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "b",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "bdi",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "bdo",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "br",
+      "category": "phrasing",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "cite",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "code",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "data",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "del",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "dfn",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "em",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "i",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "ins",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "kbd",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "mark",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "q",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "rp",
+      "category": "phrasing",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "rt",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "ruby",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "s",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "samp",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "small",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "span",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "strong",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "sub",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "sup",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "time",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "u",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "var",
+      "category": "phrasing",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "wbr",
+      "category": "phrasing",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "a",
+      "category": "links",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "area",
+      "category": "links",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "map",
+      "category": "links",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "button",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "datalist",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "fieldset",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "form",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "input",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "label",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "legend",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "optgroup",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "option",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "output",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "select",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "selectedcontent",
+      "category": "forms",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "textarea",
+      "category": "forms",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "details",
+      "category": "disclosure",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "summary",
+      "category": "disclosure",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "dialog",
+      "category": "disclosure",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "meter",
+      "category": "measurement",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "progress",
+      "category": "measurement",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "caption",
+      "category": "table",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "col",
+      "category": "table",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "colgroup",
+      "category": "table",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "table",
+      "category": "table",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "tbody",
+      "category": "table",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "td",
+      "category": "table",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "tfoot",
+      "category": "table",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "th",
+      "category": "table",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "thead",
+      "category": "table",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "tr",
+      "category": "table",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "audio",
+      "category": "embedded",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "canvas",
+      "category": "embedded",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "embed",
+      "category": "embedded",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "iframe",
+      "category": "embedded",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "img",
+      "category": "embedded",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "object",
+      "category": "embedded",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "picture",
+      "category": "embedded",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "source",
+      "category": "embedded",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "track",
+      "category": "embedded",
+      "disposition": "indirect-or-structural",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "video",
+      "category": "embedded",
+      "disposition": "testable",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "slot",
+      "category": "components",
+      "disposition": "testable",
+      "fixture": "unverified"
+    }
+  ],
+  "inputs": [
+    {
+      "type": "hidden",
+      "disposition": "indirect-or-structural",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "text",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "search",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "tel",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "url",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "email",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "password",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "date",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "month",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "week",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "time",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "datetime-local",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "number",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "range",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "color",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "checkbox",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "radio",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "file",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "submit",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "image",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "reset",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    },
+    {
+      "type": "button",
+      "disposition": "testable",
+      "fixture": "native.html; independent smoke pending"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "accordion",
+      "fixture": "unverified"
+    },
+    {
+      "id": "alert",
+      "fixture": "unverified"
+    },
+    {
+      "id": "alert-dialog",
+      "fixture": "unverified"
+    },
+    {
+      "id": "breadcrumb",
+      "fixture": "unverified"
+    },
+    {
+      "id": "button",
+      "fixture": "unverified"
+    },
+    {
+      "id": "carousel",
+      "fixture": "unverified"
+    },
+    {
+      "id": "checkbox",
+      "fixture": "unverified"
+    },
+    {
+      "id": "combobox",
+      "fixture": "unverified"
+    },
+    {
+      "id": "dialog",
+      "fixture": "unverified"
+    },
+    {
+      "id": "disclosure",
+      "fixture": "unverified"
+    },
+    {
+      "id": "feed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "grid",
+      "fixture": "unverified"
+    },
+    {
+      "id": "landmarks",
+      "fixture": "unverified"
+    },
+    {
+      "id": "link",
+      "fixture": "unverified"
+    },
+    {
+      "id": "listbox",
+      "fixture": "unverified"
+    },
+    {
+      "id": "menu-menubar",
+      "fixture": "unverified"
+    },
+    {
+      "id": "menu-button",
+      "fixture": "unverified"
+    },
+    {
+      "id": "meter",
+      "fixture": "unverified"
+    },
+    {
+      "id": "radio-group",
+      "fixture": "unverified"
+    },
+    {
+      "id": "slider",
+      "fixture": "unverified"
+    },
+    {
+      "id": "multi-thumb-slider",
+      "fixture": "unverified"
+    },
+    {
+      "id": "spinbutton",
+      "fixture": "unverified"
+    },
+    {
+      "id": "switch",
+      "fixture": "unverified"
+    },
+    {
+      "id": "table",
+      "fixture": "unverified"
+    },
+    {
+      "id": "tabs",
+      "fixture": "unverified"
+    },
+    {
+      "id": "toolbar",
+      "fixture": "unverified"
+    },
+    {
+      "id": "tooltip",
+      "fixture": "unverified"
+    },
+    {
+      "id": "tree-view",
+      "fixture": "unverified"
+    },
+    {
+      "id": "treegrid",
+      "fixture": "unverified"
+    },
+    {
+      "id": "window-splitter",
+      "fixture": "unverified"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "click",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "double-click",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "right-click",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "middle-click",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "hover",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "pointer-down",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "pointer-up",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "drag-and-drop",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "coordinate-click",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "scroll",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "wheel",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "resize",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "touch-tap",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "long-press",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "swipe",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "pinch",
+      "category": "pointer",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "focus",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "blur",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "press-key",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "chord",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "type-sequentially",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "tab-navigation",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "text-selection",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "copy",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "cut",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "paste",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "composition",
+      "category": "keyboard",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "fill",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "clear",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "check",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "uncheck",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "toggle",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "select-one",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "select-many",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "deselect",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "reset",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "submit",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "validate",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "upload-file",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "set-range",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "set-color",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "native-picker",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "contenteditable",
+      "category": "forms",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "navigate",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "follow-link",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "back",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "forward",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "reload",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "open-tab",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "switch-tab",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "close-tab",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "frame-enter",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "frame-exit",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "download",
+      "category": "navigation",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "accept-dialog",
+      "category": "browser",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "dismiss-dialog",
+      "category": "browser",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "prompt-response",
+      "category": "browser",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "permission-handling",
+      "category": "browser",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "clipboard-interaction",
+      "category": "browser",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "play",
+      "category": "media",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "pause",
+      "category": "media",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "seek",
+      "category": "media",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "volume",
+      "category": "media",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "mute",
+      "category": "media",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "captions",
+      "category": "media",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "fullscreen",
+      "category": "media",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "text-exact",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "text-contains",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "text-not-contains",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "visible",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "hidden",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "absent",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "count",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "url",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "title",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "value",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "checked",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "unchecked",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "mixed",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "enabled",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "disabled",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "readonly",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "selected",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "expanded",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "collapsed",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "focused",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "attribute",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "accessible-name",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "accessible-role",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "css-property",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "bounds",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "screenshot",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "visual-match",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "download-content",
+      "category": "assertions",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "same-origin-frame",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "cross-origin-frame",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "nested-frame",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "open-shadow",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "closed-shadow",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "custom-element",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "svg",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "mathml",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "canvas",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "webgl",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "pseudo-element",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "virtualized-list",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "infinite-scroll",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "responsive-layout",
+      "category": "context",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:visible",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:hidden",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:detached",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:disabled",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:readonly",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:inert",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:covered",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:offscreen",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:moving",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:delayed",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:replaced",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:duplicate",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:ambiguous",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:stale",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:dynamic",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:accessible-name-only",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:label-associated",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:placeholder-only",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:icon-only",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:nested",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:localized",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:whitespace",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:unicode",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "id": "state:validation-error",
+      "category": "state",
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    }
+  ],
+  "legacyTags": [
+    {
+      "tag": "acronym",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "applet",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "basefont",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "bgsound",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "big",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "blink",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "center",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "dir",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "font",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "frame",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "frameset",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "isindex",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "keygen",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "listing",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "marquee",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "menuitem",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "nobr",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "noembed",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "noframes",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "param",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "plaintext",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "rb",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "rtc",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "spacer",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "strike",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "tt",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    },
+    {
+      "tag": "xmp",
+      "disposition": "legacy-assess",
+      "fixture": "unverified"
+    }
+  ],
+  "additionalDomains": [
+    "autonomous custom elements",
+    "customized built-in elements",
+    "form-associated custom elements",
+    "SVG elements",
+    "MathML elements",
+    "CSS pseudo-elements",
+    "browser-native UI",
+    "arbitrary application-defined widgets"
+  ],
+  "statusVocabulary": [
+    "unassessed",
+    "unsupported",
+    "partial",
+    "implemented-unverified",
+    "verified",
+    "not-applicable"
+  ],
+  "coverageRule": "Every entry requires disposition and independent fixture/generation/execution evidence or a documented reason for exclusion; unknown observed capability creates a new catalogue entry.",
+  "ariaRoles": [
+    {
+      "role": "button",
+      "category": "widget",
+      "explicitTarget": true,
+      "scopeTarget": false,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "checkbox",
+      "category": "widget",
+      "explicitTarget": true,
+      "scopeTarget": false,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "gridcell",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "link",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "menuitem",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "menuitemcheckbox",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "menuitemradio",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "option",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "progressbar",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "radio",
+      "category": "widget",
+      "explicitTarget": true,
+      "scopeTarget": false,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "scrollbar",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "searchbox",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "separator",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "slider",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "spinbutton",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "switch",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "tab",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "tabpanel",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "textbox",
+      "category": "widget",
+      "explicitTarget": true,
+      "scopeTarget": false,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "treeitem",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "combobox",
+      "category": "widget",
+      "explicitTarget": true,
+      "scopeTarget": false,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "grid",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "listbox",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "menu",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "menubar",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "radiogroup",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "tablist",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "tree",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "treegrid",
+      "category": "widget",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "application",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "article",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": true,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "blockquote",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "caption",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "cell",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "columnheader",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "definition",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "deletion",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "directory",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "document",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "emphasis",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "feed",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "figure",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "generic",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "group",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": true,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "heading",
+      "category": "structure",
+      "explicitTarget": true,
+      "scopeTarget": false,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "img",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "insertion",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "list",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "listitem",
+      "category": "structure",
+      "explicitTarget": true,
+      "scopeTarget": true,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "math",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "meter",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "none",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "note",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "paragraph",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "presentation",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "row",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": true,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "rowgroup",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "rowheader",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "strong",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "subscript",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "superscript",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "table",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "term",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "time",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "toolbar",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "tooltip",
+      "category": "structure",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "banner",
+      "category": "landmark",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "complementary",
+      "category": "landmark",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "contentinfo",
+      "category": "landmark",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "form",
+      "category": "landmark",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "main",
+      "category": "landmark",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "navigation",
+      "category": "landmark",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "region",
+      "category": "landmark",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "search",
+      "category": "landmark",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "alert",
+      "category": "live",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "log",
+      "category": "live",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "marquee",
+      "category": "live",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "status",
+      "category": "live",
+      "explicitTarget": true,
+      "scopeTarget": false,
+      "agentStatus": "implemented-unverified",
+      "fixture": "unverified"
+    },
+    {
+      "role": "timer",
+      "category": "live",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "alertdialog",
+      "category": "window",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    },
+    {
+      "role": "dialog",
+      "category": "window",
+      "explicitTarget": false,
+      "scopeTarget": false,
+      "agentStatus": "unassessed",
+      "fixture": "unverified"
+    }
+  ],
+  "abstractAriaRoles": [
+    {
+      "role": "command",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "composite",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "input",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "landmark",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "range",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "roletype",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "section",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "sectionhead",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "select",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "structure",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "widget",
+      "disposition": "not-applicable-as-author-role"
+    },
+    {
+      "role": "window",
+      "disposition": "not-applicable-as-author-role"
+    }
+  ]
+}

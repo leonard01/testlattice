@@ -1,0 +1,268 @@
+# TestLattice
+
+**Discover elements. Build reusable flows. Run approved tests. Investigate results.**
+
+TestLattice v0.3.0 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an optional alternative.
+
+**No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
+
+[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#030--testlattice-discovery-and-reporting)
+
+> TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
+
+## Watch the TestLattice v0.3.0 demo
+
+The 1:23 demo recording shows a genuine deterministic journey: discover controls, create and verify a flow, approve and run a test, and reopen its passing result from History.
+
+**[Watch the demonstration (1080p MP4)](https://github.com/leonard01/testlattice/releases/download/v0.3.0/TestLattice-v0.3.0-demo.mp4)** · [Download video](https://github.com/leonard01/testlattice/releases/download/v0.3.0/TestLattice-v0.3.0-demo.mp4)
+
+## Current functionality
+
+| Area | What you can do in v0.3.0 |
+| --- | --- |
+| **Discovery — Elements** | Scan one rendered page, select and name supported controls, save and recall them, rescan and review changed targets. |
+| **Discovery — Flows** | Construct and reorder supported interactions and explicit text assertions using saved elements. Save reusable page-specific flows. |
+| **Flow verification** | Execute a saved flow directly from Discovery, inspect step outcomes, correct the flow and verify again. |
+| **New Test** | Create a test from one saved flow (the default), review its resolved steps, approve and save it without AI. |
+| **Run Tests** | Select an approved test from its website catalog and execute it in Playwright Chromium. Ordinary supported tests can also run in sequential suites. |
+| **Results** | Inspect passed, failed and skipped steps, first-failure details and available expected/observed evidence. Preview and download supported single-run HTML reports. |
+| **Reports and History** | Reopen recorded executions, investigate suite failures, inspect daily pass/fail trends and calendar heatmaps. |
+| **Optional AI authoring** | Generate proposed steps from natural-language instructions using GroqCloud, review/edit drafts and use incremental reinterpretation or current-run diagnostic suggestions. |
+| **Additional tooling** | Working drafts, website-based organisation, requirements traceability, supported ordinary-script Playwright export, CLI execution and local regression commands. |
+| **Interface** | Dark, Light and System appearance and a locally hosted workspace. |
+
+Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow does not silently rewrite an approved test. The runner rejects unconfirmed target identities rather than knowingly interacting with a replacement.
+
+### Supported Discovery interactions
+
+| Element | Supported interaction |
+| --- | --- |
+| Button and eligible same-page link | Click within the saved-page boundary |
+| Eligible ordinary textbox | Enter text, clear text |
+| Checkbox | Check, uncheck |
+| Native radio button | Select radio |
+| Native single-select dropdown | Select an exact, unique enabled option label |
+| Native number and range inputs | Enter number, set slider value |
+| Native date, time and colour inputs | Set the corresponding value |
+| Native disclosure and checkbox-backed switch | Expand/collapse; turn on/off |
+| File input | Attach the bundled sample on the local prototype fixture only |
+
+**Assertions:** use **Find text** for exact visible page text, text within a selected results area, or native heading text. A blank expected value is for temporary observation, not an executable approved assertion. Discovering a control does not guarantee every interaction is supported.
+
+## Quick start
+
+Requires Node.js **22+**, npm and Playwright Chromium. Run the following in Git Bash on Windows or a shell on macOS/Linux:
+
+```bash
+git clone https://github.com/leonard01/testlattice.git
+cd testlattice
+npm ci
+npx playwright install chromium
+npm run start:demo
+```
+
+Open [TestLattice — http://127.0.0.1:3100/](http://127.0.0.1:3100/). Keep the terminal running. This starts the application and its bundled test sites together. No provider key is required.
+
+| Bundled test site | What to try |
+| --- | --- |
+| [Task list](http://127.0.0.1:3000/) | Start here for the complete tutorial below. |
+| [Element Discovery](http://127.0.0.1:3201/) | Scan, name and save page elements. |
+| [Manual flows](http://127.0.0.1:3201/flow) | Build longer sequences of supported interactions. |
+| [Native controls](http://127.0.0.1:3201/controls) | Native form control interactions. |
+| [Prototype controls](http://127.0.0.1:3201/prototype-controls) | Sliders, dates, times, colours, disclosures, switches and sample attachment. |
+| [Headings](http://127.0.0.1:3201/headings) and [Results areas](http://127.0.0.1:3201/text-areas) | Scoped text checks and failure cases. |
+| [Capability laboratory](http://127.0.0.1:3202/) | A broader range of controls, including intentionally unsupported cases. |
+| [Authentication fixture](http://127.0.0.1:3200/login) | Retained for development; dedicated Discovery authentication is disabled in v0.3.0. |
+
+Press **Ctrl+C** in the terminal to stop the demo servers. Use `npm start` to start only the review UI.
+
+## Discovery-to-Results tutorial
+
+**Goal:** add a task called `Release checklist` to the bundled task list and verify that the page reports one task, with none completed.
+
+```text
+Scan page → Save elements → Build flow → Verify flow
+    → Create test → Review and approve → Save → Run → Results → History
+```
+
+Start the demo servers using the instructions above. Open the [task list](http://127.0.0.1:3000/) in another tab and note its **Task** input and **Add** button. A fresh page shows `0 tasks, 0 completed`.
+
+### 1. Discover and save elements
+
+1. Open **Discovery → Elements**.
+2. Enter `http://127.0.0.1:3000/` in **Page URL**.
+3. Click **Scan page**.
+4. In **Found elements**, select the textbox and button corresponding to **Task** and **Add** on the fixture. Current generated names include textbox1 and button1.
+5. Name the textbox `Task input` and the button `Add task`.
+6. Click **Save selected elements**. Confirm if prompted. Both controls should appear under **Saved elements**.
+
+If a control is already saved, use its existing saved name. When repeating the tutorial, choose unique flow and test names.
+
+### 2. Build a reusable flow
+
+1. Open **Discovery → Flows**.
+2. Set **Flow page URL** to `http://127.0.0.1:3000/` and click **Load saved flows**.
+3. Click **New Flow** and name it `Add task and verify`.
+4. Use **Add step** to create these steps in order:
+
+| Step | Element | Interaction | Value / expected text |
+| --- | --- | --- | --- |
+| 1 | Task input | Enter text | Release checklist |
+| 2 | Add task | Click | — |
+| 3 | Visible page text | Find text | 1 task, 0 completed |
+
+5. Click **Save flow**.
+
+The last step is an explicit expected outcome, not a result inferred from the button click.
+
+### 3. Verify the flow
+
+1. Click **Verify with test run**.
+2. Wait for verification to finish.
+3. Confirm that all three authored steps pass.
+
+If a step fails, inspect the message, correct the flow or reviewed element as appropriate, save and verify again. Verification checks the flow without creating an approved test.
+
+### 4. Create and approve a test
+
+1. Open **New Test**.
+2. Enter `Task list - add task` in **Test name**.
+3. Set **Application URL** to `http://127.0.0.1:3000/`.
+4. Leave **Generate with** set to **Use saved flow** (the default).
+5. Select `Add task and verify` under **Saved flow to reuse**. If necessary, click **Refresh saved flows**.
+6. Click **Generate draft**. Review the opening URL, ordered actions and exact expected text.
+7. Click **Approve all steps**, then **Save Test**.
+
+The approved test is stored in the website catalog. Creating a draft from a saved flow makes no AI calls. Saving and execution are separate actions.
+
+### 5. Execute the approved test
+
+1. Open **Run Tests**.
+2. Choose `http://127.0.0.1:3000` under **Test suite (website URL)**.
+3. Choose `Task list - add task` under **Test**.
+4. Click **Run selected test** and wait for completion.
+
+### 6. Inspect the test results
+
+Expect **PASSED**, with the three authored steps in order.
+
+Inspect the exact text assertion, individual verdicts and available evidence in **Results**. Note the run ID. For a supported completed single-test report, use **Download report** to preview and save an offline HTML report.
+
+A passing result means the approved sequence and its explicit assertion passed. It does not establish that every requirement of the target website is correct.
+
+### 7. Review History and reports
+
+1. Open **Reports → Test Execution History**.
+2. Find `Task list - add task` and click **Open results**.
+3. Confirm that the run ID, verdict and steps match your completed execution.
+4. Explore **Run trends**. Repeat the test to add another real run to History.
+
+You have now completed the Discovery-to-Results journey without an AI call.
+
+### Try a deliberate failure
+
+Create a separate flow using the same controls and values, but change the final expected text to `2 tasks, 0 completed`. Save it with a different name and verify. Expect the first two steps to pass and the assertion to fail. Create a separate approved test from this flow, run it and examine its failing assertion in Results and History. Leave the original passing test unchanged.
+
+## Other test creation methods
+
+| Method | Purpose |
+| --- | --- |
+| **Use saved flow** (default) | Your own deterministic flow created from discovered controls. No AI. |
+| **Prewritten demonstration · no AI** | Load a fixed bundled task-list example without creating a flow or entering instructions. |
+| **GroqCloud · hosted AI (free tier)** | Generate proposed steps from natural-language instructions. Requires a provider key and human review. |
+
+For the prewritten example, open **New Test**, enter a unique test name and the task-list URL, choose **Prewritten demonstration · no AI**, then click **Generate draft**. Review, approve, save and run. This is a fixed example, not an AI-generated result.
+
+### GroqCloud API setup (optional)
+
+Only needed for hosted AI generation or reinterpretation. Copy the example environment file in the repository root:
+
+```bash
+cp .env.example .env
+```
+
+Obtain a key from [GroqCloud](https://console.groq.com/keys) and set your local `.env`:
+
+```dotenv
+GROQ_API_KEY=gsk_your_actual_key
+GROQ_MODEL=openai/gpt-oss-20b
+```
+
+The model setting is optional. Restart the server, choose **GroqCloud** in New Test, enter your instructions and review the proposed steps before approval. Provider quotas and errors apply. **Never commit API keys or .env files.** Already approved execution does not require AI.
+
+## Limitations and known gaps
+
+- **Single-page Discovery testing:** flows and flow-derived tests in v0.3.0 are limited to one exact saved page URL. Buttons or links that navigate to a different path, even on the same site, are unsupported. Scan accessible subpages separately; full multi-page flow composition is planned.
+- **Initial DOM only:** the bounded scanner may find existing hidden or disabled controls but cannot discover elements inserted after an interaction if absent initially. Generic names require manual identification. Query/fragment URL save and recall are restricted.
+- **Supported interactions only:** custom widgets, frames, shadow DOM and complex browser interactions are not comprehensively supported. Credential and sensitive forms are restricted. Dedicated authentication and advanced application memory are disabled.
+- **Human-controlled expectations:** AI-generated drafts require review. No guarantee of live-model quality. A passing test does not establish requirement completeness or backend correctness. Screenshots/traces are available on some execution paths, not all.
+- **Local Chromium POC:** no API, mobile or load testing, manual interaction recorder or full component composer yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
+
+See the full [v0.3.0 release notes](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+
+## What's next
+
+Small, independently validated releases are planned:
+
+| Version | Planned capability |
+| --- | --- |
+| v0.3.1 | Human-readable labels and context for discovered elements |
+| v0.3.2 | Dynamic Discovery: scan after selected interactions |
+| v0.3.3 | Reviewed page transitions and destination scanning |
+| v0.4.0 | Multiple saved flows and shared-session multi-page tests |
+| Later | Evidence playback, manual test recording, components, parameters, graphical construction, dynamic assertions and optional intelligence |
+
+These are future features, not current capabilities. See the [roadmap](ROADMAP.md) for planned development.
+
+## CLI and automation
+
+The local CLI supports ordinary JSON test execution and export. Start the bundled demo site before running the sample case.
+
+```bash
+npm run agent -- run examples/add-task.json
+npm run agent -- run examples/add-task.json --headed
+npm run agent -- export examples/add-task.json --base-url http://127.0.0.1:3000 --output generated/add-task.spec.ts
+npm run generate -- generate --provider fixture --requirements examples/requirements-task-list.md --output generated/fixture-draft.json
+```
+
+The current execution backend is Playwright. Export applies to supported ordinary tests; do not assume every Discovery flow-derived test is exportable. Local run artifacts are written to `run-results/` where applicable.
+
+## Regression testing
+
+```bash
+npm run typecheck
+npm run build
+npm run test:unit
+npm run test:smoke
+npm test
+```
+
+The deterministic v0.3.0 release checks passed 424 unit tests, 15 smoke tests and 431 browser and runner tests. These are deterministic checks, not a measurement of live AI generation reliability. The browser suite uses isolated local fixtures and independent application-effect checks.
+
+Local regression concurrency can be selected with `npm run test:low-spec`, `npm run test:parallel` or `npm run test:performance`. Run history is retained under `regression-history/`.
+
+## Documentation
+
+| Guide | Focus |
+| --- | --- |
+| [Release notes](CHANGELOG.md) | Version history, capabilities and limitations |
+| [Test review UI](docs/test-review-ui.md) | Ordinary test review and execution |
+| [Requirements generation](docs/requirements-generation.md) | Optional provider configuration |
+| [Website test suites](docs/website-test-suites.md) | Organisation and suite execution |
+| [Execution history](docs/persistent-history.md) | Recorded results and storage |
+| [Playwright export](docs/playwright-export.md) | Supported portable ordinary tests |
+| [Requirements traceability](docs/requirements-traceability.md) | Human-reviewed requirement mappings |
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| npm not recognised | Install Node.js 22+ and reopen the terminal. |
+| Chromium missing | Run `npx playwright install chromium`. |
+| Port already in use | Stop another instance of the demo or review server. |
+| Saved flow is not listed | Confirm the exact page URL and refresh saved flows. |
+| Assertion failed | Compare approved expected text with observed text and scope. |
+| Execution error | Check target identity, ambiguity, supported interactions and page boundaries. |
+| Hosted AI generation unavailable | Check provider/key/quota. Use saved flows or the prewritten demo without AI. |
+
+Feedback and reproducible defect reports are welcome through [GitHub Issues](https://github.com/leonard01/testlattice/issues). See [GitHub Releases](https://github.com/leonard01/testlattice/releases) for published versions.

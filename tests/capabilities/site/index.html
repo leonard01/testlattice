@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UI Capability Laboratory</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;margin:2rem auto;padding:0 1rem;max-width:1000px;color:#17202a}
+section{border:1px solid #c9d2dd;border-radius:8px;padding:1rem;margin:1rem 0}
+button,input,select,textarea{font:inherit;padding:.35rem;margin:.25rem}
+label{display:inline-block} [hidden]{display:none!important} .record{padding:.5rem;border:1px solid #ddd;margin:.5rem}
+</style>
+</head>
+<body>
+<h1>UI Capability Laboratory</h1>
+<p>Controlled synthetic fixture for generation and execution regression. All state is reset on page reload.</p>
+<nav><a href="/native">Native HTML controls</a> · <a href="/widgets">Custom widgets</a> · <a href="/interactions">Advanced interactions</a> · <a href="/contexts">Browser contexts</a> · <a href="/next?view=details#summary">Open details page</a></nav>
+<section aria-label="Locator laboratory"><h2>Locator laboratory</h2>
+<button data-test-id="native-button" data-testid="save-record" id="save-record">Save record</button>
+<button aria-label="Publish record">Publish</button>
+<label for="associated-input">Account name</label><input id="associated-input">
+<input aria-label="Email address" type="email">
+<input placeholder="Search records">
+<p id="plain-text">Reference text</p>
+<output role="status" aria-label="Save result" id="save-result">Not saved</output>
+</section>
+<section aria-label="Form laboratory"><h2>Form laboratory</h2>
+<form id="details-form">
+<label for="full-name">Full name</label><input id="full-name" required>
+<label for="notes">Notes</label><textarea id="notes"></textarea>
+<label><input id="subscribe" type="checkbox">Subscribe</label>
+<label><input name="delivery" value="standard" type="radio" checked>Standard delivery</label>
+<label><input name="delivery" value="express" type="radio">Express delivery</label>
+<label for="region">Region</label><select id="region"><option value="">Choose region</option><option value="north">North</option><option value="south">South</option></select>
+<button type="submit">Submit details</button><output role="status" id="form-result">Not submitted</output>
+</form>
+<label for="key-input">Keyboard field</label><input id="key-input"><output role="status" id="key-result">No key pressed</output>
+</section>
+<section aria-label="Scope laboratory"><h2>Scope laboratory</h2>
+<ul aria-label="Projects"><li class="record"><span>Project Alpha</span><button>Archive</button><label><input type="checkbox">Complete project</label></li><li class="record"><span>Project Beta</span><button>Archive</button><label><input type="checkbox">Complete project</label></li></ul>
+<article class="record"><h3>Article Alpha</h3><button>Bookmark</button></article><article class="record"><h3>Article Beta</h3><button>Bookmark</button></article>
+<table><caption>Orders</caption><tbody><tr><td>Order Alpha</td><td><button>Inspect</button></td></tr><tr><td>Order Beta</td><td><button>Inspect</button></td></tr></tbody></table>
+<div role="group" class="record"><span>Group Alpha</span><button>Activate</button></div><div role="group" class="record"><span>Group Beta</span><button>Activate</button></div>
+<output role="status" id="scope-result">No scoped action</output>
+</section>
+<section aria-label="Ambiguity laboratory"><h2>Ambiguity laboratory</h2>
+<button>Duplicate action</button><button>Duplicate action</button>
+<button>Confirm identity</button><label><input type="checkbox">Confirm identity</label>
+<div role="group"><span>Repeated container</span><button>Remove item</button></div>
+<div role="group"><span>Repeated container</span><button>Remove item</button></div>
+<p class="visibility-sample" hidden>Visibility sample</p><p class="visibility-sample">Visibility sample</p>
+<output role="status" id="ambiguity-result">No ambiguous action</output>
+</section>
+<section aria-label="Dynamic laboratory"><h2>Dynamic laboratory</h2>
+<button id="reveal-later">Reveal delayed control</button><div id="delayed-slot"></div>
+<button id="replace-control">Replace control</button><div id="replace-slot"><button id="replaceable">Original control</button></div>
+<button disabled>Disabled control</button><button hidden>Hidden control</button>
+<div class="record" role="group" id="hover-area"><span>Hover panel</span><button id="hover-control" hidden>Reveal action</button></div>
+<output role="status" id="dynamic-result">No dynamic action</output>
+</section>
+<section aria-label="Assertion laboratory"><h2>Assertion laboratory</h2>
+<p id="exact-result">Order confirmed</p><p id="contains-result">Order confirmed successfully</p>
+<p hidden>Hidden confirmation</p>
+<div class="count-sample">Count sample A</div><div class="count-sample">Count sample B</div><div class="count-sample" hidden>Count sample C</div>
+<label for="search-query">Product search</label><input id="search-query"><button id="search-products">Search products</button>
+<div id="product-results" aria-label="Product results"></div><p>Unrelated product: Backpack</p>
+</section>
+<section aria-label="Workflow laboratory"><h2>Workflow laboratory</h2>
+<form id="task-form"><label for="task-name">Task name</label><input id="task-name" required><button>Add task</button></form>
+<ul id="tasks" aria-label="Tasks"></ul><output role="status" id="task-status">0 tasks, 0 completed</output>
+</section>
+<script>
+const $=id=>document.getElementById(id);
+$("save-record").onclick=()=>$("save-result").textContent="Saved";
+$("details-form").onsubmit=e=>{e.preventDefault();$("form-result").textContent="Details submitted"};
+$("key-input").addEventListener("keydown",e=>{$("key-result").textContent=e.key===" "?"Space":e.key;});
+document.querySelectorAll('section[aria-label="Scope laboratory"] button').forEach(b=>b.onclick=()=>{$("scope-result").textContent=b.closest("li,article,tr,[role=group]").querySelector("span,h3,td").textContent+": "+b.textContent});
+document.querySelectorAll('section[aria-label="Ambiguity laboratory"] button').forEach((b,i)=>b.onclick=()=>$("ambiguity-result").textContent="Action "+(i+1));
+$("reveal-later").onclick=()=>{if($("delayed-action"))return;setTimeout(()=>{if($("delayed-action"))return;const b=document.createElement("button");b.id="delayed-action";b.textContent="Delayed action";b.onclick=()=>$("dynamic-result").textContent="Delayed action completed";$("delayed-slot").append(b)},350)};
+$("replace-control").onclick=()=>{const b=document.createElement("button");b.id="replacement";b.textContent="Replacement control";b.onclick=()=>$("dynamic-result").textContent="Replacement clicked";$("replace-slot").replaceChildren(b)};
+$("hover-area").onmouseenter=()=>$("hover-control").hidden=false;
+$("hover-area").onmouseleave=()=>$("hover-control").hidden=true;
+$("hover-control").onclick=()=>$("dynamic-result").textContent="Hover action clicked";
+$("search-products").onclick=()=>{const q=$("search-query").value.toLowerCase();$("product-results").replaceChildren();for(const name of ["Backpack","Bike light","Notebook"].filter(n=>n.toLowerCase().includes(q))){const el=document.createElement("article");el.className="product-card";el.textContent=name;$("product-results").append(el)}};
+const refresh=()=>{const rows=[...$("tasks").children];const n=rows.length;const done=rows.filter(r=>r.querySelector("input").checked).length;$("task-status").textContent=n+" "+(n===1?"task":"tasks")+", "+done+" completed"};
+$("task-form").onsubmit=e=>{e.preventDefault();const name=$("task-name").value.trim();if(!name)return;const li=document.createElement("li");const span=document.createElement("span");span.textContent=name;const label=document.createElement("label");const input=document.createElement("input");input.type="checkbox";input.setAttribute("aria-label","Complete "+name);input.onchange=refresh;label.append(input,"Complete");const btn=document.createElement("button");btn.textContent="Delete task";btn.onclick=()=>{li.remove();refresh()};li.append(span,label,btn);$("tasks").append(li);$("task-name").value="";refresh()};
+</script>
+</body>
+</html>

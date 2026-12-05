@@ -1,0 +1,2553 @@
+import { estimateModelTokens } from "./token-estimation.js";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { existsSync, type Dirent } from "node:fs";
+import { mkdir, readFile, readdir, rm, unlink, writeFile, rmdir } from "node:fs/promises";
+import { loadEnvFile } from "node:process";
+import { join, resolve, dirname, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+import { generateDraft, GeneratedDraftValidationError, InspectionAccessError, type ModelProvider } from "./generation.js";
+import { assertInstructionCoverageReviewed } from "./requirement-preservation.js";
+import { draftQualityWarnings } from "./draft-diagnostics.js";
+import { generateIncrementalProposal } from "./incremental-generation.js";
+import { fixtureProvider } from "./local-providers.js";
+import { effectiveGroqMode, requestGroq, GroqProviderError, GroqTransportError } from "./hosted-providers.js";
+import { createUsageStore, summarizeUsage, type UsageRecord } from "./ai-usage.js";
+import { createResponseCapture } from "./response-diagnostics.js";
+import { parseTestDefinition } from "./schema.js";
+import { requiresExactText } from "./assertion-repair-policy.js";
+import { assertCredentialsReviewed, unresolvedCredentialSteps } from "./credential-guard.js";
+import { getApplicationMemory, type MemorySuggestion } from "./application-memory.js";
+import { getControlMemoryContext, retainApprovedControls, classifyControlObservation, type ControlObservation } from "./control-memory.js";
+import { retainApprovedTransitions, classifyTransitionObservation, type ExecutionTransition } from "./execution-transition-memory.js";
+import { listDraftsWithDiagnostics, readDraft, saveDraft, draftSchema, deleteDraft } from "./draft-storage.js";
+import { ensureAllowedNavigation } from "./inspect.js";
+import {filterInitialMemoryHints} from "./initial-memory-validation.js";
+import { discoverApplication, saveApplicationDiscovery, discoveryPageURLs, discoverApplicationPages, discoveryLimits, scanPageElements } from "./application-discovery.js";
+import { canonicalDiscoveryPageURL, createDiscoveryElementStore, DiscoveryElementStoreError } from "./discovery-element-store.js";
+import { createManualDiscoveryFlowStore } from "./manual-discovery-flow-store.js";
+import { runMappedManualFlow, verifyManualDiscoveryFlow } from "./manual-discovery-flow-verification.js";
+import { flowRunMessage } from "./discovery-flow-run-policy.js";
+import { createSavedFlowTests, isSavedFlowTest, savedFlowTestView } from "./saved-flow-tests.js";
+import { createDiscoveryScanHistory } from "./discovery-scan-history.js";
+import { createGuidedDiscovery } from "./guided-discovery.js";
+import { readDiscoveryFlowWorkspace, saveDiscoveryFlowWorkspace, DiscoveryFlowStorageError } from "./discovery-flow-storage.js";
+import { DiscoveryCredentialVaultError } from "./discovery-credential-vault.js";
+import { createDiscoveryCredentials } from "./discovery-credentials.js";
+import { createManualDiscoveryAccounts } from "./manual-discovery-accounts.js";
+import { createManualDiscoveryCredentialStore } from "./manual-discovery-credentials.js";
+import { runManualCredentialFlow } from "./manual-credential-flow-runner.js";
+import { createDiscoveryAuth, supportsDiscoveryAuthEntry } from "./discovery-auth.js";
+import { suggestDiscoveryAuthentication } from "./discovery-auth-suggestions.js";
+import { readDiscoveryKnowledge, updateDiscoveryName, updateDiscoveryNames } from "./discovery-knowledge.js";
+import { getReconciledDiscoveryHints } from "./discovery-generation.js";
+import { searchCapturedAssertionText, searchCapturedElements, type ElementSearchEntry, type AssertionSearchEntry } from "./discovery.js";
+import { runTest, type RunOptions } from "./runner.js";
+import { renderRunReportHtml, runReportContentPolicy } from "./run-report-html.js";
+import { historySiteOf, runTrends } from "./run-trends.js";
+import {makeExecutionApproval,executionStepFingerprint} from "./execution-approval.js";
+import {makeGenerationMemoryTrace,saveGenerationMemoryTrace,readGenerationMemoryTrace,memoryTraceEntry,memoryTraceSource} from "./generation-memory-trace.js";
+import {readExecutionQuarantine,isExecutionQuarantined,quarantineExecutionStep} from "./execution-memory-quarantine.js";
+import { preflightSelectors } from "./preflight.js";
+import { generatePlaywrightSpec } from "./export.js";
+import { buildTraceabilityReport } from "./traceability.js";
+import { SAVED_NAME, websiteOrigin, websiteDirectory, listSavedFiles, findSavedFile } from "./site-storage.js";
+import type { Browser } from "playwright";
+import type { RunReport, TestDefinition } from "./domain.js";
+
+const MAX_BODY_BYTES = 110_000;
+const MAX_REQUIREMENTS_CHARS = 12_000;
+const RUN_ID = /^[a-f0-9-]{36}$/;
+const MAX_RUN_HISTORY = 1000;
+const MAX_SUITE_HISTORY = 1000;
+const HISTORY_PAGE_SIZE = 10;
+const MAX_SUITE_CASES = 10;
+const MAX_ELEMENT_EVIDENCE_RUNS = 20;
+const ELEMENT_EVIDENCE_TTL_MS = 30 * 60 * 1000;
+const advancedDiscoveryRoutes = new Set([
+  "/api/discovery-knowledge", "/api/discovery-knowledge/name", "/api/discovery-knowledge/names",
+  "/api/discover-application", "/api/discover-pages", "/api/guided-discovery/start",
+  "/api/guided-discovery/capture", "/api/guided-discovery/attest", "/api/guided-discovery/close",
+]);
+
+type RunJob = {
+  id: string;
+  fileId: string;
+  state: "running" | "finished" | "error";
+  startedAt: string;
+  outputDir: string;
+  report?: RunReport;
+  error?: string;
+  /** Short-lived DOM evidence held in memory, never included in reports. */
+  assertionSearchIndex?: Map<string, AssertionSearchEntry[]>;
+  elementSearchIndex?: { capturedAt: number; entries: Map<string, ElementSearchEntry[]> };
+  suiteId?: string;
+  baseURL?: string;
+  learning?: {capturedAt:number;controls:Map<string,ControlObservation>;transitions:Map<string,ExecutionTransition>;labels:Map<string,string>;approved:Set<string>};
+};
+
+type SuiteEntry = {
+  fileId: string;
+  title: string;
+  state: "queued" | "running" | "finished" | "error";
+  runId?: string;
+  verdict?: RunReport["status"];
+  durationMs?: number;
+  error?: string;
+};
+
+type SuiteJob = {
+  id: string;
+  state: "running" | "finished";
+  startedAt: string;
+  finishedAt?: string;
+  baseURL: string;
+  entries: SuiteEntry[];
+};
+
+function json(res: ServerResponse, status: number, data: unknown): void {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(JSON.stringify(data));
+}
+
+async function readJSON(req: IncomingMessage): Promise<unknown> {
+  if (!(req.headers["content-type"] ?? "").startsWith("application/json")) {
+    throw new Error("This endpoint requires application/json");
+  }
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of req) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    length += bytes.length;
+    if (length > MAX_BODY_BYTES) throw new Error("Request too large");
+    chunks.push(bytes);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } catch {
+    throw new Error("Invalid JSON request");
+  }
+}
+
+function localOrigin(req: IncomingMessage): boolean {
+  const host = req.headers.host ?? "";
+  const origin = req.headers.origin;
+  return /^127\.0\.0\.1:\d+$/.test(host) && (!origin || origin === "http://" + host);
+}
+
+function requestDetails(body: unknown): { baseURL: string; requirements: string; provider: "groq" | "fixture" } {
+  if (!body || typeof body !== "object") throw new Error("Expected a request object");
+  const data = body as Record<string, unknown>;
+  if (typeof data.baseURL !== "string" || !data.baseURL.trim()) {
+    throw new Error("Please enter the application URL");
+  }
+  const url = new URL(data.baseURL);
+  ensureAllowedNavigation(url.href, url);
+  if (typeof data.requirements !== "string" || !data.requirements.trim()) {
+    throw new Error("Enter a test instruction or import a requirements file");
+  }
+  if (data.requirements.length > MAX_REQUIREMENTS_CHARS) {
+    throw new Error("Requirements exceed 12,000 characters");
+  }
+  if (data.provider !== "groq" && data.provider !== "fixture") {
+    throw new Error("Choose an explicit generation provider (groq or fixture)");
+  }
+  return { baseURL: url.href, requirements: data.requirements, provider: data.provider };
+}
+
+function validatedBaseURL(raw: unknown): URL {
+  if (typeof raw !== "string") throw new Error("Application URL is required");
+  const base = new URL(raw);
+  ensureAllowedNavigation(base.href, base);
+  return base;
+}
+
+function verifyNavigations(definition: TestDefinition, base: URL): void {
+  for (const step of definition.steps) {
+    if (step.action.kind === "navigate") ensureAllowedNavigation(step.action.url, base);
+    if (step.action.kind === "assert-url") ensureAllowedNavigation(step.action.expected, base);
+  }
+}
+
+function firstFailure(report: RunReport) {
+  return report.steps.find((step) =>
+    step?.status === "assertion-failed" || step?.status === "execution-error",
+  );
+}
+
+/** Deterministic diagnostic suggestions. No AI call and no silent assertion repair. */
+export function diagnoseRun(report: RunReport): { kind: string; explanation: string; suggestion: string } {
+  if (report.status === "passed") return {
+    kind: "passed",
+    explanation: "All steps passed.",
+    suggestion: "The result shows successful execution, not proof that the scenario is complete or requirements are correct.",
+  };
+  const step = firstFailure(report);
+  const error = step?.error ?? report.error ?? "";
+  if (report.executionKind === "saved-flow") return {
+    kind: report.error ? "flow-setup" : "flow-interaction",
+    explanation: error || "The saved-flow run could not complete.",
+    suggestion: "Check the page or update the flow in Discovery, then generate and review a new test.",
+  };
+  if (report.status === "assertion-failed") return {
+    kind: "assertion-mismatch",
+    explanation: "The browser found the assertion target, but its content did not match the expected result.",
+    suggestion: "Compare expected and observed values with the requirements. Check whether an earlier action changed the page. Do not change an expectation simply to make the test pass.",
+  };
+  if (/Ambiguous intent|strict mode violation|exactly one element/i.test(error)) return {
+    kind: "ambiguous-target",
+    explanation: "The proposed target identifies multiple possible elements.",
+    suggestion: "Review the step and specify its surrounding section, role or exact target. Do not pick the first match blindly.",
+  };
+  if (/Could not resolve intent|waiting for getBy|locator\.|Timeout .* exceeded|Target closed/i.test(error)) return {
+    kind: "locator-or-timing",
+    explanation: "An interaction or target lookup could not complete.",
+    suggestion: "Check the target's role, visible text and nearby context; compare the DOM evidence and screenshot. A longer timeout only helps genuinely slow pages.",
+  };
+  if (/browserType\.launch|browser has been closed|Executable doesn't exist/i.test(error)) return {
+    kind: "environment",
+    explanation: "The browser could not launch or was unexpectedly closed.",
+    suggestion: "Check the Playwright Chromium installation and available system memory, then retry headless.",
+  };
+  return {
+    kind: "execution-error",
+    explanation: "The runner encountered an execution error that needs investigation.",
+    suggestion: "Review the first failed step, the captured error, screenshot, and Playwright trace.",
+  };
+}
+
+// Share only a small projection of a report. Arbitrary runner messages can
+// contain entered values, local paths, or URLs even when the target is ordinary.
+const savedFlowDiagnostics = new Set<string>(Object.values(flowRunMessage));
+const sensitiveReportLabel = /\b(?:login|log in|sign[ -]?in|user[ -]?name|password|passcode|passphrase|credentials?|token|secret|api[ _-]?key|authorization|bearer)\b/iu;
+const privateReportText = /[A-Za-z][A-Za-z0-9+.-]*:\/\/|www\.|[\\/][A-Za-z0-9_.~-]+[\\/]|(?:^|\s)[/\\]\S|\b[A-Z]:[\\/]|@|[A-Za-z0-9_-]{30,}|[\u0000-\u001f\u007f]/iu;
+// Descriptions of value-entry actions can include their authored inputs.
+const portableStepNameKinds = new Set(["click", "hover", "check", "uncheck", "assert-text", "assert-visible", "assert-count"]);
+
+function containsPrivateReportText(value: unknown) {
+  return typeof value === "string" && (sensitiveReportLabel.test(value) || privateReportText.test(value));
+}
+
+function shareReportText(value: unknown) {
+  return typeof value === "string" && value.length <= 500 && !containsPrivateReportText(value) ? value : undefined;
+}
+
+function failureShareDetails(report: RunReport, diagnosis: ReturnType<typeof diagnoseRun>) {
+  const step = firstFailure(report);
+  const comparable = step?.status === "assertion-failed" &&
+    (step.actionKind === "assert-text" || step.actionKind === "assert-count" || step.actionKind === "assert-visible");
+  const sensitive = [report.title, step?.description, step?.expected, step?.observed]
+    .some(containsPrivateReportText);
+  const rawError = step?.error ?? report.error;
+  const diagnostic = report.executionKind === "saved-flow"
+    ? rawError && savedFlowDiagnostics.has(rawError) ? rawError : undefined
+    : diagnosis.kind === "assertion-mismatch" && step?.observedIsDiagnostic
+      ? "The runner could not record a comparison value for this assertion."
+      : diagnosis.explanation;
+  return {
+    testName: !sensitive ? shareReportText(report.title) : undefined,
+    stepDescription: comparable && !sensitive ? shareReportText(step.description) : undefined,
+    expected: comparable && !sensitive ? shareReportText(step.expected) : undefined,
+    observed: comparable && !sensitive && !step.observedIsDiagnostic ? shareReportText(step.observed) : undefined,
+    diagnostic,
+  };
+}
+
+/**
+ * Lightweight loopback-only test review UI. No API keys are sent to the browser.
+ * Saving an approved draft never executes it. Safe for local development only:
+ * there is deliberately no public-network listener or user authentication.
+ */
+export async function createReviewServer(outputDir = "generated", suppliedBrowser?: Browser, groqOverride?: ModelProvider, discoveryVaultKey?: string,
+  authenticationDiscovery = false, { experimentalMemory = false, advancedDiscovery: guidedDiscoveryOptIn = false, manualCredentialDiscovery = false } = {}) {
+  // Only an isolated server created for tests or benchmarks can opt in.
+  const advancedDiscovery = experimentalMemory && guidedDiscoveryOptIn;
+  const authenticationDiscoveryEnabled = experimentalMemory && authenticationDiscovery;
+  // Temporary release gate: production reinterpretation is disabled; injected mock providers retain regression coverage.
+  const incrementalReinterpretationEnabled = groqOverride !== undefined;
+  const html = (await readFile(new URL("../demo/review.html", import.meta.url), "utf8")).replace(
+    "const incrementalReinterpretationEnabled = false;",
+    "const incrementalReinterpretationEnabled = " + incrementalReinterpretationEnabled + ";",
+  ).replace("const authenticationDiscoveryEnabled = false;", "const authenticationDiscoveryEnabled = " + authenticationDiscoveryEnabled + ";")
+    .replace("const advancedDiscoveryEnabled = false;", "const advancedDiscoveryEnabled = " + advancedDiscovery + ";")
+    .replace("const experimentalMemoryEnabled = false;", "const experimentalMemoryEnabled = " + experimentalMemory + ";")
+    .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";");
+  const savedDir = resolve(outputDir);
+  const discoveryElements = createDiscoveryElementStore(savedDir);
+  const manualCredentials = createManualDiscoveryCredentialStore(savedDir, discoveryVaultKey);
+  const manualFlows = createManualDiscoveryFlowStore(savedDir, discoveryElements, manualCredentials, manualCredentialDiscovery);
+  const savedFlowTests = createSavedFlowTests(savedDir, manualFlows);
+  let flowVerificationRunning = false;
+  const discoveryScanHistory = createDiscoveryScanHistory(savedDir);
+  const discoveryCredentials = createDiscoveryCredentials(savedDir, discoveryVaultKey);
+  const manualAccounts = createManualDiscoveryAccounts(savedDir, manualCredentials);
+  const discoveryAuth = createDiscoveryAuth(savedDir, discoveryVaultKey);
+  const authOperations = {
+    prepare: discoveryAuth.prepare, run: discoveryAuth.run, retain: discoveryAuth.retain,
+    list: discoveryAuth.list, quarantine: discoveryAuth.quarantine,
+    suggest: (input: unknown) => suggestDiscoveryAuthentication(input, suppliedBrowser),
+  };
+  const resultsDir = resolve(outputDir === "generated" ? "run-results" : join(outputDir, "run-results"));
+  const usageStore = createUsageStore(join(savedDir,"ai-usage"));
+  function trackAI(operation: UsageRecord["operation"]) {
+    const capture = createResponseCapture();
+    const operationId=randomUUID();
+    const records: UsageRecord[]=[];
+    let modelCall=0, storageFailed=false;
+    const provider: ModelProvider=async request=>{
+      const call=++modelCall;
+      capture.start(call, effectiveGroqMode(request.responseMode));
+      const output = groqOverride ? await groqOverride(request) : await requestGroq(request,fetch,async attempt=>{
+        try { records.push(await usageStore.record(operationId,operation,call,attempt)); }
+        catch { storageFailed=true; records.push({...attempt,id:randomUUID(),operationId,operation,modelCall:call}); }
+      }, raw=>capture.providerError(call,raw), evidence=>capture.evidence(call,evidence));
+      capture.raw(call, output);
+      return output;
+    };
+    return {operationId,provider, observeResponse: capture.observe, snapshot:async (validation: "accepted" | "rejected")=>{
+      if (records.length) {
+        try { await usageStore.recordResult({operationId,validation}); }
+        catch { storageFailed=true; }
+      }
+      return {operationId,records,storageFailed,modelCalls:modelCall,summary:summarizeUsage(records), responseDiagnostics: capture.snapshot()};
+    }};
+  }
+  const jobs = new Map<string, RunJob>();
+  const suites = new Map<string, SuiteJob>();
+  let activeRun: string | null = null;
+  let activePreflight = false;
+  let activeDeletion = false;
+  let activeLearning = false;
+  function captureLearning(job:RunJob,stepId:string,observation:ControlObservation|ExecutionTransition,label?:string){
+    job.learning??={capturedAt:Date.now(),controls:new Map(),transitions:new Map(),labels:new Map(),approved:new Set()};
+    if("before" in observation){if(job.learning.transitions.size<4)job.learning.transitions.set(stepId,observation);}
+    else if(job.learning.controls.size<128)job.learning.controls.set(stepId,observation);
+    if(label&&label.length<=80&&(job.learning.controls.has(stepId)||job.learning.transitions.has(stepId)))job.learning.labels.set(stepId,label);
+  }
+  function learningOptions(job: RunJob): Pick<RunOptions, "onVerifiedControl" | "onVerifiedTransition"> {
+    if (!experimentalMemory) return {};
+    return {
+      onVerifiedControl: (observation, stepId, label) => captureLearning(job, stepId, observation, label),
+      onVerifiedTransition: (observation, stepId, label) => captureLearning(job, stepId, observation, label),
+    };
+  }
+  function pruneLearning(){
+    const now=Date.now();
+    const candidates=[...jobs.values()].filter(job=>{
+      if(job.learning&&job.state!=="running"&&now-job.learning.capturedAt>=ELEMENT_EVIDENCE_TTL_MS)delete job.learning;
+      return !!job.learning&&job.state!=="running";
+    });
+    while(candidates.length>MAX_ELEMENT_EVIDENCE_RUNS){const old=candidates.shift();if(old)delete old.learning;}
+  }
+  async function learningSummary(job:RunJob){
+    pruneLearning();
+    const pending=job.learning,url=job.baseURL;
+    if(job.state!=="finished"||!pending||!job.report||!url)return [];
+    const quarantine=await readExecutionQuarantine(savedDir,url).catch(()=>null);
+    return Promise.all(job.report.steps.filter(step=>step.status==="passed"&&(pending.controls.has(step.id)||pending.transitions.has(step.id)||pending.approved.has(step.id))).map(async step=>{
+      const control=pending.controls.get(step.id),transition=pending.transitions.get(step.id);
+      const controlStatus=control?await classifyControlObservation(savedDir,url,control):null;
+      const transitionStatus=transition?await classifyTransitionObservation(savedDir,url,transition):null;
+      const retained=pending.approved.has(step.id);
+      const statuses=[controlStatus,transitionStatus].filter(s=>s!==null);
+      const blocked=quarantine===null?"unavailable":isExecutionQuarantined(quarantine,makeExecutionApproval(job.id,job.report!,step.id))?"quarantined":null;
+      const status=blocked??(retained?"known":statuses.includes("unavailable")?"unavailable":statuses.includes("conflict")?"conflict":
+        statuses.every(s=>s==="known")?"known":statuses.includes("stale")?"stale":"new");
+      const prefix=job.report!.steps.slice(0,job.report!.steps.indexOf(step)).map(s=>s.id);
+      return {stepId:step.id,control:!!control,transition:!!transition,retained,controlStatus,transitionStatus,status,
+        targetLabel:pending.labels.get(step.id),
+        controlEvidence:control?{operation:control.operation,strategy:control.strategy,role:control.role}:null,
+        transitionEvidence:transition?{samePage:transition.before.page===transition.after.page,
+          beforeState:transition.before.state.slice(0,12),afterState:transition.after.state.slice(0,12),
+          beforeVisibleControls:transition.before.controls.filter(c=>c.visible).length,
+          afterVisibleControls:transition.after.controls.filter(c=>c.visible).length}:null,
+        precedingStepIds:prefix
+      };
+    }));
+  }
+  async function learningQuarantineSummary(job:RunJob){
+    if(job.state!=="finished"||!job.report||!job.baseURL)return [];
+    const roots=await readExecutionQuarantine(savedDir,job.baseURL).catch(()=>null);
+    if(!roots)return [];
+    let blocked=false;
+    return job.report.steps.filter(step=>step.status==="passed").map(step=>{
+      blocked=blocked||roots.has(executionStepFingerprint(job.id,step.id));
+      return {stepId:step.id,quarantined:blocked};
+    });
+  }
+  const guidedDiscovery=createGuidedDiscovery(savedDir,suppliedBrowser);
+
+  function pruneElementEvidence() {
+    const now = Date.now();
+    const retained = [...jobs.values()].filter(job => {
+      if (job.elementSearchIndex && now - job.elementSearchIndex.capturedAt >= ELEMENT_EVIDENCE_TTL_MS) delete job.elementSearchIndex;
+      return !!job.elementSearchIndex;
+    });
+    while (retained.length > MAX_ELEMENT_EVIDENCE_RUNS) {
+      const oldest = retained.shift();
+      if (oldest) delete oldest.elementSearchIndex;
+    }
+  }
+  function retainElementEvidence(job: RunJob, stepId: string, entries: ElementSearchEntry[]) {
+    if (!entries.length) return;
+    job.elementSearchIndex ??= { capturedAt: Date.now(), entries: new Map() };
+    job.elementSearchIndex.entries.set(stepId, entries);
+    pruneElementEvidence();
+  }
+  function registerRun(fileId: string, suiteId?: string, baseURL?: string): RunJob {
+    pruneElementEvidence();
+    const id = randomUUID();
+    const job: RunJob = {
+      id, fileId, state: "running", startedAt: new Date().toISOString(),
+      outputDir: join(resultsDir, id), assertionSearchIndex: new Map(), suiteId, baseURL,
+    };
+    jobs.set(id, job);
+    while (jobs.size > MAX_RUN_HISTORY) {
+      const oldest = jobs.keys().next().value;
+      if (!oldest || oldest === activeRun) break;
+      jobs.delete(oldest);
+    }
+    return job;
+  }
+
+  function suiteSnapshot(suite: SuiteJob) {
+    const completed = suite.entries.filter((entry) =>
+      entry.state === "finished" || entry.state === "error").length;
+    const passed = suite.entries.filter((entry) => entry.verdict === "passed").length;
+    const failed = suite.entries.filter((entry) =>
+      entry.verdict === "assertion-failed" || entry.verdict === "execution-error").length;
+    const errors = suite.entries.filter((entry) => entry.state === "error").length;
+    return {
+      id: suite.id, state: suite.state, startedAt: suite.startedAt,
+      finishedAt: suite.finishedAt, baseURL: suite.baseURL,
+      verdict: suite.state === "running" ? "running" :
+        passed === suite.entries.length ? "passed" : "failed",
+      summary: {
+        total: suite.entries.length, completed, passed, failed, errors,
+        remaining: suite.entries.length - completed,
+      },
+      tests: suite.entries.map((entry) => ({
+        ...entry,
+        report: entry.runId && jobs.has(entry.runId)
+          ? "/api/runs/" + entry.runId + "/report.json" : undefined,
+        detailAvailable: Boolean(entry.runId && jobs.has(entry.runId)),
+      })),
+      report: suite.state === "finished"
+        ? "/api/suites/" + suite.id + "/report.json" : undefined,
+    };
+  }
+
+
+  // Run reports and suite reports are already persisted by the execution layer.
+  // Keep a small metadata sidecar for the saved-test identity and suite membership;
+  // no secret inputs, browser state or captured DOM evidence are stored here.
+  async function persistRun(job: RunJob, state: "finished" | "error"): Promise<void> {
+    await mkdir(job.outputDir, { recursive: true });
+    if (state === "finished" && job.report?.executionKind === "saved-flow") {
+      await writeFile(join(job.outputDir, "report.json"), JSON.stringify(job.report, null, 2) + "\n");
+    }
+    await writeFile(join(job.outputDir, "run-metadata.json"), JSON.stringify({
+      schemaVersion: 1, fileId: job.fileId, suiteId: job.suiteId,
+      startedAt: job.startedAt, state, error: job.error, baseURL: job.baseURL,
+    }, null, 2) + "\n");
+  }
+
+  function validISO(value: unknown): value is string {
+    return typeof value === "string" && Number.isFinite(Date.parse(value));
+  }
+  function validRunReport(value: unknown): value is RunReport {
+    if (!value || typeof value !== "object") return false;
+    const report = value as Partial<RunReport>;
+    return report.schemaVersion === 1 &&
+      ["passed", "assertion-failed", "execution-error"].includes(report.status ?? "") &&
+      Array.isArray(report.steps) &&
+      typeof report.durationMs === "number" &&
+      (typeof report.title === "string" || report.title === null) &&
+      !!report.artifacts && typeof report.artifacts === "object";
+  }
+
+  // Restore only completed histories. An interrupted test must never be
+  // displayed as passed. Corrupt/partial data is skipped rather than executed.
+  async function restoreHistory(): Promise<void> {
+    let dirs: string[] = [];
+    try {
+      dirs = (await readdir(resultsDir, { withFileTypes: true }))
+        .filter((entry) => entry.isDirectory() && RUN_ID.test(entry.name))
+        .map((entry) => entry.name);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    const restored: RunJob[] = [];
+    for (const id of dirs) {
+      const folder = join(resultsDir, id);
+      let report: RunReport | undefined;
+      let metadata: unknown;
+      try {
+        const parsed: unknown = JSON.parse(await readFile(join(folder, "report.json"), "utf8"));
+        if (validRunReport(parsed)) report = parsed;
+      } catch { /* Legacy runner error or interrupted run */ }
+      try {
+        metadata = JSON.parse(await readFile(join(folder, "run-metadata.json"), "utf8")) as unknown;
+      } catch { /* Pre-history runs have report.json but no metadata */ }
+      const details = metadata && typeof metadata === "object"
+        ? metadata as Record<string, unknown> : {};
+      const state = details.state === "error" ? "error" : "finished";
+      if (!report && state !== "error") continue;
+      const startedAt = validISO(details.startedAt) ? details.startedAt :
+        report && validISO(report.startedAt) ? report.startedAt : undefined;
+      if (!startedAt) continue;
+      restored.push({
+        id,
+        fileId: typeof details.fileId === "string" && SAVED_NAME.test(details.fileId)
+          ? details.fileId : "",
+        state, startedAt, outputDir: folder,
+        ...(typeof details.baseURL === "string" ? { baseURL: details.baseURL } : {}),
+        ...(report && state === "finished" ? { report } : {}),
+        ...(state === "error" && typeof details.error === "string"
+          ? { error: details.error } : {}),
+        ...(typeof details.suiteId === "string" && RUN_ID.test(details.suiteId)
+          ? { suiteId: details.suiteId } : {}),
+      });
+    }
+    restored.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    for (const job of restored.slice(-MAX_RUN_HISTORY)) jobs.set(job.id, job);
+
+    let suiteDirs: string[] = [];
+    try {
+      suiteDirs = (await readdir(join(resultsDir, "suites"), { withFileTypes: true }))
+        .filter((entry) => entry.isDirectory() && RUN_ID.test(entry.name))
+        .map((entry) => entry.name);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    const restoredSuites: SuiteJob[] = [];
+    for (const id of suiteDirs) {
+      try {
+        const parsed: unknown = JSON.parse(await readFile(
+          join(resultsDir, "suites", id, "report.json"), "utf8"));
+        if (!parsed || typeof parsed !== "object") continue;
+        const saved = parsed as Record<string, unknown>;
+        if (saved.id !== id || saved.state !== "finished" ||
+            !validISO(saved.startedAt) || !validISO(saved.finishedAt) ||
+            typeof saved.baseURL !== "string" ||
+            !Array.isArray(saved.tests) || saved.tests.length < 1 ||
+            saved.tests.length > MAX_SUITE_CASES) continue;
+        const entries: SuiteEntry[] = [];
+        let valid = true;
+        for (const item of saved.tests) {
+          if (!item || typeof item !== "object") { valid = false; break; }
+          const entry = item as Record<string, unknown>;
+          if (typeof entry.fileId !== "string" || !SAVED_NAME.test(entry.fileId) ||
+              typeof entry.title !== "string" ||
+              (entry.state !== "finished" && entry.state !== "error") ||
+              (entry.runId !== undefined && (typeof entry.runId !== "string" || !RUN_ID.test(entry.runId))) ||
+              (entry.verdict !== undefined &&
+                !["passed", "assertion-failed", "execution-error"].includes(String(entry.verdict)))) {
+            valid = false; break;
+          }
+          entries.push({
+            fileId: entry.fileId, title: entry.title,
+            state: entry.state,
+            ...(typeof entry.runId === "string" ? { runId: entry.runId } : {}),
+            ...(typeof entry.verdict === "string"
+              ? { verdict: entry.verdict as RunReport["status"] } : {}),
+            ...(typeof entry.durationMs === "number" ? { durationMs: entry.durationMs } : {}),
+            ...(typeof entry.error === "string" ? { error: entry.error } : {}),
+          });
+        }
+        if (!valid) continue;
+        restoredSuites.push({
+          id, state: "finished", startedAt: saved.startedAt,
+          finishedAt: saved.finishedAt, baseURL: saved.baseURL,
+          entries,
+        });
+      } catch { /* Ignore corrupt or interrupted suite snapshots */ }
+    }
+    restoredSuites.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    for (const suite of restoredSuites.slice(-MAX_SUITE_HISTORY)) suites.set(suite.id, suite);
+  }
+  await restoreHistory();
+
+  // A website is the saved test suite, whether the user executed one
+  // script or a sequential batch. Expose one unified history per website.
+  // Individual reports remain available inside a batch, not in a second list.
+  function historySnapshot(requestedSite = "", requestedPage = 1, verdict = "", search = "") {
+    type HistoryEntry = {
+      kind: "batch" | "single";
+      id: string;
+      siteUrl: string;
+      startedAt: string;
+      verdict: "passed" | "failed";
+      title: string;
+      summary: { total: number; passed: number; failed: number; errors: number };
+    };
+    const entries: HistoryEntry[] = [];
+    for (const suite of suites.values()) {
+      if (suite.state !== "finished") continue;
+      const data = suiteSnapshot(suite);
+      const siteUrl = historySiteOf(suite.baseURL);
+      entries.push({
+        kind: "batch", id: suite.id, siteUrl,
+        startedAt: suite.startedAt, verdict: data.verdict === "passed" ? "passed" : "failed",
+        title: siteUrl, summary: {
+          total: data.summary.total, passed: data.summary.passed,
+          failed: data.summary.failed, errors: data.summary.errors,
+        },
+      });
+    }
+    for (const run of jobs.values()) {
+      // Batch members are counted exclusively under their suite execution.
+      if (run.suiteId || run.state === "running") continue;
+      const siteUrl = historySiteOf(run.baseURL);
+      const passed = run.report?.status === "passed";
+      entries.push({
+        kind: "single", id: run.id, siteUrl,
+        startedAt: run.startedAt, verdict: passed ? "passed" : "failed",
+        title: run.report?.title ?? "One test script",
+        summary: { total: 1, passed: passed ? 1 : 0,
+          failed: run.report && !passed ? 1 : 0,
+          errors: run.state === "error" ? 1 : 0 },
+      });
+    }
+    entries.sort((a, b) =>
+      b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id));
+    const counts = new Map<string, number>();
+    for (const entry of entries) counts.set(
+      entry.siteUrl, (counts.get(entry.siteUrl) ?? 0) + 1);
+    const sites = [...counts.entries()].map(([siteUrl, executions]) => ({
+      siteUrl,
+      label: siteUrl === "__legacy__" ? "Older / unknown website" : siteUrl,
+      executions,
+    }));
+    const selectedSiteUrl = requestedSite === "__all__" ? "__all__" : requestedSite || sites[0]?.siteUrl || "";
+    const term = search.trim().toLowerCase();
+    const scoped = entries.filter(entry =>
+      (selectedSiteUrl === "__all__" || entry.siteUrl === selectedSiteUrl) &&
+      (!term || (entry.title + " " + entry.siteUrl).toLowerCase().includes(term)));
+    const matching = scoped.filter(entry => !verdict || entry.verdict === verdict);
+    const pages = Math.max(1, Math.ceil(matching.length / HISTORY_PAGE_SIZE));
+    const page = Math.min(requestedPage, pages);
+    return {
+      sites, selectedSiteUrl, page, pages,
+      pageSize: HISTORY_PAGE_SIZE, total: matching.length,
+      overallTotal: entries.length,
+      scopedTotal: scoped.length,
+      passed: scoped.filter(entry => entry.verdict === "passed").length,
+      failed: scoped.filter(entry => entry.verdict === "failed").length,
+      entries: matching.slice((page - 1) * HISTORY_PAGE_SIZE, page * HISTORY_PAGE_SIZE),
+    };
+  }
+
+  async function readApprovedFile(file: string, id: string) {
+    const input = JSON.parse(await readFile(file, "utf8")) as unknown;
+    if (!isSavedFlowTest(input)) return { definition: parseTestDefinition(input), flowSource: undefined, flowTest: null };
+    const flowTest = await savedFlowTests.read(input, id);
+    if (dirname(file) !== websiteDirectory(savedDir, flowTest.flow.url))
+      throw new Error("The saved-flow test is stored under the wrong website.");
+    return { ...savedFlowTestView(flowTest), flowTest };
+  }
+
+  async function readApproved(id: string) {
+    return readApprovedFile(await findSavedFile(savedDir, id), id);
+  }
+
+  async function readSaved(id: string): Promise<TestDefinition> {
+    const saved = await readApproved(id);
+    if (saved.flowTest) throw new Error("This operation is unavailable for saved-flow tests. View or run the test individually in Run Tests.");
+    return saved.definition;
+  }
+
+  function ensureNoExecutionForDeletion() {
+    if (activeRun || activePreflight || [...jobs.values()].some((job) => job.state === "running")) {
+      throw new Error("Cannot delete approved scripts or website suites during an active run or preflight");
+    }
+  }
+
+  async function listApproved(all = false) {
+    const files = await listSavedFiles(savedDir);
+    const paths = all ? files : files.slice(0, 1000);
+    const tests: Array<{
+      id: string; title: string; steps: number;
+      sourceUrl: string | null; siteUrl: string | null;
+      kind?: "saved-flow";
+    }> = [];
+    for (const entry of paths) {
+      try {
+        const { definition, flowTest } = await readApprovedFile(entry.path, entry.id);
+        const sourceUrl = definition.sourceUrl ?? null;
+        tests.push({
+          id: entry.id, title: definition.title, steps: definition.steps.length,
+          sourceUrl, siteUrl: sourceUrl ? websiteOrigin(sourceUrl) : null,
+          ...(flowTest && { kind: "saved-flow" as const }),
+        });
+      } catch { /* Skip unreadable or invalid definitions */ }
+    }
+    return tests;
+  }
+
+  class TestNameConflict extends Error {}
+  let persistenceTail: Promise<unknown> = Promise.resolve();
+  function serializePersistence<T>(operation: () => Promise<T>): Promise<T> {
+    const result = persistenceTail.then(operation);
+    persistenceTail = result.catch(() => {});
+    return result;
+  }
+  const nameKey = (value: string) => value.trim().toLowerCase();
+  async function assertUniqueName(name: string, sourceUrl: string | undefined, approvedId?: string, draftId?: string) {
+    const site = sourceUrl ? websiteOrigin(sourceUrl) : null;
+    const key = nameKey(name);
+    const conflict = () => new TestNameConflict("A test named \"" + name.trim() + "\" already exists in this website suite. Choose a different name.");
+    if ((await listApproved(true)).some(item => item.id !== approvedId && item.siteUrl === site && nameKey(item.title) === key)) throw conflict();
+    if (!site) return;
+    const listing = await listDraftsWithDiagnostics(savedDir, true);
+    if (listing.drafts.some(item => item.id !== draftId && item.siteUrl === site && nameKey(item.title) === key)) throw conflict();
+  }
+
+  async function writeNewApproved(sourceUrl: string | undefined, record: (id: string) => unknown) {
+    const id = "reviewed-" + Date.now() + "-" + randomUUID().slice(0, 8) + ".json";
+    const directory = sourceUrl ? websiteDirectory(savedDir, sourceUrl) : savedDir;
+    const file = join(directory, id);
+    const payload = await record(id);
+    await mkdir(directory, { recursive: true });
+    await writeFile(file, JSON.stringify(payload, null, 2) + "\n", { flag: "wx" });
+    return { id, file };
+  }
+
+  /**
+   * A revision supersedes an approved test rather than creating another
+   * visible version. Write and validate the replacement first; only then
+   * delete the superseded saved file. Do not touch the original on errors.
+   */
+  async function saveApproved(
+    definition: TestDefinition,
+    replacesId?: string,
+    base?: URL,
+    draftId?: string,
+  ): Promise<{ id: string; file: string; replacedId?: string }> {
+    return serializePersistence(async () => {
+    let replacedPath: string | undefined;
+    if (activeDeletion) throw new Error("Cannot save a test while deleting a website suite");
+    if (replacesId) {
+      if (!SAVED_NAME.test(replacesId)) throw new Error("Invalid test to replace");
+      if ([...jobs.values()].some((job) => job.fileId === replacesId && job.state === "running") ||
+          (activeRun && suites.get(activeRun)?.entries.some((entry) => entry.fileId === replacesId))) {
+        throw new Error("Cannot replace a test while it is running in a test suite");
+      }
+      await readSaved(replacesId);
+      replacedPath = await findSavedFile(savedDir, replacesId);
+    }
+    const sourceUrl = base?.href ?? definition.sourceUrl;
+    const approved = parseTestDefinition(sourceUrl
+      ? { ...definition, sourceUrl } : definition);
+    // Working drafts may hold unresolved credentials; executable scripts may not.
+    assertCredentialsReviewed(approved);
+    assertInstructionCoverageReviewed(approved);
+    if (draftId) {
+      const draft = await readDraft(savedDir, draftId);
+      if (draft.sourceApprovedId !== replacesId || !sourceUrl || websiteOrigin(draft.baseURL) !== websiteOrigin(sourceUrl)) throw new Error("Working draft does not match the test being approved");
+    }
+    await assertUniqueName(approved.title, sourceUrl, replacesId, draftId);
+    const { id, file } = await writeNewApproved(sourceUrl, () => approved);
+    if (replacesId && replacedPath) {
+      try {
+        await unlink(replacedPath);
+        if (dirname(replacedPath) !== savedDir) await rmdir(dirname(replacedPath)).catch(() => {});
+      } catch (error) {
+        // Never leave a new duplicate if removing the superseded test failed.
+        await unlink(file).catch(() => {});
+        throw error;
+      }
+      // Stale failing executions for the replaced script should not clutter
+      // current-session history. Remove their report/trace/screenshot files too.
+      for (const [runId, job] of jobs) {
+        if (job.fileId !== replacesId || job.state === "running") continue;
+        jobs.delete(runId);
+        await rm(job.outputDir, { recursive: true, force: true }).catch(() => {
+          // A disk cleanup error must not roll back an already saved revision.
+        });
+      }
+    }
+    if (draftId) await deleteDraft(savedDir, draftId).catch(() => {});
+    return { id, file, ...(replacesId ? { replacedId: replacesId } : {}) };
+    });
+  }
+
+  async function snapshot(job: RunJob) {
+    const diagnosis = job.report ? diagnoseRun(job.report) : undefined;
+    return {
+      id: job.id, fileId: job.fileId, state: job.state, startedAt: job.startedAt, baseURL: job.baseURL,
+      report: job.report, error: job.error,
+      learningCandidates: experimentalMemory ? await learningSummary(job) : [],
+      learningQuarantine: experimentalMemory ? await learningQuarantineSummary(job) : [],
+      diagnosis,
+      shareableFailure: job.report && job.report.status !== "passed" && diagnosis
+        ? failureShareDetails(job.report, diagnosis) : undefined,
+      artifacts: job.report ? {
+        report: "/api/runs/" + job.id + "/report.json",
+        ...(job.report.artifacts.screenshot ? {
+          screenshot: "/api/runs/" + job.id + "/failure.png",
+        } : {}),
+        ...(job.report.artifacts.trace ? {
+          trace: "/api/runs/" + job.id + "/trace.zip",
+        } : {}),
+      } : {},
+    };
+  }
+  const reviewServer=createServer((req, res) => {
+    void (async () => {
+      const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+      if (path.startsWith("/api/") && !localOrigin(req)) {
+        json(res, 403, { error: "Requests must come from this loopback review interface" });
+        return;
+      }
+      if (req.method === "GET" && path === "/") {
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'",
+        });
+        res.end(html);
+        return;
+      }
+      if (req.method === "GET" && path === "/health") {
+        json(res, 200, { ok: true });
+        return;
+      }
+      const tracePath=/^\/api\/generation-memory\/([a-f0-9-]{36})$/.exec(path);
+      if (!experimentalMemory && (tracePath || path === "/api/application-memory" ||
+        path === "/api/learning/approve" || path === "/api/learning/quarantine")) {
+        json(res, 503, { error: "Experimental application memory is paused." });
+        return;
+      }
+      if (!advancedDiscovery && advancedDiscoveryRoutes.has(path)) {
+        json(res, 503, { error: "Advanced discovery is paused." });
+        return;
+      }
+      if(req.method==="GET"&&tracePath){
+        try{
+          const trace=await readGenerationMemoryTrace(savedDir,tracePath[1]);
+          if(!trace){json(res,404,{error:"Generation memory trace not found"});return;}
+          json(res,200,trace);
+        }catch{json(res,500,{error:"Generation memory trace unavailable"});}
+        return;
+      }
+      if (req.method === "GET" && path === "/api/ai-usage") {
+        try {
+          const all=await usageStore.list();
+          const query=new URL(req.url??"/","http://127.0.0.1").searchParams;
+          const days=Number(query.get("days")??7);
+          if (![1,7,30,0].includes(days)) { json(res,400,{error:"Invalid usage date range"}); return; }
+          const now=Date.now();
+          const records=all.filter(row=>!days || Date.parse(row.startedAt)>=now-days*86400000);
+          const minute=all.filter(row=>Date.parse(row.startedAt)>=now-60000);
+          const ids=new Set(records.map(row=>row.operationId));
+          const results=(await usageStore.results()).filter(row=>ids.has(row.operationId));
+          if (query.get("export")==="1") {
+            res.writeHead(200,{"Content-Type":"application/json; charset=utf-8","Content-Disposition":"attachment; filename=ai-experiment-results.json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
+            res.end(JSON.stringify({schemaVersion:1,records,results},null,2));
+          } else json(res,200,{records:records.slice(-200).reverse(),results,summary:summarizeUsage(records),minute:summarizeUsage(minute),totalRecords:records.length});
+        } catch { json(res,500,{error:"AI usage history unavailable"}); }
+        return;
+      }
+      if (req.method === "GET" && path === "/api/history") {
+        const query = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
+        const siteUrl = query.get("siteUrl") ?? "";
+        const page = Number(query.get("page") ?? 1);
+        const verdict = query.get("verdict") ?? "";
+        const search = query.get("search") ?? "";
+        if (!Number.isSafeInteger(page) || page < 1 || page > 100_000 ||
+            siteUrl.length > 2048 || search.length > 200 || !["", "passed", "failed"].includes(verdict)) {
+          json(res, 400, { error: "Invalid history page or website filter" });
+          return;
+        }
+        json(res, 200, historySnapshot(siteUrl, page, verdict, search));
+        return;
+      }
+      if (req.method === "GET" && path === "/api/history/trends") {
+        const query = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
+        const trends = runTrends(jobs.values(), query);
+        if (!trends) json(res, 400, { error: "Invalid trends date range, time zone or website filter" });
+        else json(res, 200, trends);
+        return;
+      }
+      const suitePath = /^\/api\/suites\/([a-f0-9-]{36})(?:\/(report\.json))?$/.exec(path);
+      if (req.method === "GET" && suitePath) {
+        const suite = suites.get(suitePath[1]);
+        if (!suite || !RUN_ID.test(suitePath[1])) {
+          json(res, 404, { error: "Test suite run not found" });
+        } else if (suitePath[2] && suite.state !== "finished") {
+          json(res, 409, { error: "Test suite is still running" });
+        } else {
+          const snapshot = suiteSnapshot(suite);
+          json(res, 200, !suitePath[2] && suite.state === "finished" ? {
+            ...snapshot, shareableTestNames: suite.entries.map(entry => shareReportText(entry.title) ?? null),
+          } : snapshot);
+        }
+        return;
+      }
+      if (req.method === "GET" && path === "/api/application-memory") {
+        try {
+          const query = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
+          const site = query.get("baseURL");
+          if (!site) throw new Error("Application URL is required");
+          const memory = await getApplicationMemory(savedDir, site);
+          json(res, 200, {
+            siteOrigin: websiteOrigin(site),
+            suggestions: [],
+            legacyPrerequisiteWithheld: !!memory?.observations.authenticationBeforeShopping,
+          });
+        } catch {
+          json(res, 400, { error: "Invalid application URL or memory request" });
+        }
+        return;
+      }
+      if (req.method === "GET" && path === "/api/drafts") {
+        try { json(res, 200, await listDraftsWithDiagnostics(savedDir)); }
+        catch { json(res, 500, { error: "Could not list working drafts" }); }
+        return;
+      }
+      const workingDraftPath = /^\/api\/drafts\/(draft-[a-f0-9-]{36}\.json)$/.exec(path);
+      if (req.method === "GET" && workingDraftPath) {
+        try {
+          json(res, 200, { id: workingDraftPath[1],
+            draft: await readDraft(savedDir, workingDraftPath[1]) });
+        } catch {
+          json(res, 404, { error: "Working draft not found or invalid" });
+        }
+        return;
+      }
+      if (req.method === "GET" && path === "/api/tests") {
+        try {
+          const tests = await listApproved();
+          const counts = new Map<string, number>();
+          for (const test of tests) {
+            const key = test.siteUrl ?? "";
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+          }
+          const sites = [...counts.entries()].sort(([a], [b]) => a.localeCompare(b))
+            .map(([siteUrl, scripts]) => ({ siteUrl: siteUrl || null, scripts }));
+          json(res, 200, { tests, sites });
+        } catch {
+          json(res, 500, { error: "Could not list approved test scripts" });
+        }
+        return;
+      }
+      const traceabilityPath = /^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)\/traceability$/.exec(path);
+      if (req.method === "GET" && traceabilityPath) {
+        try {
+          const definition = await readSaved(traceabilityPath[1]);
+          json(res, 200, buildTraceabilityReport(definition));
+        } catch {
+          json(res, 404, { error: "Saved test not found or invalid" });
+        }
+        return;
+      }
+      const exportPath = /^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)\/export\.ts$/.exec(path);
+      if (req.method === "GET" && exportPath) {
+        try {
+          const query = new URL(req.url ?? "/", "http://127.0.0.1");
+          const base = validatedBaseURL(query.searchParams.get("baseURL"));
+          const rawTimeout = query.searchParams.get("timeoutMs");
+          const timeoutMs = rawTimeout === null ? 5000 : Number(rawTimeout);
+          const definition = await readSaved(exportPath[1]);
+          const source = generatePlaywrightSpec(definition, { baseURL: base.href, timeoutMs });
+          const filename = exportPath[1].replace(/\.json$/, ".spec.ts");
+          res.writeHead(200, {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Disposition": "attachment; filename=\"" + filename + "\"",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          });
+          res.end(source);
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : "Export unavailable" });
+        }
+        return;
+      }
+      const savedTestPath = /^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)$/.exec(path);
+      if (req.method === "GET" && savedTestPath) {
+        try {
+          const { definition, flowSource } = await readApproved(savedTestPath[1]);
+          json(res, 200, { id: savedTestPath[1], definition, flowSource });
+        } catch (error) {
+          json(res, 404, { error: error instanceof Error && error.message.startsWith("The saved-flow test") ? error.message : "Saved test not found" });
+        }
+        return;
+      }
+      const resultPath = /^\/api\/runs\/([a-f0-9-]{36})(?:\/(report\.json|failure\.png|trace\.zip|export\.html))?$/.exec(path);
+      if (req.method === "GET" && resultPath) {
+        const id = resultPath[1];
+        if (!RUN_ID.test(id) || !jobs.has(id)) {
+          json(res, 404, { error: "Run not found" });
+          return;
+        }
+        const job = jobs.get(id)!;
+        const artifact = resultPath[2];
+        if (!artifact) {
+          json(res, 200, await snapshot(job));
+          return;
+        }
+        if (!job.report || job.state !== "finished" ||
+            (artifact === "failure.png" && job.report.artifacts.screenshot !== "failure.png") ||
+            (artifact === "trace.zip" && job.report.artifacts.trace !== "trace.zip")) {
+          json(res, 404, { error: "Artifact not available" });
+          return;
+        }
+        if (artifact === "report.json") {
+          json(res, 200, job.report);
+          return;
+        }
+        if (artifact === "export.html") {
+          const query = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
+          if ([...query].some(([key, value]) =>
+            (key !== "names" && key !== "failureDetails") || value !== "1" || query.getAll(key).length !== 1)) {
+            json(res, 400, { error: "Invalid HTML report options" });
+            return;
+          }
+          const report = job.report;
+          const names = query.has("names");
+          const includeFailure = query.has("failureDetails");
+          const failed = names || includeFailure ? firstFailure(report) : undefined;
+          const details = (names || includeFailure) && report.status !== "passed"
+            ? failureShareDetails(report, diagnoseRun(report)) : undefined;
+          const document = renderRunReportHtml(report, id, job.startedAt, {
+            title: names ? (details ? details.testName : shareReportText(report.title)) : undefined,
+            stepNames: names ? report.steps.map(step => step && portableStepNameKinds.has(step.actionKind ?? "")
+              ? (step === failed ? details?.stepDescription : shareReportText(step.description)) : undefined) : undefined,
+            failure: includeFailure && details ? {
+              index: failed ? report.steps.indexOf(failed) : -1,
+              expected: details.expected, observed: details.observed, diagnostic: details.diagnostic,
+            } : undefined,
+          });
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Security-Policy": runReportContentPolicy + "; frame-ancestors 'none'",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+          });
+          res.end(document);
+          return;
+        }
+        try {
+          const bytes = await readFile(join(job.outputDir, artifact));
+          res.writeHead(200, {
+            "Content-Type": artifact.endsWith(".png") ? "image/png" : "application/zip",
+            "Content-Disposition": artifact.endsWith(".zip")
+              ? "attachment; filename=trace.zip" : "inline; filename=failure.png",
+            "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "Cache-Control": "no-store",
+          });
+          res.end(bytes);
+        } catch {
+          json(res, 404, { error: "Artifact file is unavailable" });
+        }
+        return;
+      }
+      const credentialAction = /^\/api\/discovery-credentials\/(status|save|remove)$/.exec(path)?.[1] as "status" | "save" | "remove" | undefined;
+      const authAction = /^\/api\/discovery-auth\/(prepare|run|retain|list|quarantine|suggest)$/.exec(path)?.[1] as keyof typeof authOperations | undefined;
+      const elementAction = /^\/api\/discovery-elements\/(scan|history|recall|save|rename|remove|classify|reviewEvidence|reviewTarget)$/.exec(path)?.[1];
+      const manualFlowAction = /^\/api\/manual-discovery-flows\/(recall|save|remove|verify|observe)$/.exec(path)?.[1] as "recall" | "save" | "remove" | "verify" | "observe" | undefined;
+      const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
+      const flowTestAction = /^\/api\/saved-flow-tests\/(choices|draft|approve)$/.exec(path)?.[1];
+      if (req.method !== "POST" || (!credentialAction && !authAction && !elementAction && !manualFlowAction && !accountAction && !flowTestAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
+        json(res, 404, { error: "Not found" });
+        return;
+      }
+      if (!localOrigin(req)) {
+        json(res, 403, { error: "Requests must originate from this local review interface" });
+        return;
+      }
+      if (!manualCredentialDiscovery && (accountAction || elementAction === "classify" || elementAction === "reviewEvidence")) {
+        json(res, 404, { error: "Not found" });
+        return;
+      }
+      let body: unknown;
+      try {
+        body = await readJSON(req);
+      } catch (error) {
+        json(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+      if (!authenticationDiscoveryEnabled && (credentialAction || authAction || path === "/api/discovery-flows/read" || path === "/api/discovery-flows/save")) {
+        json(res, 503, { error: "Authentication discovery is paused." });
+        return;
+      }
+      if (elementAction === "scan") {
+        const value = (body as { url?: unknown } | null)?.url;
+        if (typeof value !== "string" || value.length > discoveryLimits.urlChars) {
+          json(res, 400, { error: "Enter a valid HTTP or HTTPS page URL." });
+          return;
+        }
+        let url: URL;
+        try {
+          url = validatedBaseURL(value);
+        } catch {
+          json(res, 400, { error: "Enter a valid HTTP or HTTPS page URL." });
+          return;
+        }
+        try {
+          const report = await scanPageElements(url.href, suppliedBrowser);
+          const address = canonicalDiscoveryPageURL(value);
+          let historyWarning: string | undefined;
+          if (address && report.requestedPageMatched && (report.status === "observed" || report.status === "partial")) {
+            try { await discoveryScanHistory.record(address); }
+            catch { historyWarning = "The scan succeeded, but this page could not be added to scan history."; }
+          }
+          json(res, 200, { ...report, ...discoveryElements.registerScan(value, report), historyWarning });
+        } catch {
+          json(res, 502, { error: "The browser could not scan this page." });
+        }
+        return;
+      }
+      if (elementAction === "history") {
+        try { json(res, 200, { urls: await discoveryScanHistory.list() }); }
+        catch { json(res, 500, { error: "Previously scanned pages could not be read. The history file was left in place." }); }
+        return;
+      }
+      if (elementAction) {
+        try {
+          const action = elementAction as "recall" | "save" | "rename" | "remove" | "classify" | "reviewEvidence" | "reviewTarget";
+          const result = action === "remove" || action === "classify" || action === "reviewEvidence"
+            ? await discoveryElements[action](body, manualFlows.dependents)
+            : await discoveryElements[action](body);
+          json(res, 200, result);
+        } catch (error) {
+          if (error instanceof DiscoveryElementStoreError) json(res, error.status, { error: error.message });
+          else json(res, 500, { error: "Saved elements are unavailable." });
+        }
+        return;
+      }
+      if (manualFlowAction) {
+        try {
+          if (manualFlowAction === "verify" || manualFlowAction === "observe") {
+            if (flowVerificationRunning) throw new DiscoveryElementStoreError(409, "A flow verification is already running.");
+            flowVerificationRunning = true;
+            try {
+              if (manualFlowAction === "observe") {
+                const { flow, afterStepId } = await manualFlows.prepareObservation(body);
+                json(res, 200, await verifyManualDiscoveryFlow(flow, suppliedBrowser, afterStepId));
+              } else json(res, 200, await manualFlows.verify(body,
+                snapshot => verifyManualDiscoveryFlow(snapshot, suppliedBrowser),
+                (snapshot, _account, credentials) => runManualCredentialFlow(snapshot, credentials),
+              ));
+            } finally { flowVerificationRunning = false; }
+          } else json(res, 200, await manualFlows[manualFlowAction](body));
+        }
+        catch (error) {
+          if (error instanceof DiscoveryElementStoreError || error instanceof DiscoveryFlowStorageError) json(res, error.status, { error: error.message });
+          else if (error instanceof DiscoveryCredentialVaultError) json(res, 409, { error: error.message });
+          else json(res, 500, { error: manualFlowAction === "verify" || manualFlowAction === "observe" ? "Flow verification is unavailable." : "Saved flows are unavailable." });
+        }
+        return;
+      }
+      if (flowTestAction) {
+        try {
+          if (flowTestAction === "choices" || flowTestAction === "draft") {
+            json(res, 200, await savedFlowTests[flowTestAction](body));
+          } else {
+            const approved = await serializePersistence(async () => {
+              if (activeDeletion) throw new DiscoveryElementStoreError(409, "Cannot save a test while deleting a website suite.");
+              const candidate = await savedFlowTests.forApproval(body);
+              const sourceUrl = candidate.flow.url;
+              await assertUniqueName(candidate.title, sourceUrl);
+              const stored = await writeNewApproved(sourceUrl, fileId => savedFlowTests.seal({ ...candidate, fileId }));
+              savedFlowTests.forget(candidate.testId);
+              return { ...stored, sourceUrl, siteUrl: websiteOrigin(sourceUrl) };
+            });
+            json(res, 200, approved);
+          }
+        } catch (error) {
+          if (error instanceof DiscoveryElementStoreError) json(res, error.status, { error: error.message });
+          else if (error instanceof TestNameConflict) json(res, 409, { error: error.message });
+          else json(res, 500, { error: "Could not read or save the saved-flow test." });
+        }
+        return;
+      }
+      if (accountAction || credentialAction || authAction) {
+        try {
+          json(res, 200, credentialAction ? await discoveryCredentials(credentialAction, body) : accountAction ? await manualAccounts[accountAction](body) : await authOperations[authAction!](body));
+        } catch (error) {
+          if (error instanceof DiscoveryFlowStorageError) json(res, error.status, { error: error.message });
+          else if (error instanceof DiscoveryCredentialVaultError) {
+            const status = { invalid: 400, conflict: 409, unconfigured: 503, unavailable: 503 }[error.code];
+            json(res, status, { error: error.message, code: error.code });
+          } else json(res, 500, { error: "Authentication discovery unavailable" });
+        }
+        return;
+      }
+      if (path === "/api/discovery-flows/read" || path === "/api/discovery-flows/save") {
+        try {
+          const result = path.endsWith("/read")
+            ? await readDiscoveryFlowWorkspace(savedDir, body)
+            : await saveDiscoveryFlowWorkspace(savedDir, body);
+          json(res, 200, result);
+        } catch (error) {
+          if (error instanceof DiscoveryFlowStorageError)
+            json(res, error.status, {error: error.message});
+          else json(res, 500, {error: "Discovery flow storage unavailable"});
+        }
+        return;
+      }
+      if(path==="/api/learning/quarantine"){
+        const input=body as {runId?:unknown;stepId?:unknown}|null;
+        if(typeof input?.runId!=="string"||!RUN_ID.test(input.runId)||typeof input.stepId!=="string"){
+          json(res,400,{error:"Select a passed step from a completed run"});return;
+        }
+        if(activeLearning){json(res,409,{error:"Another memory operation is in progress"});return;}
+        const job=jobs.get(input.runId);
+        if(job?.state!=="finished"||!job.baseURL||!job.report||!job.report.steps.some(s=>s.id===input.stepId&&s.status==="passed")){
+          json(res,404,{error:"Passed execution step not found"});return;
+        }
+        activeLearning=true;
+        try{
+          await quarantineExecutionStep(savedDir,job.baseURL,job.id,input.stepId);
+          json(res,200,{ok:true});
+        }catch{json(res,500,{error:"Could not persist quarantine; no success is assumed"});}
+        finally{activeLearning=false;}
+        return;
+      }
+      if(path==="/api/learning/approve"){
+        const input=body as {runId?:unknown;stepIds?:unknown}|null;
+        if(typeof input?.runId!=="string"||!RUN_ID.test(input.runId)||!Array.isArray(input.stepIds)||
+           !input.stepIds.length||input.stepIds.length>128||input.stepIds.some(id=>typeof id!=="string")){
+          json(res,400,{error:"Select eligible steps from a completed run"});return;
+        }
+        if(activeLearning){json(res,409,{error:"Another learning approval is in progress"});return;}
+        const job=jobs.get(input.runId);
+        activeLearning=true;
+        try{
+          const candidates=job?await learningSummary(job):[];
+          const pending=job?.learning;
+          if(!job?.baseURL||!pending||job.state!=="finished"){
+            json(res,404,{error:"Learning evidence is no longer available; rerun the test"});return;
+          }
+          const ids=[...new Set(input.stepIds as string[])];
+          if(ids.some(id=>!candidates.some(candidate=>candidate.stepId===id))){
+            json(res,400,{error:"Only passed steps with captured evidence can be learned"});return;
+          }
+          if(candidates.some(c=>ids.includes(c.stepId)&&(c.status==="conflict"||c.status==="unavailable"||c.status==="quarantined"))){
+            json(res,409,{error:"Conflicting, quarantined or unavailable evidence cannot be retained; review memory first"});return;
+          }
+          for(const id of ids){
+            if(pending.approved.has(id))continue;
+            const control=pending.controls.get(id),transition=pending.transitions.get(id);
+            const controlStatus=control?await classifyControlObservation(savedDir,job.baseURL,control):null;
+            const transitionStatus=transition?await classifyTransitionObservation(savedDir,job.baseURL,transition):null;
+            if([controlStatus,transitionStatus].some(s=>s==="conflict"||s==="unavailable")){
+              json(res,409,{error:"Evidence changed during approval; refresh results. Earlier selections may have been retained."});return;
+            }
+            const approval=makeExecutionApproval(job.id,job.report!,id);
+            if(control){
+              if(controlStatus!=="known"&&!await retainApprovedControls(savedDir,job.baseURL,[control],approval))throw new Error("Control evidence could not be retained");
+              pending.controls.delete(id);
+            }
+            if(transition){
+              if(transitionStatus!=="known"&&!await retainApprovedTransitions(savedDir,job.baseURL,[transition],approval))throw new Error("Transition evidence could not be retained");
+              pending.transitions.delete(id);
+            }
+            pending.approved.add(id);
+          }
+          json(res,200,{ok:true,retainedStepIds:ids});
+        }catch{
+          json(res,500,{error:"Could not retain all selected evidence; some evidence may have been saved"});
+        }finally{activeLearning=false;}
+        return;
+      }
+      if (path === "/api/ai-usage/assessment") {
+        const data=body as {operationId?: unknown; assessment?: unknown}|null;
+        const id=data?.operationId;
+        const assessment=data?.assessment;
+        if (typeof id!=="string" || !RUN_ID.test(id) || (assessment!=="correct" && assessment!=="incorrect" && assessment!=="unreviewed")) {
+          json(res,400,{error:"Invalid operation assessment"}); return;
+        }
+        try {
+          if (!(await usageStore.list()).some(row=>row.operationId===id)) {json(res,404,{error:"Operation not found"});return;}
+          await usageStore.recordResult({operationId:id,assessment});
+          json(res,200,{ok:true});
+        } catch {json(res,500,{error:"Could not persist assessment"});}
+        return;
+      }
+      if (path === "/api/drafts/save") {
+        try {
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new Error("Expected a working draft");
+          }
+          const data = body as Record<string, unknown>;
+          if (typeof data.testName !== "string" || !data.testName.trim() ||
+              data.testName.trim().length > 200) {
+            throw new Error("Enter a test name (1–200 characters) before saving a draft");
+          }
+          const base = validatedBaseURL(data.baseURL);
+          const definition = parseTestDefinition({
+            ...(data.definition as Record<string, unknown>), title: data.testName.trim(),
+          });
+          verifyNavigations(definition, base);
+          const existingId = data.id;
+          if (existingId !== undefined && typeof existingId !== "string") {
+            throw new Error("Invalid working draft ID");
+          }
+          const existing = existingId ? await readDraft(savedDir, existingId) : null;
+          // Both the original instructions and the approved source identity are
+          // immutable once this draft is created; human edits affect only working instructions.
+          const proposed = draftSchema.parse({
+            draftVersion: 1, definition, baseURL: base.href,
+            sourceInstructions: existing
+              ? existing.sourceInstructions : data.sourceInstructions,
+            workingInstructions: data.workingInstructions,
+            approvedStepIds: data.approvedStepIds,
+            sourceApprovedId: existing
+              ? existing.sourceApprovedId : data.sourceApprovedId,
+            updatedAt: new Date().toISOString(),
+          });
+          const stored = await serializePersistence(async () => {
+            if (proposed.sourceApprovedId) await readSaved(proposed.sourceApprovedId);
+            await assertUniqueName(definition.title, base.href, proposed.sourceApprovedId, existingId as string | undefined);
+            return saveDraft(savedDir, proposed, existingId as string | undefined);
+          });
+          // Verify that the draft is not just writable/readable, but also
+          // discoverable by the same list endpoint the UI uses after reload.
+          const listing = await listDraftsWithDiagnostics(savedDir);
+          if (!listing.drafts.some(item => item.id === stored.id)) {
+            throw new Error("Draft file saved but could not be indexed. The draft is not ready to resume; inspect the drafts folder before saving again.");
+          }
+          json(res, 200, {
+            id: stored.id, listed: true,
+            file: relative(process.cwd(), join(savedDir, "drafts", stored.id)),
+            message: "Working draft saved and verified in the draft list. This is not a runnable test.",
+          });
+        } catch (error) {
+          json(res, error instanceof TestNameConflict ? 409 : 400, { error: error instanceof Error ? error.message : "Invalid working draft" });
+        }
+        return;
+      }
+      if (path === "/api/drafts/delete") {
+        try {
+          if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Expected draft ID");
+          const data = body as Record<string, unknown>;
+          if (data.confirmed !== true || typeof data.id !== "string") {
+            throw new Error("Explicit confirmation and valid draft ID are required");
+          }
+          await serializePersistence(() => deleteDraft(savedDir, data.id as string));
+          json(res, 200, { deletedId: data.id });
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : "Cannot delete draft" });
+        }
+        return;
+      }
+      if (path === "/api/history/delete-all") {
+        if (activeRun || activePreflight || activeDeletion ||
+            [...jobs.values()].some((job) => job.state === "running")) {
+          json(res, 409, { error: "Finish the active test or preflight before clearing history" });
+          return;
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body) ||
+            (body as Record<string, unknown>).confirmed !== true ||
+            (body as Record<string, unknown>).confirmationText !== "DELETE ALL HISTORY") {
+          json(res, 400, { error: "Explicit confirmation to delete all execution history is required" });
+          return;
+        }
+        activeDeletion = true;
+        try {
+          // Only delete known generated UUID directories. Never delete
+          // saved test scripts or unrelated items in the results folder.
+          let directories: Dirent[];
+          try { directories = await readdir(resultsDir, { withFileTypes: true }); }
+          catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            directories = [];
+          }
+          for (const entry of directories) {
+            if (!entry.isDirectory()) continue;
+            if (RUN_ID.test(entry.name)) {
+              await rm(join(resultsDir, entry.name), { recursive: true, force: true });
+            } else if (entry.name === "suites") {
+              const suiteDir = join(resultsDir, "suites");
+              const suiteEntries = await readdir(suiteDir, { withFileTypes: true });
+              for (const child of suiteEntries) {
+                if (child.isDirectory() && RUN_ID.test(child.name)) {
+                  await rm(join(suiteDir, child.name), { recursive: true, force: true });
+                }
+              }
+              await rmdir(suiteDir).catch(() => {});
+            }
+          }
+          jobs.clear();
+          suites.clear();
+          json(res, 200, {
+            deleted: true,
+            message: "All local execution history, screenshots and traces deleted. Saved test scripts are unchanged.",
+          });
+        } catch {
+          json(res, 500, { error: "Could not finish clearing history; check local file permissions" });
+        } finally {
+          activeDeletion = false;
+        }
+        return;
+      }
+      if (path === "/api/delete-test" || path === "/api/delete-site" || path === "/api/assign-site") {
+        if (activeRun || activePreflight || activeDeletion) {
+          json(res, 409, { error: "Cannot delete saved scripts or suites while a browser operation or deletion is active" });
+          return;
+        }
+        activeDeletion = true;
+        try {
+          if (!body || typeof body !== "object") throw new Error("Expected deletion details");
+          const input = body as Record<string, unknown>;
+          if (input.confirmed !== true) {
+            throw new Error("Explicit deletion confirmation is required");
+          }
+          if (path === "/api/assign-site") {
+            // Explicit migration only: never guess the originating URL for a
+            // legacy file from its title or AI-written browser steps.
+            if (typeof input.id !== "string" || !SAVED_NAME.test(input.id)) {
+              throw new Error("Invalid legacy test script ID");
+            }
+            const legacyId = input.id;
+            const file = await findSavedFile(savedDir, legacyId);
+            const definition = await readSaved(legacyId);
+            if (dirname(file) !== savedDir || definition.sourceUrl) {
+              throw new Error("Only an unassigned legacy script can be assigned this way");
+            }
+            const base = validatedBaseURL(input.baseURL);
+            verifyNavigations(definition, base);
+            await serializePersistence(async () => {
+            await assertUniqueName(definition.title, base.href, legacyId);
+            const targetFolder = websiteDirectory(savedDir, base.href);
+            const target = join(targetFolder, legacyId);
+            const approved = parseTestDefinition({ ...definition, sourceUrl: base.href });
+            await mkdir(targetFolder, { recursive: true });
+            await writeFile(target, JSON.stringify(approved, null, 2) + "\n", { flag: "wx" });
+            try {
+              await unlink(file);
+            } catch (error) {
+              await unlink(target).catch(() => {});
+              throw error;
+            }
+            json(res, 200, {
+              assignedId: legacyId, siteUrl: websiteOrigin(base.href),
+              message: "Existing test script assigned to the selected website suite.",
+            });
+            });
+          } else if (path === "/api/delete-test") {
+            if (typeof input.id !== "string" || !SAVED_NAME.test(input.id)) {
+              throw new Error("Invalid test script ID");
+            }
+            const file = await findSavedFile(savedDir, input.id);
+            await unlink(file);
+            if (dirname(file) !== savedDir) await rmdir(dirname(file)).catch(() => {});
+            json(res, 200, {
+              deletedId: input.id, scriptsDeleted: 1,
+              message: "Approved test script deleted. Historical run reports are retained.",
+            });
+          } else {
+            if (typeof input.siteUrl !== "string" ||
+                input.siteUrl !== websiteOrigin(input.siteUrl)) {
+              throw new Error("Select a valid website test suite URL");
+            }
+            const folder = websiteDirectory(savedDir, input.siteUrl);
+            const matching = (await listSavedFiles(savedDir))
+              .filter((entry) => dirname(entry.path) === folder);
+            if (!matching.length) throw new Error("Website suite is empty or does not exist");
+            // Never recursively remove arbitrary contents from a directory:
+            // only remove approved JSON filenames belonging to this website.
+            for (const entry of matching) {
+              const { definition } = await readApprovedFile(entry.path, entry.id);
+              if (!definition.sourceUrl ||
+                  websiteOrigin(definition.sourceUrl) !== input.siteUrl) {
+                throw new Error("Website suite contains scripts with mismatched metadata");
+              }
+            }
+            for (const entry of matching) await unlink(entry.path);
+            await rmdir(folder).catch(() => {});
+            json(res, 200, {
+              deletedSiteUrl: input.siteUrl, scriptsDeleted: matching.length,
+              message: "Website suite and its approved test scripts deleted; historical reports retained.",
+            });
+          }
+        } catch (error) {
+          json(res, error instanceof TestNameConflict ? 409 : 400, { error: error instanceof Error ? error.message : "Deletion failed" });
+        } finally {
+          activeDeletion = false;
+        }
+        return;
+      }
+      if (path === "/api/guided-discovery/start" || path === "/api/guided-discovery/capture" || path === "/api/guided-discovery/attest" || path === "/api/guided-discovery/close") {
+        const input=body as {baseURL?:unknown;sessionId?:unknown;fromCapture?:unknown;toCapture?:unknown;controlName?:unknown;reviewNames?:unknown;recordClicks?:unknown;confirmRecorded?:unknown}|null;
+        if(path==="/api/guided-discovery/close"){
+          if(typeof input?.sessionId!=="string"||!RUN_ID.test(input.sessionId)){json(res,400,{error:"Invalid guided session ID."});return;}
+          const closed=await guidedDiscovery.close(input.sessionId);
+          json(res,200,{closed});return;
+        }
+        if(activeRun||activePreflight||activeDeletion){
+          json(res,409,{error:"Finish the active browser operation first."});return;
+        }
+        if(path==="/api/guided-discovery/start"&&guidedDiscovery.isOpen()){
+          json(res,409,{error:"Close the existing guided discovery session first."});return;
+        }
+        let base:URL|undefined;
+        try{
+          if(path==="/api/guided-discovery/start")base=validatedBaseURL(input?.baseURL);
+          else if(typeof input?.sessionId!=="string"||!RUN_ID.test(input.sessionId))throw Error("Invalid guided session ID.");
+        }catch{json(res,400,{error:"Enter a valid application URL or guided session ID."});return;}
+        activePreflight=true;
+        try{
+          const result=base?await guidedDiscovery.start(base.href,input?.recordClicks===true):path==="/api/guided-discovery/attest"?
+            await guidedDiscovery.attest(input!.sessionId as string,input!.fromCapture,input!.toCapture,input!.controlName,input?.confirmRecorded===true):
+            await guidedDiscovery.capture(input!.sessionId as string,input?.reviewNames===true);
+          json(res,200,result);
+        }catch(error){
+          json(res,422,{error:error instanceof Error?error.message:"Guided discovery could not complete."});
+        }finally{activePreflight=false;}
+        return;
+      }
+      if (path === "/api/discovery-knowledge/name" || path === "/api/discovery-knowledge/names") {
+        if(activeRun||activePreflight||activeDeletion){
+          json(res,409,{error:"Finish the active application operation before changing knowledge."});return;
+        }
+        let base:URL;
+        try{base=validatedBaseURL((body as {baseURL?:unknown}|null)?.baseURL);}
+        catch{json(res,400,{error:"Enter a valid application URL."});return;}
+        activePreflight=true;
+        try{json(res,200,await (path.endsWith("/names")?updateDiscoveryNames: updateDiscoveryName)(savedDir,base.href,body));}
+        catch(error){json(res,422,{error:error instanceof Error?error.message:"Could not update the approved control name."});}
+        finally{activePreflight=false;}
+        return;
+      }
+      if (path === "/api/discovery-knowledge") {
+        let base:URL;
+        try{base=validatedBaseURL((body as {baseURL?:unknown}|null)?.baseURL);}
+        catch{json(res,400,{error:"Enter a valid application URL."});return;}
+        try{json(res,200,await readDiscoveryKnowledge(savedDir,base.href));}
+        catch{json(res,422,{error:"Could not read the stored application knowledge."});}
+        return;
+      }
+      if (path === "/api/discover-pages") {
+        if (activeRun || activePreflight || activeDeletion) {
+          json(res,409,{error:"Finish the active browser operation before discovering pages."});return;
+        }
+        let base: URL;
+        const input=body as {baseURL?:unknown;additionalURLs?:unknown;reviewNames?:unknown}|null;
+        try {
+          base=validatedBaseURL(input?.baseURL);
+          discoveryPageURLs(base.href,input?.additionalURLs);
+        }catch(error){
+          json(res,400,{error:error instanceof Error?error.message:"Invalid discovery page list."});return;
+        }
+        activePreflight=true;
+        try{
+          const pages=await discoverApplicationPages(savedDir,base.href,input?.additionalURLs,suppliedBrowser,input?.reviewNames===true);
+          json(res,200,{pages});
+        }catch{
+          json(res,422,{error:"Application page discovery could not start or complete."});
+        }finally{activePreflight=false;}
+        return;
+      }
+      if (path === "/api/discover-application") {
+        if (activeRun || activePreflight || activeDeletion) {
+          json(res,409,{error:"Finish the active browser operation before discovering an application."});return;
+        }
+        let base: URL;
+        try { base=validatedBaseURL((body as {baseURL?:unknown}|null)?.baseURL); }
+        catch { json(res,400,{error:"Enter a valid HTTP(S) application URL without credentials."});return; }
+        activePreflight=true;
+        try {
+          const discovery=await discoverApplication(base.href,suppliedBrowser);
+          const saved=discovery.requestedPageFingerprint===discovery.pageFingerprint && (discovery.status==="observed"||discovery.status==="partial");
+          if(saved)await saveApplicationDiscovery(savedDir,discovery);
+          json(res,200,{discovery,saved});
+        }catch{
+          json(res,422,{error:"Application discovery could not complete or save its observation."});
+        }finally{activePreflight=false;}
+        return;
+      }
+      if (path === "/api/preflight") {
+        if (activeRun || activePreflight || activeDeletion) {
+          json(res, 409, { error: "Browser busy. Finish the current test or selector check first." });
+          return;
+        }
+        let definition: TestDefinition;
+        let base: URL;
+        try {
+          if (!body || typeof body !== "object") throw new Error("Expected a request object");
+          const input = body as Record<string, unknown>;
+          base = validatedBaseURL(input.baseURL);
+          definition = parseTestDefinition(input.definition);
+          verifyNavigations(definition, base);
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : "Invalid preflight request" });
+          return;
+        }
+        activePreflight = true;
+        try {
+          json(res, 200, await preflightSelectors(definition, base.href, suppliedBrowser));
+        } catch (error) {
+          json(res, 422, { error: error instanceof Error ? error.message : "Selector check failed" });
+        } finally {
+          activePreflight = false;
+        }
+        return;
+      }
+      if (path === "/api/repair") {
+        try {
+          if (!body || typeof body !== "object") throw new Error("Expected a request object");
+          const input = body as Record<string, unknown>;
+          if (typeof input.runId !== "string" || !RUN_ID.test(input.runId)) {
+            throw new Error("Valid completed run ID is required");
+          }
+          if (typeof input.candidateIndex !== "number" ||
+              !Number.isInteger(input.candidateIndex) || input.candidateIndex < 0) {
+            throw new Error("Choose one of the displayed candidate elements");
+          }
+          const job = jobs.get(input.runId);
+          if (!job || job.state !== "finished" || !job.report ||
+              job.report.status !== "execution-error") {
+            throw new Error("No completed ambiguous execution is available for repair");
+          }
+          const failed = job.report.steps.find((step) =>
+            step.status === "execution-error" && !!step.ambiguity,
+          );
+          const ambiguity = failed?.ambiguity;
+          if (!failed || !ambiguity || ambiguity.total > ambiguity.candidates.length) {
+            throw new Error("No complete set of candidate choices is available for this run");
+          }
+          const selected = ambiguity.candidates[input.candidateIndex as number];
+          if (!selected || !selected.name.trim()) {
+            throw new Error("This candidate has no meaningful name; edit the locator manually");
+          }
+          const identical = ambiguity.candidates.filter((candidate) =>
+            candidate.name === selected.name && candidate.role === selected.role);
+          const isDuplicate = identical.length > 1;
+          if (isDuplicate && (
+              !Number.isInteger(selected.nth) || selected.nth! < 0 ||
+              selected.matchCount !== identical.length ||
+              identical.some((candidate) =>
+                !Number.isInteger(candidate.nth) ||
+                candidate.matchCount !== identical.length) ||
+              new Set(identical.map((candidate) => candidate.nth)).size !== identical.length
+          )) {
+            throw new Error("Identical elements could not be matched reliably by position. Edit the locator manually.");
+          }
+          const definition = await readSaved(job.fileId);
+          const step = definition.steps.find((step) => step.id === failed.id);
+          if (!step || step.action.kind === "navigate" ||
+              step.action.kind === "assert-url" || step.action.kind === "assert-count" ||
+              step.action.target.by !== "intent" ||
+              step.action.target.value !== ambiguity.intent ||
+              step.action.target.role !== ambiguity.role) {
+            throw new Error("The saved test changed since this execution; rerun it before repairing");
+          }
+          const candidateRole = selected.role;
+          const groundedRole = candidateRole === "button" || candidateRole === "textbox" ||
+            candidateRole === "checkbox" || candidateRole === "radio" ||
+            candidateRole === "combobox" || candidateRole === "heading" ||
+            candidateRole === "status" || candidateRole === "listitem"
+            ? candidateRole : undefined;
+          const selectedRole = ambiguity.role || groundedRole;
+          if (isDuplicate) {
+            if (!groundedRole || selected.nth === undefined) {
+              throw new Error("Cannot repair identical elements without a verified role and position");
+            }
+            // The chosen ordinal was grounded in the failed run's real DOM.
+            // An exact role/name locator is deterministic at replay time.
+            step.action.target = {
+              by: "role", role: groundedRole, name: selected.name, nth: selected.nth,
+            };
+          } else {
+            step.action.target = {
+              by: "intent",
+              value: selected.name,
+              ...(selectedRole ? { role: selectedRole } : {}),
+            };
+          }
+          const repaired = parseTestDefinition(definition);
+          const { id, file, replacedId } = await saveApproved(repaired, job.fileId);
+          json(res, 201, {
+            id, file, replacedId, repairedStepId: failed.id,
+            previousIntent: ambiguity.intent,
+            approvedIntent: selected.name,
+            message: "Corrected test saved and failed version removed from the list; no test has been executed.",
+          });
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : "Invalid repair request" });
+        }
+        return;
+      }
+      if (path === "/api/repair-submit") {
+        try {
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new Error("Expected a confirmed repair request");
+          }
+          const input = body as Record<string, unknown>;
+          if (input.confirmed !== true ||
+              typeof input.runId !== "string" || !RUN_ID.test(input.runId) ||
+              typeof input.stepId !== "string" || !input.stepId.trim()) {
+            throw new Error("Choose a blocked search step and confirm Enter submission");
+          }
+          const job = jobs.get(input.runId);
+          const failed = job?.report?.steps.find((step) =>
+            step.id === input.stepId && step.status === "execution-error" &&
+            step.actionKind === "click" && step.blockedClick?.submitWithEnter);
+          const suggestion = failed?.blockedClick?.submitWithEnter;
+          if (!job || job.state !== "finished" || !failed || !suggestion) {
+            throw new Error("No verified intercepted submit button and search input are available");
+          }
+          const definition = await readSaved(job.fileId);
+          const source = definition.steps.find((step) => step.id === suggestion.sourceStepId);
+          const blocked = definition.steps.find((step) => step.id === failed.id);
+          if (!blocked || blocked.action.kind !== "click" ||
+              blocked.action.target.by !== "role" ||
+              !/search/i.test(blocked.action.target.name ?? "") ||
+              !source || source.action.kind !== "fill" ||
+              JSON.stringify(source.action.target) !== JSON.stringify(suggestion.target)) {
+            throw new Error("The saved script no longer matches verified search form evidence");
+          }
+          // A human explicitly approves changing the action, not just its
+          // selector. Requirements and subsequent assertions remain intact.
+          blocked.action = { kind: "press", target: suggestion.target, key: "Enter" };
+          const corrected = parseTestDefinition(definition);
+          const { id, replacedId } = await saveApproved(corrected, job.fileId);
+          json(res, 201, {
+            id, replacedId, repairedStepId: blocked.id,
+            approvedAction: blocked.action,
+            message: "Confirmed Enter submission saved; test expectations were not modified.",
+          });
+        } catch (error) {
+          json(res, 400, {
+            error: error instanceof Error ? error.message : "Invalid Enter submission repair",
+          });
+        }
+        return;
+      }
+      if (path === "/api/repair-target" || path === "/api/repair-target-preview") {
+        try {
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new Error("Expected a repair request object");
+          }
+          const input = body as Record<string, unknown>;
+          if (typeof input.runId !== "string" || !RUN_ID.test(input.runId)) {
+            throw new Error("Valid completed run ID is required");
+          }
+          if (typeof input.stepId !== "string" || !input.stepId.trim()) {
+            throw new Error("Failed step ID is required");
+          }
+          if (typeof input.candidateIndex !== "number" ||
+              !Number.isInteger(input.candidateIndex) || input.candidateIndex < 0) {
+            throw new Error("Choose one of the displayed elements");
+          }
+          const job = jobs.get(input.runId);
+          if (!job || job.state !== "finished" || job.report?.status !== "execution-error") {
+            throw new Error("No completed locator failure exists for this run");
+          }
+          const failed = job.report.steps.find((step) =>
+            step.id === input.stepId && step.status === "execution-error" &&
+            !!step.locatorAlternatives,
+          );
+          const evidence = failed?.locatorAlternatives;
+          if (!failed || !evidence || !evidence.candidates.length ||
+              evidence.total !== evidence.candidates.length) {
+            throw new Error("A complete set of live DOM alternatives is not available");
+          }
+          const chosen = evidence.candidates[input.candidateIndex];
+          if (!chosen || (!chosen.target && !chosen.name.trim())) {
+            throw new Error("Choose a verified element from the failed run");
+          }
+          const identical = evidence.candidates.filter((candidate) =>
+            !candidate.target && candidate.name === chosen.name && candidate.role === chosen.role);
+          const isDuplicate = !chosen.target && identical.length > 1;
+          if (isDuplicate && (
+              !Number.isInteger(chosen.nth) || chosen.nth! < 0 ||
+              chosen.matchCount !== identical.length ||
+              identical.some((candidate) =>
+                !Number.isInteger(candidate.nth) ||
+                candidate.matchCount !== identical.length) ||
+              new Set(identical.map((candidate) => candidate.nth)).size !== identical.length
+          )) {
+            throw new Error("Identical buttons were not verified in exact order; edit the target manually");
+          }
+          const definition = await readSaved(job.fileId);
+          const step = definition.steps.find((entry) => entry.id === failed.id);
+          if (!step || (step.action.kind !== "click" && step.action.kind !== "fill" && step.action.kind !== "press") ||
+              JSON.stringify(step.action.target) !== JSON.stringify(evidence.attempted)) {
+            throw new Error("The saved test no longer matches this run; rerun before repairing");
+          }
+          const role = chosen.role;
+          if (step.action.kind === "click" && role !== "button" && role !== "checkbox" && role !== "radio" && role !== "link" && !(role === "clickable" && chosen.target) ||
+              step.action.kind === "fill" && role !== "textbox" ||
+              step.action.kind === "press" && !["textbox", "button", "checkbox", "radio", "link", "combobox"].includes(role)) {
+            throw new Error("The selected element cannot perform this action");
+          }
+          const previousTarget = step.action.target;
+          // Explicit targets come only from the server-owned failure evidence,
+          // never from the repair request. Existing role repairs remain supported.
+          let approvedTarget: typeof previousTarget;
+          if (chosen.target) {
+            approvedTarget = chosen.target;
+          } else {
+            if (role !== "button" && role !== "checkbox" && role !== "textbox") {
+              throw new Error("Unsupported element role");
+            }
+            approvedTarget = isDuplicate
+              ? { by: "role", role, name: chosen.name, nth: chosen.nth }
+              : { by: "role", role, name: chosen.name };
+          }
+          // Only exact same-action locators later in the failed test are eligible.
+          // Never propagate an indexed/ambiguous choice or cross navigation boundaries.
+          const failedIndex = definition.steps.indexOf(step);
+          const matches = [step];
+          if (!chosen.target && !isDuplicate && !("nth" in previousTarget) && (chosen.matchCount === undefined || chosen.matchCount === 1)) {
+            for (const entry of definition.steps.slice(failedIndex + 1)) {
+              if (entry.action.kind === "navigate") break;
+              if (entry.action.kind === step.action.kind &&
+                  JSON.stringify(entry.action.target) === JSON.stringify(previousTarget)) matches.push(entry);
+            }
+          }
+          const affected = matches.map(entry => ({id:entry.id, position:definition.steps.indexOf(entry)+1, description:entry.description}));
+          if (path === "/api/repair-target-preview") {
+            json(res, 200, {affected, previousTarget, approvedTarget});
+            return;
+          }
+          const all = input.scope === "all";
+          if (input.scope !== undefined && input.scope !== "single" && !all) {
+            throw new Error("Invalid repair scope");
+          }
+          if (all && (matches.length < 2 || !Array.isArray(input.confirmedStepIds) ||
+              JSON.stringify(input.confirmedStepIds) !== JSON.stringify(matches.map(entry=>entry.id)))) {
+            throw new Error("Matching steps changed or were not explicitly confirmed; review the repair again");
+          }
+          const selectedSteps = all ? matches : [step];
+          for (const entry of selectedSteps) {
+            if (entry.action.kind === "click" || entry.action.kind === "fill" || entry.action.kind === "press") entry.action.target = approvedTarget;
+          }
+          const corrected = parseTestDefinition(definition);
+          const { id, replacedId } = await saveApproved(corrected, job.fileId);
+          json(res, 201, {
+            id, replacedId, repairedStepId: step.id,
+            previousTarget, approvedTarget: step.action.target, repairedStepIds: selectedSteps.map(entry=>entry.id),
+            message: "Corrected locator saved and failed test replaced; assertions remain unchanged. Execution has not started.",
+          });
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : "Invalid locator repair" });
+        }
+        return;
+      }
+      if (path === "/api/search-elements") {
+        try {
+          if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Expected an element search request");
+          const input = body as Record<string, unknown>;
+          if (typeof input.runId !== "string" || !RUN_ID.test(input.runId) ||
+              typeof input.stepId !== "string" || !input.stepId.trim() ||
+              typeof input.query !== "string" || !input.query.trim() || input.query.trim().length > 180) {
+            throw new Error("Valid run and failed step IDs and a 1–180 character search query are required");
+          }
+          pruneElementEvidence();
+          const job = jobs.get(input.runId);
+          const failed = job?.report?.steps.find(step => step.id === input.stepId &&
+            (step.status === "execution-error" || step.status === "assertion-failed") &&
+            step.elementSearchAvailable === true);
+          const entries = job?.elementSearchIndex?.entries.get(input.stepId);
+          if (!job || job.state !== "finished" || !failed || !entries ||
+              (job.report?.status !== "execution-error" && job.report?.status !== "assertion-failed")) {
+            throw new Error("No retained element evidence for this failed step. Edit the locator manually or run the test again.");
+          }
+          json(res, 200, { candidates: searchCapturedElements(entries, input.query),
+            source: "captured-failure-state",
+            message: "Search uses retained failure-time DOM evidence. No browser actions are replayed." });
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : "Invalid element search" });
+        }
+        return;
+      }
+      if (path === "/api/search-assertion-dom") {
+        try {
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new Error("Expected a DOM search request");
+          }
+          const input = body as Record<string, unknown>;
+          if (typeof input.runId !== "string" || !RUN_ID.test(input.runId) ||
+              typeof input.stepId !== "string" || !input.stepId.trim()) {
+            throw new Error("Valid run and failed step IDs are required");
+          }
+          if (typeof input.query !== "string" || !input.query.trim() ||
+              input.query.trim().length > 180) {
+            throw new Error("DOM search text must be 1–180 characters");
+          }
+          const job = jobs.get(input.runId);
+          if (!job || job.state !== "finished" ||
+              (job.report?.status !== "execution-error" &&
+               job.report?.status !== "assertion-failed")) {
+            throw new Error("Search requires a completed failing run");
+          }
+          const failed = job.report.steps.find((step) =>
+            step.id === input.stepId && step.assertionSearchAvailable === true &&
+            (step.status === "execution-error" || step.status === "assertion-failed"),
+          );
+          const entries = job.assertionSearchIndex?.get(input.stepId);
+          if (!failed || !entries) {
+            throw new Error("No searchable DOM evidence exists for this failed assertion");
+          }
+          const definition = await readSaved(job.fileId);
+          const step = definition.steps.find((entry) => entry.id === failed.id);
+          if (!step || (step.action.kind !== "assert-text" &&
+              step.action.kind !== "assert-visible") ||
+              (step.action.kind === "assert-text" && step.action.scope === "search-results") ||
+              (failed.status === "assertion-failed" &&
+               (step.action.kind !== "assert-text" ||
+                failed.expected !== step.action.expected))) {
+            throw new Error("The saved assertion no longer matches the failed run");
+          }
+          const alternatives = searchCapturedAssertionText(
+            entries, step.action.target, input.query,
+          );
+          alternatives.searchToken = randomUUID();
+          failed.assertionAlternatives = alternatives;
+          json(res, 200, { alternatives,
+            message: "Search uses visible DOM evidence captured at the failure, without replaying actions." });
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : "Invalid DOM search" });
+        }
+        return;
+      }
+      if (path === "/api/repair-assertion-target") {
+        try {
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new Error("Expected a repair request object");
+          }
+          const input = body as Record<string, unknown>;
+          if (typeof input.runId !== "string" || !RUN_ID.test(input.runId)) {
+            throw new Error("Valid completed run ID is required");
+          }
+          if (typeof input.stepId !== "string" || !input.stepId.trim()) {
+            throw new Error("Failed assertion step ID is required");
+          }
+          if (typeof input.candidateIndex !== "number" ||
+              !Number.isInteger(input.candidateIndex) || input.candidateIndex < 0) {
+            throw new Error("Choose one of the displayed DOM matches");
+          }
+          const job = jobs.get(input.runId);
+          if (!job || job.state !== "finished" ||
+              (job.report?.status !== "execution-error" &&
+               job.report?.status !== "assertion-failed")) {
+            throw new Error("No completed failed assertion target is available");
+          }
+          const failed = job.report.steps.find((step) =>
+            step.id === input.stepId &&
+            (step.status === "execution-error" || step.status === "assertion-failed") &&
+            !!step.assertionAlternatives,
+          );
+          const evidence = failed?.assertionAlternatives;
+          if (!failed || !evidence || !evidence.candidates.length ||
+              evidence.total !== evidence.candidates.length) {
+            throw new Error("A complete set of verified live DOM matches is required");
+          }
+          if (evidence.searched &&
+              (typeof input.searchToken !== "string" ||
+               input.searchToken !== evidence.searchToken)) {
+            throw new Error("DOM search results have changed; search again before approving");
+          }
+          const selected = evidence.candidates[input.candidateIndex];
+          if (!selected || !selected.target) {
+            throw new Error("Choose a verified element from the failed run");
+          }
+          if (evidence.candidates.some((candidate, index) =>
+            index !== input.candidateIndex &&
+            JSON.stringify(candidate.target) === JSON.stringify(selected.target))) {
+            throw new Error("This candidate cannot be uniquely identified");
+          }
+          const definition = await readSaved(job.fileId);
+          const step = definition.steps.find((entry) => entry.id === failed.id);
+          if (!step || (step.action.kind !== "assert-visible" && step.action.kind !== "assert-text") ||
+              (step.action.kind === "assert-text" && step.action.scope === "search-results") ||
+              JSON.stringify(step.action.target) !== JSON.stringify(evidence.attempted) ||
+              (failed.status === "assertion-failed" &&
+                (step.action.kind !== "assert-text" ||
+                 step.action.expected !== failed.expected ||
+                 !failed.observed || failed.observed === failed.expected ||
+                 (!evidence.searched &&
+                  evidence.query !== failed.expected.replace(/\s+/g, " ").trim())))) {
+            throw new Error("Saved assertion differs from the failing run; rerun before repairing");
+          }
+          const mode = input.mode ?? "target";
+          if (mode !== "target" && mode !== "expectation" && mode !== "both") {
+            throw new Error("Choose a valid assertion repair mode");
+          }
+          const target = selected.target;
+          const sameTarget = JSON.stringify(target) === JSON.stringify(step.action.target);
+          if (mode === "expectation" && !sameTarget) {
+            throw new Error("Expectation-only repair requires the existing assertion target; choose both to change the locator");
+          }
+          if (mode === "target" && sameTarget) {
+            throw new Error("Selected element uses the existing locator. No locator change is possible; review the expected text or comparison mode instead.");
+          }
+          if (target.by !== "text" && target.by !== "role") {
+            throw new Error("Only verified role and visible-text locators are accepted");
+          }
+          if (target.by === "role" && !target.name ||
+              target.by === "text" && !target.value.trim()) {
+            throw new Error("Assertion target must uniquely identify a named element");
+          }
+          const previousTarget = step.action.target;
+          const previousExpected = step.action.kind === "assert-text" ? step.action.expected : undefined;
+          if (mode !== "target") {
+            if (step.action.kind !== "assert-text" || step.action.scope === "search-results" ||
+                input.confirmed !== true || typeof input.expected !== "string" ||
+                input.expected.length > 10_000 ||
+                (input.match !== "exact" && input.match !== "contains")) {
+              throw new Error("Explicitly confirm a valid expected text and comparison for this failed text assertion");
+            }
+            if (input.match === "contains" && requiresExactText(definition, step)) {
+              throw new Error("The original instructions explicitly require exact text. Preserve equality or revise the requirement through the full editor.");
+            }
+            if (failed.status === "execution-error") {
+              const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+              const phrase = normalize(step.action.expected);
+              const rendered = normalize(selected.text ?? "");
+              if (mode !== "both" || sameTarget || input.expected !== step.action.expected ||
+                  (step.action.match ?? "exact") !== "exact" || input.match !== "contains" ||
+                  failed.expected !== step.action.expected || failed.textMatch !== "exact" ||
+                  !phrase || rendered === phrase || !rendered.includes(phrase)) {
+                throw new Error("Locator-failure comparison repair requires a verified partial text match, unchanged expectation and explicit confirmation");
+              }
+            }
+            if (input.expected === step.action.expected &&
+                input.match === (step.action.match ?? "exact")) {
+              throw new Error("Expected text and comparison mode are unchanged");
+            }
+            if (failed.textMatch !== undefined && (step.action.match ?? "exact") !== failed.textMatch) {
+              throw new Error("Saved comparison mode differs from the failed run; rerun before repairing");
+            }
+            step.action.expected = input.expected;
+            step.action.match = input.match;
+            step.action.provenance = "human-confirmed";
+          }
+          if (mode !== "expectation") step.action.target = target;
+          const corrected = parseTestDefinition(definition);
+          const { id, replacedId } = await saveApproved(corrected, job.fileId);
+          json(res, 201, {
+            id, replacedId, repairedStepId: step.id,
+            previousTarget, approvedTarget: step.action.target, previousExpected,
+            message: mode === "target" ? "Assertion target corrected from reviewed DOM evidence; expected results unchanged. No run started." : "Explicitly reviewed assertion correction saved. No run started.",
+          });
+        } catch (error) {
+          json(res, 400, {
+            error: error instanceof Error ? error.message : "Invalid assertion locator repair",
+          });
+        }
+        return;
+      }
+      if (path === "/api/repair-assertion") {
+        try {
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new Error("Expected a request object");
+          }
+          const input = body as Record<string, unknown>;
+          if (typeof input.runId !== "string" || !RUN_ID.test(input.runId)) {
+            throw new Error("Valid completed run ID is required");
+          }
+          if (typeof input.stepId !== "string" || !input.stepId.trim()) {
+            throw new Error("Failed assertion step ID is required");
+          }
+          if (typeof input.expected !== "string" || input.expected.length > 10_000) {
+            throw new Error("New expected text must contain at most 10,000 characters");
+          }
+          if (input.confirmed !== true) {
+            throw new Error("Tester must explicitly confirm the new expectation against requirements");
+          }
+          const job = jobs.get(input.runId);
+          if (!job || job.state !== "finished" || job.report?.status !== "assertion-failed") {
+            throw new Error("This run has no completed text assertion failure to review");
+          }
+          const failed = job.report.steps.find((step) =>
+            step.id === input.stepId && step.status === "assertion-failed" &&
+            typeof step.expected === "string" && typeof step.observed === "string",
+          );
+          if (!failed) {
+            throw new Error("Requested step is not a failed text assertion with an observed value");
+          }
+          const definition = await readSaved(job.fileId);
+          const step = definition.steps.find((entry) => entry.id === failed.id);
+          if (!step || step.action.kind !== "assert-text" ||
+              step.action.expected !== failed.expected) {
+            throw new Error("Saved assertion differs from the failed run; rerun before reviewing");
+          }
+          if (input.match !== undefined && input.match !== "exact" && input.match !== "contains") {
+            throw new Error("Text comparison must be Exact or Contains");
+          }
+          if (step.action.scope === "search-results" || failed.observedIsDiagnostic) {
+            throw new Error("Scoped assertion diagnostics are not observed application text. Review the requirement in the full editor without broadening its scope.");
+          }
+          const newMatch = input.match ?? (step.action.match ?? "exact");
+          if (newMatch === "contains" && requiresExactText(definition, step)) {
+            throw new Error("The original instructions require exact text; preserve equality.");
+          }
+          if (input.expected === step.action.expected &&
+              newMatch === (step.action.match ?? "exact")) {
+            throw new Error("Expected text and comparison mode are unchanged");
+          }
+          // The page's observed value is evidence, never an automatically
+          // accepted oracle. Only explicit human confirmation can change it.
+          const previousExpected = step.action.expected;
+          const previousMatch = step.action.match ?? "exact";
+          step.action.expected = input.expected;
+          step.action.match = newMatch;
+          step.action.provenance = "human-confirmed";
+          const reviewed = parseTestDefinition(definition);
+          const { id, file, replacedId } = await saveApproved(reviewed, job.fileId);
+          json(res, 201, {
+            id, file, replacedId, revisedStepId: failed.id,
+            previousExpected, newExpected: input.expected,
+            previousMatch, newMatch, observed: failed.observed,
+            message: "Human-confirmed correction saved; failed test removed. No run started.",
+          });
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : "Invalid assertion review" });
+        }
+        return;
+      }
+      if (path === "/api/suites") {
+        let definitions: Array<{ fileId: string; definition: TestDefinition }>;
+        let base: URL;
+        let timeoutMs: number;
+        try {
+          if (!body || typeof body !== "object") throw new Error("Expected a request object");
+          const input = body as Record<string, unknown>;
+          if (!Array.isArray(input.ids) || input.ids.length < 1 ||
+              input.ids.length > MAX_SUITE_CASES ||
+              !input.ids.every((id) => typeof id === "string" && SAVED_NAME.test(id)) ||
+              new Set(input.ids).size !== input.ids.length) {
+            throw new Error("Choose 1–" + MAX_SUITE_CASES + " unique approved saved tests");
+          }
+          base = validatedBaseURL(input.baseURL);
+          timeoutMs = input.timeoutMs === undefined ? 5000 : Number(input.timeoutMs);
+          if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60000) {
+            throw new Error("Timeout must be between 100 and 60000 ms");
+          }
+          // Validate every saved script BEFORE starting any execution.
+          definitions = [];
+          for (const fileId of input.ids as string[]) {
+            const definition = await readSaved(fileId);
+            verifyNavigations(definition, base);
+            if (definition.sourceUrl && websiteOrigin(definition.sourceUrl) !== base.origin) {
+              throw new Error("All scripts in one website suite must match the selected URL origin");
+            }
+            definitions.push({ fileId, definition });
+          }
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : "Invalid suite request" });
+          return;
+        }
+        if (activeRun || activePreflight || activeDeletion) {
+          json(res, 409, { error: "A test or selector preflight is already running. Finish it before starting another." });
+          return;
+        }
+        const id = randomUUID();
+        const suite: SuiteJob = {
+          id, state: "running", startedAt: new Date().toISOString(),
+          baseURL: base.href,
+          entries: definitions.map(({ fileId, definition }) => ({
+            fileId, title: definition.title, state: "queued",
+          })),
+        };
+        suites.set(id, suite);
+        while (suites.size > MAX_SUITE_HISTORY) {
+          const oldest = suites.keys().next().value;
+          if (!oldest || oldest === id) break;
+          suites.delete(oldest);
+        }
+        activeRun = id; // Shared execution lock with single tests and preflight.
+        json(res, 202, suiteSnapshot(suite));
+        void (async () => {
+          try {
+            for (const [index, { fileId, definition }] of definitions.entries()) {
+              const entry = suite.entries[index];
+              entry.state = "running";
+              const run = registerRun(fileId, id, base.href);
+              entry.runId = run.id;
+              try {
+                const report = await runTest(definition, {
+                  ...learningOptions(run),
+                  baseURL: base.href, outputDir: run.outputDir, timeoutMs,
+                  onAssertionSearchIndex: (stepId, evidence) =>
+                    run.assertionSearchIndex?.set(stepId, evidence),
+                  onElementSearchIndex: (stepId, entries) => retainElementEvidence(run, stepId, entries),
+                }, suppliedBrowser);
+                run.report = report;
+                // Evidence remains transient until explicitly retained from results.
+                await persistRun(run, "finished").catch(() => {
+                  // A full disk should not change the already produced verdict.
+                });
+                run.state = "finished";
+                entry.verdict = report.status;
+                entry.durationMs = report.durationMs;
+                entry.state = "finished";
+              } catch {
+                run.error = "Unexpected runner error. Check local server logs.";
+                await persistRun(run, "error").catch(() => {});
+                run.state = "error";
+                entry.error = run.error;
+                entry.state = "error";
+              }
+              // Deliberately continue after assertion failures / execution errors.
+            }
+          } finally {
+            suite.state = "finished";
+            suite.finishedAt = new Date().toISOString();
+            try {
+              const suiteDir = join(resultsDir, "suites", id);
+              await mkdir(suiteDir, { recursive: true });
+              await writeFile(join(suiteDir, "report.json"),
+                JSON.stringify(suiteSnapshot(suite), null, 2) + "\n");
+            } catch {
+              // An artifact-write issue must not erase completed in-memory results.
+            } finally {
+              // Keep the execution lock until the suite's last report write
+              // has finished. Delete All History cannot race that write.
+              if (activeRun === id) activeRun = null;
+            }
+          }
+        })().catch(() => {
+          // An unexpected orchestration error should not hold the execution lock.
+          suite.state = "finished";
+          suite.finishedAt = new Date().toISOString();
+          if (activeRun === id) activeRun = null;
+        });
+        return;
+      }
+      if (path === "/api/run") {
+        let fileId: string;
+        let saved: Awaited<ReturnType<typeof readApproved>>;
+        let base: URL;
+        let timeoutMs: number;
+        try {
+          if (!body || typeof body !== "object") throw new Error("Expected a request object");
+          const input = body as Record<string, unknown>;
+          if (typeof input.id !== "string") throw new Error("Approved test ID is required");
+          fileId = input.id;
+          base = validatedBaseURL(input.baseURL);
+          timeoutMs = input.timeoutMs === undefined ? 5000 : Number(input.timeoutMs);
+          if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60000) {
+            throw new Error("Timeout must be between 100 and 60000 ms");
+          }
+          saved = await readApproved(fileId);
+          if (saved.flowTest && saved.flowTest.flow.url !== base.href)
+            throw new Error("This saved-flow test must run at its exact saved application URL.");
+          verifyNavigations(saved.definition, base);
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : "Invalid test request" });
+          return;
+        }
+        if (activeRun || activePreflight) {
+          json(res, 409, { error: "A test or selector preflight is already running. Finish it before starting another." });
+          return;
+        }
+        const job = registerRun(fileId, undefined, base.href);
+        const id = job.id;
+        activeRun = id;
+        // Execute only when explicitly requested, using the *saved* approved test.
+        // Runs are serialized to avoid opening several Chromiums on old laptops.
+        const execution = saved.flowTest
+          ? runMappedManualFlow(saved.flowTest.flow, saved.definition, suppliedBrowser, timeoutMs)
+            .then((report): RunReport => ({ ...report, executionKind: "saved-flow" }))
+          : runTest(saved.definition, {
+          ...learningOptions(job),
+          baseURL: base.href, outputDir: job.outputDir, timeoutMs,
+          onAssertionSearchIndex: (stepId, entries) => job.assertionSearchIndex?.set(stepId, entries),
+          onElementSearchIndex: (stepId, entries) => retainElementEvidence(job, stepId, entries),
+        }, suppliedBrowser);
+        void execution.then(async (report) => {
+          job.report = report;
+          // Evidence remains transient until explicitly retained from results.
+          await persistRun(job, "finished").catch(() => {});
+          job.state = "finished";
+        }).catch(async () => {
+          job.error = "Unexpected runner error. Review local server logs.";
+          await persistRun(job, "error").catch(() => {});
+          job.state = "error";
+        }).finally(() => { if (activeRun === id) activeRun = null; });
+        json(res, 202, await snapshot(job));
+        return;
+      }
+      if (path === "/api/regenerate-steps") {
+        if (!incrementalReinterpretationEnabled) {
+          json(res, 503, { error: "AI reinterpretation is temporarily disabled while execution fidelity is being improved. Use manual step editing." });
+          return;
+        }
+        const tracked=trackAI("reinterpret");
+        if (activeRun || activePreflight || activeDeletion) {
+          json(res, 409, { error: "Finish the active browser operation before regenerating steps" });
+          return;
+        }
+        activePreflight = true;
+        try {
+          if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new Error("Expected incremental regeneration details");
+          }
+          const data = body as Record<string, unknown>;
+          if (data.provider !== "groq") {
+            throw new Error("Incremental AI regeneration requires the GroqCloud provider");
+          }
+          const base = validatedBaseURL(data.baseURL);
+          const definition = parseTestDefinition(data.definition);
+          verifyNavigations(definition, base);
+          if (typeof data.stepId !== "string" || typeof data.instructions !== "string" ||
+              !Array.isArray(data.approvedStepIds) ||
+              !data.approvedStepIds.every(id => typeof id === "string")) {
+            throw new Error("Select a step, provide new instructions, and include approval state");
+          }
+          const proposal = await generateIncrementalProposal({
+            definition, baseURL: base.href,
+            stepId: data.stepId,
+            mode: data.mode as "step" | "from",
+            instructions: data.instructions,
+            approvedStepIds: data.approvedStepIds as string[],
+            model: process.env.GROQ_MODEL ?? "openai/gpt-oss-20b",
+            retryMalformedOutput: true,
+            observeResponse: tracked.observeResponse,
+          }, tracked.provider, suppliedBrowser);
+          json(res, 200, {
+            ...proposal,
+            aiUsage: await tracked.snapshot("accepted"),
+            needsReview: true,
+            message: "Incremental AI proposal ready. Nothing has been saved or approved.",
+          });
+        } catch (error) {
+          if (error instanceof GroqProviderError) {
+            json(res, 502, {
+              source: error.source, providerStatus: error.httpStatus,
+              aiUsage: await tracked.snapshot("rejected"),
+              category: error.category, error: error.message,
+            });
+          } else {
+            json(res, 422, {
+              aiUsage: await tracked.snapshot("rejected"),
+              error: error instanceof Error ? error.message : "Incremental regeneration failed",
+            });
+          }
+        } finally {
+          activePreflight = false;
+        }
+        return;
+      }
+      if (path === "/api/generate" || path === "/api/estimate-tokens") {
+        const dryRun=path === "/api/estimate-tokens";
+        let input: ReturnType<typeof requestDetails>;
+        try {
+          input = requestDetails(body);
+        } catch (error) {
+          json(res, 400, { error: error instanceof Error ? error.message : String(error) });
+          return;
+        }
+        const tracked=trackAI("generate");
+        let estimate: ReturnType<typeof estimateModelTokens> | undefined;
+        const stop = new Error("Token estimate complete");
+        const provider: ModelProvider = dryRun ? async request=>{
+          estimate=estimateModelTokens(request);
+          throw stop;
+        } : input.provider === "groq" ? tracked.provider : fixtureProvider();
+        const model = input.provider === "groq" ? process.env.GROQ_MODEL ?? "openai/gpt-oss-20b" : "deterministic-fixture";
+        try {
+          // Legacy heuristic lacks human approval and reliable provenance.
+          // Keep old files intact but never send their suggestions to a model.
+          const suggestions:MemorySuggestion[]=[];
+          const memoryRequested = (body as Record<string, unknown>)?.useApplicationMemory !== false;
+          const useMemory = experimentalMemory && input.provider === "groq" && memoryRequested;
+          const controlMemory = useMemory
+            ? await getControlMemoryContext(savedDir, input.baseURL, input.requirements) : {hints:[],trace:[]};
+          let controlHints=controlMemory.hints;
+          let authenticationPrerequisite = authenticationDiscoveryEnabled && memoryRequested
+            ? await discoveryAuth.offer(input.baseURL, input.requirements) : undefined;
+          const stateMemory = useMemory
+            ? await getReconciledDiscoveryHints(savedDir, input.baseURL, input.requirements, advancedDiscovery)
+            : { hints: [], executionCount: 0,trace:[] };
+          let discoveryHints = stateMemory.hints;
+          let executionCount=stateMemory.executionCount,withheldMemoryHintCount=0;
+          let trace=experimentalMemory ? makeGenerationMemoryTrace(tracked.operationId,input.baseURL,useMemory,[
+            ...controlMemory.trace,...stateMemory.trace
+          ]) : undefined;
+          let traceAttempted=false,traceStored=false;
+          const tracedProvider:ModelProvider=async request=>{
+            if(trace && !dryRun && input.provider==="groq" && !traceAttempted){
+              traceAttempted=true;
+              try{await saveGenerationMemoryTrace(savedDir,trace);traceStored=true;}catch{/* Local trace failure is visible but does not change generation. */}
+            }
+            return provider(request);
+          };
+          const result = await generateDraft({
+            baseURL: input.baseURL, requirements: input.requirements, model,
+            retryMalformedOutput: !dryRun && input.provider === "groq",
+            observeResponse: input.provider === "groq" ? tracked.observeResponse : undefined,
+            prepareMemory:experimentalMemory ? snapshot=>{
+              const selected=filterInitialMemoryHints(snapshot,input.baseURL,input.requirements,controlMemory,stateMemory);
+              controlHints=selected.control.hints;discoveryHints=selected.state.hints;
+              executionCount=selected.state.trace.filter(e=>e.kind==="execution-transition").length;
+              withheldMemoryHintCount=selected.withheld;
+              if(authenticationPrerequisite&&!supportsDiscoveryAuthEntry(snapshot,input.baseURL,authenticationPrerequisite.steps)){
+                authenticationPrerequisite=undefined;
+                withheldMemoryHintCount++;
+              }
+              const authenticationHint = authenticationPrerequisite && useMemory
+                ? "The explicit sign-in instruction matches a tester-approved historical Discovery verification. Treat it as a separately reviewable prerequisite. Preserve the sign-in requirement and all subsequent steps. Do not invent credentials, copy discovery actions, or change any expectation based on historical verification."
+                : undefined;
+              const authenticationTrace = authenticationHint && authenticationPrerequisite
+                ? [memoryTraceEntry("prerequisite", authenticationHint, [memoryTraceSource(authenticationPrerequisite.memoryId)])] : [];
+              trace=makeGenerationMemoryTrace(tracked.operationId,input.baseURL,useMemory,[...selected.control.trace,...selected.state.trace,...authenticationTrace]);
+              return {controlHints,discoveryHints,prerequisiteHints:authenticationHint?[authenticationHint]:[]};
+            } : undefined,
+            instructionCoverage: input.provider === "groq",
+            // Acknowledge warnings only after inspecting the actual draft.
+          }, tracedProvider, suppliedBrowser);
+          json(res, 200, {
+            definition: result.definition, needsReview: true, provider: input.provider,
+            aiUsage: input.provider==="groq" ? await tracked.snapshot("accepted") : undefined,
+            generationAttempts: result.generationAttempts,
+            memorySuggestions: suggestions,
+            authenticationPrerequisite,
+            controlMemoryHintCount: controlHints.length,
+            discoveryMemoryHintCount: discoveryHints.length,
+            executionTransitionHintCount: executionCount,
+            withheldMemoryHintCount,
+            memoryProvenance: trace && input.provider==="groq" ? {operationId:trace.operationId,stored:traceStored,entries:trace.entries} : undefined,
+            diagnostics: {
+              provider: input.provider,
+              model,
+              attempts: result.generationAttempts,
+              snapshot: result.snapshot,
+              // Credential placeholders are executable-script blockers, not
+              // advisory test-design warnings. The editor renders them in a
+              // prominent, live-updating blocking panel.
+              blockingCredentialSteps: unresolvedCredentialSteps(result.definition),
+              warnings: draftQualityWarnings(
+                input.requirements, result.definition, result.snapshot),
+            },
+            message: input.provider === "fixture"
+              ? "Fixture is a prewritten demonstration, not AI-generated."
+              : result.generationAttempts > 1
+                ? "The first AI draft was invalid. A second model call corrected its JSON schema. Review every step and assertion before approving."
+                : "AI-generated draft. Verify each step and inferred assertion before approving.",
+          });
+        } catch (error) {
+          if (dryRun && error === stop && estimate) {
+            json(res,200,{...estimate,model,providerRequests:0,completionEstimate:null,reasoningEstimate:null});
+          } else if (error instanceof InspectionAccessError) {
+            json(res, 502, {
+              source: error.source,
+              category: error.category,
+              siteStatus: error.siteStatus,
+              blockedCrossOriginRequests: error.blockedCrossOriginRequests,
+              allowedCrossOriginRequests: error.allowedCrossOriginRequests,
+              pageErrors: error.pageErrors,
+              error: error.message,
+            });
+          } else if (error instanceof GroqProviderError) {
+            // Upstream 400 is NOT invalid local user input: distinguish origins.
+            json(res, 502, {
+              source: error.source,
+              providerStatus: error.httpStatus,
+              category: error.category,
+              providerCode: error.providerCode,
+              providerType: error.providerType,
+              providerParam: error.providerParam,
+              error: error.message,
+              requirementsCharacters: input.requirements.length,
+              aiUsage: input.provider==="groq" ? await tracked.snapshot("rejected") : undefined,
+            });
+          } else if (error instanceof GroqTransportError) {
+            json(res, 502, {
+              source: error.source,
+              category: error.category,
+              error: error.message,
+              requirementsCharacters: input.requirements.length,
+              aiUsage: input.provider==="groq" ? await tracked.snapshot("rejected") : undefined,
+            });
+          } else if (error instanceof GeneratedDraftValidationError) {
+            json(res, 422, {
+              source: error.source,
+              category: error.category,
+              attempts: error.attempts,
+              problems: error.problems,
+              error: error.message,
+              requirementsCharacters: input.requirements.length,
+              aiUsage: input.provider==="groq" ? await tracked.snapshot("rejected") : undefined,
+            });
+          } else {
+            json(res, 422, {
+              source: "generator",
+              error: error instanceof Error ? error.message : "Generation failed",
+              requirementsCharacters: input.requirements.length,
+              aiUsage: input.provider==="groq" ? await tracked.snapshot("rejected") : undefined,
+            });
+          }
+        }
+        return;
+      }
+      try {
+        const data = body as { definition?: unknown; baseURL?: unknown; replaceId?: unknown; draftId?: unknown } | null;
+        const base = validatedBaseURL(data?.baseURL);
+        const rawName = (data as Record<string, unknown> | null)?.testName;
+        if (typeof rawName !== "string" || !rawName.trim() || rawName.trim().length > 200) {
+          throw new Error("Enter a test name (1–200 characters) before saving");
+        }
+        // The human-entered name is authoritative; never accept the AI's proposed title at save.
+        const replacement = data?.replaceId === undefined ? null :
+          await readSaved(data.replaceId as string);
+        const submitted = (data?.definition as Record<string, unknown> | undefined) ?? {};
+        const definition = parseTestDefinition({
+          ...submitted, title: rawName.trim(),
+          sourceInstructions: replacement?.sourceInstructions ??
+            (typeof submitted.sourceInstructions === "string" ? submitted.sourceInstructions : undefined),
+          workingInstructions: typeof submitted.workingInstructions === "string"
+            ? submitted.workingInstructions : replacement?.workingInstructions,
+        });
+        verifyNavigations(definition, base);
+        if (data?.replaceId !== undefined &&
+          (typeof data.replaceId !== "string" || !SAVED_NAME.test(data.replaceId))) {
+          throw new Error("Invalid saved test to replace");
+        }
+        if (data?.draftId !== undefined && typeof data.draftId !== "string") throw new Error("Invalid working draft ID");
+        const { id, file, replacedId } = await saveApproved(
+          definition, data?.replaceId as string | undefined, base, data?.draftId as string | undefined,
+        );
+        json(res, 200, {
+          id, file, replacedId,
+          sourceUrl: base.href,
+          siteUrl: websiteOrigin(base.href),
+          message: replacedId
+            ? "Amended test saved; previous version removed. No test has been executed."
+            : "Saved approved test definition; no test has been executed.",
+        });
+      } catch (error) {
+        json(res, error instanceof TestNameConflict ? 409 : 400, { error: error instanceof Error ? error.message : String(error) });
+      }
+    })().catch(() => {
+      if (!res.headersSent) json(res, 500, { error: "Internal review server error" });
+      else res.end();
+    });
+  });
+  reviewServer.on("close",()=>{void guidedDiscovery.close();});
+  return reviewServer;
+}
+
+async function main(): Promise<void> {
+  if (existsSync(".env")) loadEnvFile(".env");
+  const server = await createReviewServer();
+  server.listen(3100, "127.0.0.1", () => {
+    console.log("Test review UI: http://127.0.0.1:3100");
+    console.log("Local-only interface; no browser AI credentials required.");
+  });
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => server.close());
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 2;
+  });
+}

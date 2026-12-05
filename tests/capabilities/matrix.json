@@ -1,0 +1,232 @@
+{
+  "version": 1,
+  "scope": "Executable schema at v0.3 candidate; structural validity does not imply functional compatibility or permission to generate technical locators.",
+  "locators": [
+    {
+      "id": "role",
+      "model": true
+    },
+    {
+      "id": "label",
+      "model": true
+    },
+    {
+      "id": "placeholder",
+      "model": true
+    },
+    {
+      "id": "text",
+      "model": true
+    },
+    {
+      "id": "intent",
+      "model": true
+    },
+    {
+      "id": "testid",
+      "model": false
+    },
+    {
+      "id": "id",
+      "model": false
+    },
+    {
+      "id": "css",
+      "model": false
+    },
+    {
+      "id": "xpath",
+      "model": false
+    }
+  ],
+  "roles": [
+    "button",
+    "textbox",
+    "checkbox",
+    "radio",
+    "combobox",
+    "heading",
+    "status",
+    "listitem"
+  ],
+  "scopeRoles": [
+    "listitem",
+    "article",
+    "row",
+    "group"
+  ],
+  "roleModifiers": [
+    "name",
+    "hasText",
+    "within",
+    "nth"
+  ],
+  "intentPolicies": [
+    "strict",
+    "hint"
+  ],
+  "keys": [
+    "Enter",
+    "Tab",
+    "Escape",
+    "Backspace",
+    "Delete",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Space",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown"
+  ],
+  "textMatches": [
+    "exact",
+    "contains"
+  ],
+  "provenance": [
+    "requirements",
+    "inferred",
+    "human-confirmed"
+  ],
+  "actions": [
+    {
+      "id": "navigate",
+      "target": "none"
+    },
+    {
+      "id": "click",
+      "target": "any"
+    },
+    {
+      "id": "hover",
+      "target": "explicit"
+    },
+    {
+      "id": "fill",
+      "target": "any"
+    },
+    {
+      "id": "check",
+      "target": "any"
+    },
+    {
+      "id": "uncheck",
+      "target": "any"
+    },
+    {
+      "id": "select-option",
+      "target": "any"
+    },
+    {
+      "id": "press",
+      "target": "any"
+    },
+    {
+      "id": "assert-visible",
+      "target": "any"
+    },
+    {
+      "id": "assert-text",
+      "target": "any"
+    },
+    {
+      "id": "assert-count",
+      "target": "count"
+    },
+    {
+      "id": "assert-url",
+      "target": "none"
+    }
+  ],
+  "constraints": {
+    "any": "All nine locator strategies",
+    "explicit": "All except intent",
+    "count": "All except intent; role supports name but not hasText/within/nth",
+    "none": "No target property",
+    "generation": "Technical locators reserved for human-reviewed editing or deterministic grounded transformations; never model-invented. Human-confirmed provenance forbidden for model.",
+    "nth": "0–249; only explicit ordinal requests in generation",
+    "searchResults": "assert-text with search-results scope requires explicit record locator at runtime; excludes text, intent, label, placeholder."
+  },
+  "fixtureModules": [
+    {
+      "id": "locators",
+      "covers": [
+        "all strategies",
+        "all roles",
+        "accessible names",
+        "form labels",
+        "placeholder",
+        "text",
+        "technical attributes"
+      ]
+    },
+    {
+      "id": "forms",
+      "covers": [
+        "fill",
+        "check",
+        "uncheck",
+        "select-option",
+        "press"
+      ]
+    },
+    {
+      "id": "scope",
+      "covers": [
+        "within",
+        "hasText",
+        "nth",
+        "all scope roles",
+        "duplicate scope"
+      ]
+    },
+    {
+      "id": "ambiguity",
+      "covers": [
+        "duplicate names",
+        "conflicting roles",
+        "zero matches",
+        "hidden first match"
+      ]
+    },
+    {
+      "id": "dynamic",
+      "covers": [
+        "delayed insertion",
+        "replacement",
+        "disabled",
+        "hidden",
+        "hover reveal"
+      ]
+    },
+    {
+      "id": "assertions",
+      "covers": [
+        "exact",
+        "contains",
+        "visibility",
+        "count",
+        "URL",
+        "search-results"
+      ]
+    },
+    {
+      "id": "navigation",
+      "covers": [
+        "same-origin page transitions",
+        "query/hash"
+      ]
+    },
+    {
+      "id": "workflow",
+      "covers": [
+        "create",
+        "complete",
+        "delete",
+        "state transitions"
+      ]
+    }
+  ]
+}

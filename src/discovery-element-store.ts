@@ -1,0 +1,271 @@
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { z } from "zod";
+import { discoveryElementActions, discoveryLimits, type scanPageElements } from "./application-discovery.js";
+import { replaceDiscoveryJSON } from "./discovery-local-json.js";
+import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
+
+const maxStoredElements = 2000;
+const maxStoreBytes = 3 * 1024 * 1024;
+const scanLifetime = 15 * 60_000;
+const maxScans = 20;
+const urlError = "Use an HTTP or HTTPS page URL without sign-in information, a query, or a fragment to save or recall elements.";
+const uuid = z.string().uuid();
+const revision = z.number().int().nonnegative().safe();
+const name = z.string().min(1).max(120).refine(value => value === value.trim() && !/[\u0000-\u001f\u007f]/u.test(value));
+const types = Object.keys(discoveryElementActions) as [keyof typeof discoveryElementActions, ...(keyof typeof discoveryElementActions)[]];
+const savedElement = z.object({
+  id: uuid, name, type: z.enum(types), visible: z.boolean(), disabled: z.boolean(), readOnly: z.boolean(),
+  flowTextEntry: z.literal(true).optional(),
+  flowNativeFormControl: z.boolean().optional(),
+  flowFieldEvidence: z.enum(["text", "username", "password", "blocked"]).optional(),
+  flowUsernameInput: z.literal(true).optional(),
+  flowFieldFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  identityFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  credentialField: z.literal("username").optional(),
+  locator: z.object({ strategy: z.literal("css"), matches: z.literal(1), selector: z.string().max(1024)
+    .regex(/^html(?: > (?:[a-z][a-z0-9-]*:nth-of-type|:nth-child)\([1-9][0-9]*\))+$/) }).strict(),
+  actions: z.array(z.string()).min(1).max(2), observedAt: z.string().datetime(),
+}).strict().refine(element => {
+  const actions = discoveryElementActions[element.type];
+  return (!(element.flowTextEntry || element.flowFieldEvidence) || element.type === "textbox") &&
+    (element.flowNativeFormControl === undefined || ["dropdown", "radio", "number", "switch", "disclosure", "file"].includes(element.type) || isFlowNativeValueType(element.type)) &&
+    (!element.flowFieldEvidence || !!element.flowTextEntry === (element.flowFieldEvidence === "text")) &&
+    (!element.flowFieldFingerprint || ["text", "username", "password"].includes(element.flowFieldEvidence ?? "")) &&
+    (!element.flowUsernameInput || (element.flowFieldFingerprint && element.flowFieldEvidence === "text")) &&
+    (!element.credentialField || element.flowUsernameInput === true) &&
+    actions.length === element.actions.length && actions.every((action, index) => action === element.actions[index]);
+});
+export { savedElement as savedDiscoveryElementSchema };
+const collection = z.object({ schemaVersion: z.literal(1), url: z.string(), revision: revision.min(1),
+  elements: z.array(savedElement).max(maxStoredElements) }).strict().refine(saved =>
+  new Set(saved.elements.map(element => element.id)).size === saved.elements.length &&
+  new Set(saved.elements.map(element => JSON.stringify([element.locator.selector, element.identityFingerprint]))).size === saved.elements.length);
+type Collection = z.infer<typeof collection>;
+export type SavedDiscoveryElement = Collection["elements"][number];
+type ScanReport = Awaited<ReturnType<typeof scanPageElements>>;
+const recallInput = z.object({ url: z.string() }).strict();
+const saveInput = recallInput.extend({ scanId: uuid, expectedRevision: revision, confirmNew: z.boolean().optional(),
+  selected: z.array(z.object({ id: uuid, name: z.string().trim().pipe(name) }).strict()).min(1).max(discoveryLimits.controls) });
+const changeInput = recallInput.extend({ id: uuid, expectedRevision: revision });
+const renameInput = changeInput.extend({ name: z.string().trim().pipe(name) });
+const deleteInput = changeInput.extend({ confirmed: z.literal(true) });
+const classifyInput = changeInput.extend({ classification: z.enum(["standard", "username"]) });
+const reviewEvidenceInput = changeInput.extend({ confirmed: z.literal(true), scanId: uuid, observedId: uuid });
+const reviewTargetInput = recallInput.extend({
+  expectedRevision: revision, scanId: uuid, observedId: uuid, name: z.string().trim().pipe(name), confirmed: z.literal(true),
+});
+const writes = new Set<string>();
+
+export class DiscoveryElementStoreError extends Error {
+  constructor(public readonly status: 400 | 409 | 500, message: string) { super(message); }
+}
+
+export function canonicalDiscoveryPageURL(input: string): string | undefined {
+  const value = input.trim();
+  const authority = /^https?:\/\/([^/?#]+)/i.exec(value)?.[1];
+  if (!authority || authority.includes("@") || /[?#\\\s\u0000-\u001f\u007f]/u.test(value) || value.length > discoveryLimits.urlChars) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.href.length <= discoveryLimits.urlChars) return url.href;
+  } catch { /* Unsupported input. */ }
+}
+
+export function createDiscoveryElementStore(root: string) {
+  const directory = join(resolve(root), "discovery-elements");
+  const scans = new Map<string, { url: string; expiresAt: number; report: ScanReport }>();
+  const fileFor = (url: string) => join(directory, createHash("sha256").update(url).digest("hex") + ".json");
+
+  async function read(url: string): Promise<Collection> {
+    const file = fileFor(url);
+    try {
+      const info = await lstat(file);
+      if (!info.isFile() || info.size > maxStoreBytes) throw Error();
+      const saved = collection.parse(JSON.parse(await readFile(file, "utf8")));
+      if (saved.url !== url) throw Error();
+      return saved;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 1, url, revision: 0, elements: [] };
+      throw new DiscoveryElementStoreError(500, "Saved elements could not be read. The stored file was left in place.");
+    }
+  }
+
+  async function withPageWrite<T>(url: string, operation: () => Promise<T>): Promise<T> {
+    const file = fileFor(url);
+    if (writes.has(file)) throw new DiscoveryElementStoreError(409, "Another change is in progress for this page. Recall saved items before trying again.");
+    writes.add(file);
+    try { return await operation(); }
+    finally { writes.delete(file); }
+  }
+
+  async function update(url: string, expectedRevision: number, change: (elements: Collection["elements"]) => Promise<Collection["elements"]>) {
+    return withPageWrite(url, async () => {
+      const current = await read(url);
+      if (current.revision !== expectedRevision)
+        throw new DiscoveryElementStoreError(409, "Saved elements changed. Recall them before trying again.");
+      const elements = await change(current.elements);
+      try {
+        const next = collection.parse({ ...current, revision: current.revision + 1, elements });
+        const json = JSON.stringify(next, null, 2) + "\n";
+        if (Buffer.byteLength(json) > maxStoreBytes) throw new DiscoveryElementStoreError(409, "This page has reached the saved element storage limit.");
+        await replaceDiscoveryJSON(fileFor(url), json);
+        return next;
+      } catch (error) {
+        if (error instanceof DiscoveryElementStoreError) throw error;
+        throw new DiscoveryElementStoreError(500, "Could not save elements. Recall the saved list before trying again.");
+      }
+    });
+  }
+
+  return {
+    withPageWrite,
+    registerScan(input: string, report: ScanReport) {
+      const url = canonicalDiscoveryPageURL(input);
+      if (report.status !== "observed" && report.status !== "partial") return {};
+      if (!url) return { saveUnavailable: urlError };
+      if (!report.requestedPageMatched) return { saveUnavailable: "The page redirected. Scan its final address to save elements for that page." };
+      if (!report.elements.length) return {};
+      const now = Date.now();
+      for (const [id, scan] of scans) if (scan.expiresAt <= now) scans.delete(id);
+      if (scans.size >= maxScans) scans.delete(scans.keys().next().value!);
+      const scanId = randomUUID();
+      scans.set(scanId, { url, report, expiresAt: now + scanLifetime });
+      return { scanId, url };
+    },
+
+    async recall(input: unknown) {
+      const parsed = recallInput.safeParse(input);
+      const url = parsed.success ? canonicalDiscoveryPageURL(parsed.data.url) : undefined;
+      if (!url) throw new DiscoveryElementStoreError(400, urlError);
+      return read(url);
+    },
+
+    async save(input: unknown) {
+      const parsed = saveInput.safeParse(input);
+      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Select scanned elements and give each a valid name.");
+      const { url: address, scanId, expectedRevision, selected, confirmNew } = parsed.data;
+      const url = canonicalDiscoveryPageURL(address);
+      if (!url) throw new DiscoveryElementStoreError(400, urlError);
+      const scan = scans.get(scanId);
+      if (!scan || scan.url !== url || scan.expiresAt <= Date.now())
+        throw new DiscoveryElementStoreError(409, "Scan this page again before saving elements.");
+
+      const selectedById = new Map(selected.map(item => [item.id, item.name]));
+      const additions = scan.report.elements.filter(element => selectedById.has(element.id)).map(element =>
+        ({ ...element, name: selectedById.get(element.id)!, observedAt: scan.report.observedAt }));
+      if (selectedById.size !== selected.length || additions.length !== selected.length)
+        throw new DiscoveryElementStoreError(400, "Some selected elements do not belong to this scan.");
+
+      const next = await update(url, expectedRevision, async elements => {
+        const positions = new Set(elements.map(element => element.locator.selector));
+        if (additions.some(element => positions.has(element.locator.selector)))
+          throw new DiscoveryElementStoreError(409, "A selected position overlaps a saved element. Review the saved list and select only new elements.");
+        if (elements.length && !confirmNew)
+          throw new DiscoveryElementStoreError(409, "Review the selected controls and confirm each is new before saving.");
+        if (elements.length + additions.length > maxStoredElements)
+          throw new DiscoveryElementStoreError(409, "This page has reached the saved element limit.");
+
+        return [...elements, ...additions];
+      });
+      scans.delete(scanId);
+      return next;
+    },
+
+    async reviewTarget(input: unknown) {
+      const parsed = reviewTargetInput.safeParse(input);
+      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Name the new target and confirm you reviewed the control on the page.");
+      const { url: address, expectedRevision, scanId, observedId, name } = parsed.data;
+      const url = canonicalDiscoveryPageURL(address);
+      if (!url) throw new DiscoveryElementStoreError(400, urlError);
+      const scan = scans.get(scanId);
+      const observed = scan?.report.elements.find(element => element.id === observedId);
+      if (!scan || scan.url !== url || scan.expiresAt <= Date.now() || !observed?.identityFingerprint)
+        throw new DiscoveryElementStoreError(409, "Scan the page again and choose a control with a unique identity.");
+      // The other observations in this scan may still need individual review.
+      return update(url, expectedRevision, async elements => {
+        const overlapping = elements.filter(element => element.locator.selector === observed.locator.selector);
+        if (!overlapping.length)
+          throw new DiscoveryElementStoreError(409, "This position no longer overlaps a saved target. Scan the page again.");
+        if (overlapping.some(element => element.identityFingerprint === observed.identityFingerprint))
+          throw new DiscoveryElementStoreError(409, "This target is already saved. Select it by its saved name in Flows.");
+        if (elements.some(element => element.name.toLowerCase() === name.toLowerCase()))
+          throw new DiscoveryElementStoreError(409, "Give the new target a different name so you can find it in Flows.");
+        if (elements.length >= maxStoredElements)
+          throw new DiscoveryElementStoreError(409, "This page has reached the saved element limit.");
+        return [...elements, { ...observed, name, observedAt: scan.report.observedAt }];
+      });
+    },
+
+    async rename(input: unknown) {
+      const parsed = renameInput.safeParse(input);
+      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Enter a valid name for the saved element.");
+      const { id, expectedRevision, name } = parsed.data;
+      const url = canonicalDiscoveryPageURL(parsed.data.url);
+      if (!url) throw new DiscoveryElementStoreError(400, urlError);
+      return update(url, expectedRevision, async elements => {
+        if (!elements.some(element => element.id === id)) throw new DiscoveryElementStoreError(409, "This element is no longer saved for the page.");
+        return elements.map(element => element.id === id ? { ...element, name } : element);
+      });
+    },
+
+    async classify(input: unknown, findDependents: (url: string, elementId: string) => Promise<string[]>) {
+      const parsed = classifyInput.safeParse(input);
+      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Choose Standard text or Username for an eligible saved input.");
+      const { id, classification, expectedRevision } = parsed.data;
+      const url = canonicalDiscoveryPageURL(parsed.data.url);
+      if (!url) throw new DiscoveryElementStoreError(400, urlError);
+      return update(url, expectedRevision, async elements => {
+        const current = elements.find(element => element.id === id);
+        if (!current?.flowUsernameInput)
+          throw new DiscoveryElementStoreError(409, "This input requires reviewed evidence, or its detected sensitivity is fixed.");
+        const dependents = await findDependents(url, id);
+        if (dependents.length)
+          throw new DiscoveryElementStoreError(409, "Remove this element from these flows before changing its classification: " + dependents.join(", "));
+        return elements.map(element => element.id === id
+          ? { ...element, credentialField: classification === "username" ? "username" : undefined } : element);
+      });
+    },
+
+    async reviewEvidence(input: unknown, findDependents: (url: string, elementId: string) => Promise<string[]>) {
+      const parsed = reviewEvidenceInput.safeParse(input);
+      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Confirm that the scanned input is the same saved control.");
+      const { id, scanId, observedId, expectedRevision } = parsed.data;
+      const url = canonicalDiscoveryPageURL(parsed.data.url);
+      if (!url) throw new DiscoveryElementStoreError(400, urlError);
+      const scan = scans.get(scanId);
+      const observation = scan?.report.elements.find(element => element.id === observedId);
+      if (!scan || scan.url !== url || scan.expiresAt <= Date.now() || !observation?.flowFieldEvidence)
+        throw new DiscoveryElementStoreError(409, "Scan this page again before reviewing the input evidence.");
+      return update(url, expectedRevision, async elements => {
+        const current = elements.find(element => element.id === id);
+        if (!current || current.flowFieldEvidence || current.type !== observation.type ||
+            current.locator.selector !== observation.locator.selector)
+          throw new DiscoveryElementStoreError(409, "The evidence does not match an older saved input at this position.");
+        const dependents = await findDependents(url, id);
+        if (dependents.length && current.flowTextEntry && observation.flowFieldEvidence !== "text")
+          throw new DiscoveryElementStoreError(409, "Remove this input from its existing flows before changing its sensitivity.");
+        return elements.map(element => element.id === id
+          ? { ...observation, id, name: current.name, identityFingerprint: current.identityFingerprint, observedAt: scan.report.observedAt } : element);
+      });
+    },
+
+    async remove(input: unknown, findDependents?: (url: string, elementId: string) => Promise<string[]>) {
+      const parsed = deleteInput.safeParse(input);
+      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Confirm deletion of a saved element.");
+      const { id, expectedRevision } = parsed.data;
+      const url = canonicalDiscoveryPageURL(parsed.data.url);
+      if (!url) throw new DiscoveryElementStoreError(400, urlError);
+      const next = await update(url, expectedRevision, async elements => {
+        if (!elements.some(element => element.id === id)) throw new DiscoveryElementStoreError(409, "This element is no longer saved for the page.");
+        const dependents = await findDependents?.(url, id);
+        if (dependents?.length)
+          throw new DiscoveryElementStoreError(409, "This element is still used by " + dependents.join(", ") +
+            ". Reselect the intended target in those flows and save them before deleting this element.");
+        return elements.filter(element => element.id !== id);
+      });
+      for (const [scanId, scan] of scans) if (scan.url === url) scans.delete(scanId);
+      return next;
+    },
+  };
+}

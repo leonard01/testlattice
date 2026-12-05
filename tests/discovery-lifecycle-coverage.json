@@ -1,0 +1,686 @@
+{
+  "baselineCommit": "97e83db",
+  "actions": [
+    {
+      "element": "button",
+      "action": "click",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "task-list",
+        "scan-pagination",
+        "target-identity-pair"
+      ]
+    },
+    {
+      "element": "link",
+      "action": "click",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts"
+      ],
+      "scenarios": [
+        "same-page-link"
+      ]
+    },
+    {
+      "element": "textbox",
+      "action": "fill",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "standalone-inputs",
+        "native-editable",
+        "task-list"
+      ]
+    },
+    {
+      "element": "textbox",
+      "action": "clear",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "standalone-inputs",
+        "native-editable",
+        "expanded-flow"
+      ]
+    },
+    {
+      "element": "checkbox",
+      "action": "check",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "expanded-flow"
+      ]
+    },
+    {
+      "element": "checkbox",
+      "action": "uncheck",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "expanded-flow"
+      ]
+    },
+    {
+      "element": "dropdown",
+      "action": "select-option",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "order-controls"
+      ]
+    },
+    {
+      "element": "radio",
+      "action": "select-radio",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "order-controls"
+      ]
+    },
+    {
+      "element": "number",
+      "action": "enter-number",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "order-controls",
+        "order-limit"
+      ]
+    },
+    {
+      "element": "slider",
+      "action": "set-slider",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ],
+      "scenarios": [
+        "prototype-controls"
+      ]
+    },
+    {
+      "element": "date",
+      "action": "set-date",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ],
+      "scenarios": [
+        "prototype-controls"
+      ]
+    },
+    {
+      "element": "time",
+      "action": "set-time",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ],
+      "scenarios": [
+        "prototype-controls"
+      ]
+    },
+    {
+      "element": "color",
+      "action": "set-color",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ],
+      "scenarios": [
+        "prototype-controls"
+      ]
+    },
+    {
+      "element": "disclosure",
+      "action": "expand",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ],
+      "scenarios": [
+        "prototype-controls"
+      ]
+    },
+    {
+      "element": "disclosure",
+      "action": "collapse",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ],
+      "scenarios": [
+        "prototype-controls"
+      ]
+    },
+    {
+      "element": "switch",
+      "action": "turn-on",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ],
+      "scenarios": [
+        "prototype-controls"
+      ]
+    },
+    {
+      "element": "switch",
+      "action": "turn-off",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ],
+      "scenarios": [
+        "prototype-controls"
+      ]
+    },
+    {
+      "element": "file",
+      "action": "attach-demo-file",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ],
+      "scenarios": [
+        "prototype-controls"
+      ]
+    }
+  ],
+  "assertions": [
+    {
+      "variant": "page",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ],
+      "scenarios": [
+        "task-list",
+        "expanded-flow"
+      ]
+    },
+    {
+      "variant": "heading",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "heading-shown",
+        "heading-absent"
+      ]
+    },
+    {
+      "variant": "area",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "scoped-area",
+        "scoped-area-mismatch"
+      ]
+    },
+    {
+      "variant": "linked-new-text",
+      "status": "partial",
+      "evidence": [
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "note": "Legacy compatibility has verification, explicit approval and true/false replay evidence in the named spec. Creating new linked checks through the UI is outside the v0.3 authoring contract."
+    }
+  ],
+  "textEntryVariants": [
+    {
+      "variant": "text",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "standalone-inputs"
+      ]
+    },
+    {
+      "variant": "email",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts"
+      ],
+      "scenarios": [
+        "standalone-inputs"
+      ]
+    },
+    {
+      "variant": "search",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts"
+      ],
+      "scenarios": [
+        "standalone-inputs"
+      ]
+    },
+    {
+      "variant": "tel",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts"
+      ],
+      "scenarios": [
+        "standalone-inputs"
+      ]
+    },
+    {
+      "variant": "url",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts"
+      ],
+      "scenarios": [
+        "standalone-inputs"
+      ]
+    },
+    {
+      "variant": "textarea",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts"
+      ],
+      "scenarios": [
+        "native-editable"
+      ]
+    },
+    {
+      "variant": "contenteditable",
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts"
+      ],
+      "scenarios": [
+        "native-editable"
+      ]
+    }
+  ],
+  "families": [
+    {
+      "family": "Task list",
+      "routes": [
+        "/"
+      ],
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/e2e-smoke.spec.ts"
+      ],
+      "note": "Covers supported initial task entry, clear-on-submit, counts and restart. Generated row controls require post-action discovery. Ordinary prewritten lifecycle uses a separate contract.",
+      "scenarios": [
+        "task-list",
+        "task-list-multiple"
+      ]
+    },
+    {
+      "family": "Discovery elements",
+      "routes": [
+        "/",
+        "/flow",
+        "/controls",
+        "/prototype-controls",
+        "/headings",
+        "/text-areas",
+        "/target-identity",
+        "/target-identity-multiple",
+        "/other"
+      ],
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/element-discovery.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts",
+        "tests/discovery-target-identity.spec.ts"
+      ],
+      "note": "All nine bundled routes have initial-state UI journeys. Changed and ambiguous target variants supplement these through existing safety tests.",
+      "scenarios": [
+        "scan-pagination",
+        "expanded-flow",
+        "order-controls",
+        "order-limit",
+        "prototype-controls",
+        "heading-shown",
+        "heading-absent",
+        "scoped-area",
+        "scoped-area-mismatch",
+        "target-identity",
+        "target-identity-pair",
+        "other-page"
+      ]
+    },
+    {
+      "family": "Capability lab",
+      "routes": [
+        "/",
+        "/native",
+        "/widgets",
+        "/interactions",
+        "/contexts",
+        "/next",
+        "/focused",
+        "/frame",
+        "/sample.txt"
+      ],
+      "status": "covered",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts",
+        "scripts/check-capability-site.mjs"
+      ],
+      "note": "Five eligible modules have lifecycle journeys. The /next page is a navigation destination, /frame is a nested context, /focused uses a query, and /sample.txt is a download. These support contract checks and refusal cases.",
+      "scenarios": [
+        "native-editable",
+        "native-form-refusal",
+        "lab-home",
+        "widget-accordion",
+        "covered-action",
+        "load-records"
+      ]
+    },
+    {
+      "family": "Authentication",
+      "routes": [
+        "/login"
+      ],
+      "status": "paused",
+      "evidence": [
+        "tests/discovery-auth.spec.ts",
+        "tests/unit/discovery-credentials-api.test.mjs"
+      ],
+      "note": "Default-off and isolation regressions are the release evidence."
+    }
+  ],
+  "boundaries": [
+    {
+      "case": "changes or ambiguity in saved target identity",
+      "evidence": [
+        "tests/discovery-target-identity.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ]
+    },
+    {
+      "case": "live disabled, read-only, missing, late-enable and credential restrictions",
+      "evidence": [
+        "tests/manual-discovery-flow.spec.ts",
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ]
+    },
+    {
+      "case": "invalid native values, unavailable options and unsupported file inputs",
+      "evidence": [
+        "tests/manual-discovery-flow-verification.spec.ts",
+        "tests/prototype-discovery-controls.spec.ts"
+      ]
+    },
+    {
+      "case": "query or fragment, HTTP errors and partial scan",
+      "evidence": [
+        "tests/element-discovery.spec.ts",
+        "tests/unit/discovery-element-store.test.mjs"
+      ]
+    },
+    {
+      "case": "same-origin subpage, redirects, new window, setup failure",
+      "evidence": [
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ]
+    },
+    {
+      "case": "stale or forged approval, restart and immutable snapshots",
+      "evidence": [
+        "tests/manual-discovery-flow-verification.spec.ts",
+        "tests/discovery-target-identity.spec.ts"
+      ]
+    },
+    {
+      "case": "blank observation excluded from approval, wrong scope and later skipped steps",
+      "evidence": [
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ]
+    },
+    {
+      "case": "credential-like native form refuses ordinary text entry before mutation",
+      "evidence": [
+        "tests/discovery-lifecycle.spec.ts"
+      ],
+      "scenarios": [
+        "native-form-refusal"
+      ]
+    }
+  ],
+  "scenarioSpec": "tests/discovery-lifecycle.spec.ts",
+  "scenarios": [
+    {
+      "id": "task-list",
+      "fixture": "Task list",
+      "page": "/",
+      "steps": 3,
+      "outcome": "passed",
+      "oracle": "Task row, count, cleared input and persisted History after restart"
+    },
+    {
+      "id": "task-list-multiple",
+      "fixture": "Task list",
+      "page": "/",
+      "steps": 6,
+      "outcome": "passed",
+      "oracle": "Two distinct task rows, count and ordered input events"
+    },
+    {
+      "id": "scan-pagination",
+      "fixture": "Discovery elements",
+      "page": "/",
+      "steps": 2,
+      "outcome": "passed",
+      "oracle": "Buttons on separate result pages receive ordered clicks"
+    },
+    {
+      "id": "expanded-flow",
+      "fixture": "Discovery elements",
+      "page": "/flow",
+      "steps": 11,
+      "outcome": "assertion-failed",
+      "oracle": "Ordered input/check events, task output, notes and a later uncheck that does not run"
+    },
+    {
+      "id": "order-controls",
+      "fixture": "Discovery elements",
+      "page": "/controls",
+      "steps": 5,
+      "outcome": "passed",
+      "oracle": "Selected option value, radio state, number and summary"
+    },
+    {
+      "id": "order-limit",
+      "fixture": "Discovery elements",
+      "page": "/controls",
+      "steps": 3,
+      "outcome": "execution-error",
+      "oracle": "Initial number and empty summary remain after invalid entry"
+    },
+    {
+      "id": "prototype-controls",
+      "fixture": "Discovery elements",
+      "page": "/prototype-controls",
+      "steps": 16,
+      "outcome": "passed",
+      "oracle": "Rendered native values, disclosure and switch states, both switch changes and attached file contents"
+    },
+    {
+      "id": "heading-shown",
+      "fixture": "Discovery elements",
+      "page": "/headings",
+      "steps": 2,
+      "outcome": "passed",
+      "oracle": "Heading is revealed"
+    },
+    {
+      "id": "heading-absent",
+      "fixture": "Discovery elements",
+      "page": "/headings",
+      "steps": 2,
+      "outcome": "assertion-failed",
+      "oracle": "Matching status text exists while the heading is hidden"
+    },
+    {
+      "id": "scoped-area",
+      "fixture": "Discovery elements",
+      "page": "/text-areas",
+      "steps": 3,
+      "outcome": "passed",
+      "oracle": "Tasks area and status contain the observed sample"
+    },
+    {
+      "id": "scoped-area-mismatch",
+      "fixture": "Discovery elements",
+      "page": "/text-areas",
+      "steps": 5,
+      "outcome": "assertion-failed",
+      "oracle": "Expected text appears in status while the Tasks area contains a different item"
+    },
+    {
+      "id": "target-identity",
+      "fixture": "Discovery elements",
+      "page": "/target-identity",
+      "steps": 2,
+      "outcome": "passed",
+      "oracle": "Outcome from the intended original control"
+    },
+    {
+      "id": "target-identity-pair",
+      "fixture": "Discovery elements",
+      "page": "/target-identity-multiple",
+      "steps": 3,
+      "outcome": "passed",
+      "oracle": "Independent click order and outcome from the intended original control"
+    },
+    {
+      "id": "other-page",
+      "fixture": "Discovery elements",
+      "page": "/other",
+      "steps": 2,
+      "outcome": "passed",
+      "oracle": "Exact effective URL and expected click on the other page"
+    },
+    {
+      "id": "standalone-inputs",
+      "fixture": "Supplemental fixture",
+      "page": "/",
+      "steps": 10,
+      "outcome": "passed",
+      "oracle": "All five input types emit the authored value followed by the cleared value"
+    },
+    {
+      "id": "native-editable",
+      "fixture": "Capability lab",
+      "page": "/native",
+      "steps": 4,
+      "outcome": "passed",
+      "oracle": "Textarea and editable element emit authored and cleared values"
+    },
+    {
+      "id": "native-form-refusal",
+      "fixture": "Capability lab",
+      "page": "/native",
+      "steps": 1,
+      "outcome": "execution-error",
+      "oracle": "Text input in a password form stays empty"
+    },
+    {
+      "id": "lab-home",
+      "fixture": "Capability lab",
+      "page": "/",
+      "steps": 2,
+      "outcome": "passed",
+      "oracle": "Save record changes the fixture output"
+    },
+    {
+      "id": "widget-accordion",
+      "fixture": "Capability lab",
+      "page": "/widgets",
+      "steps": 4,
+      "outcome": "passed",
+      "oracle": "Both independently targeted panels are revealed"
+    },
+    {
+      "id": "covered-action",
+      "fixture": "Capability lab",
+      "page": "/interactions",
+      "steps": 3,
+      "outcome": "passed",
+      "oracle": "Overlay is removed and the covered target changes the fixture output"
+    },
+    {
+      "id": "load-records",
+      "fixture": "Capability lab",
+      "page": "/contexts",
+      "steps": 4,
+      "outcome": "passed",
+      "oracle": "Six records are loaded and the final record is visible"
+    },
+    {
+      "id": "same-page-link",
+      "fixture": "Supplemental fixture",
+      "page": "/",
+      "steps": 2,
+      "outcome": "passed",
+      "oracle": "Exact-page link click changes the output without navigation"
+    }
+  ],
+  "verification": {
+    "commit": "d116d1bc31a7fafac07b3a7da9f9ee9aec7723c2",
+    "githubActionsRun": 47506230125,
+    "unitPassed": 424,
+    "smokePassed": 15,
+    "regressionPassed": 431
+  }
+}
