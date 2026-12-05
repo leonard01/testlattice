@@ -19,6 +19,96 @@ async function close(server: Server) {
   await new Promise<void>(resolve => server.close(() => resolve()));
 }
 
+test("Create/Edit Flows sits beside the URL and scanned pages open their own flow workspace @sanity", async ({ page, browser, request }) => {
+  const root = await mkdtemp(join(tmpdir(), "manual-flow-page-scope-"));
+  const app = createDiscoveryElementsFixture();
+  const review = await createReviewServer(root, browser, async () => { throw Error("Unexpected model call"); });
+  try {
+    const origin = await listen(app), reviewURL = await listen(review);
+    const first = origin + "/flow", second = origin + "/headings", empty = origin + "/other";
+    const post = async (path: string, data: object) => {
+      const response = await request.post(reviewURL + "/api/" + path, { data });
+      expect(response.ok(), await response.text()).toBe(true);
+      return response.json();
+    };
+    for (const url of [first, second, empty]) await post("discovery-elements/scan", { url });
+    const seed = async (url: string, name: string, value: string) =>
+      (await post("manual-discovery-flows/save", { url, expectedRevision: 0, name, steps: [
+        { id: randomUUID(), action: "find-text", value },
+      ] })).flows[0];
+    const firstFlow = await seed(first, "First page flow", "Flow authoring fixture");
+    const secondFlow = await seed(second, "Second page flow", "Task list");
+    await page.goto(reviewURL);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Discovery").click();
+    await page.getByLabel("Page URL", { exact: true }).fill(first);
+    await button("Flows").click();
+    const history = page.getByLabel("Scanned pages for flows"), picker = page.getByLabel("Saved flow", { exact: true });
+    const flowUrl = page.getByLabel("Flow page URL", { exact: true });
+    const openFlows = button("Create/Edit Flows");
+    const workspace = page.getByRole("region", { name: "Create or edit a flow" });
+    const name = page.locator("#manual-flow-name");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(openFlows).toBeVisible();
+    const addressBox = (await flowUrl.boundingBox())!;
+    const openBox = (await openFlows.boundingBox())!;
+    expect(openBox.x).toBeGreaterThanOrEqual(addressBox.x + addressBox.width);
+    expect(openBox.y).toBeLessThan(addressBox.y + addressBox.height);
+    expect(openBox.y + openBox.height).toBeGreaterThan(addressBox.y);
+    await expect(flowUrl).toHaveValue("");
+    await expect(workspace).toBeHidden();
+    await history.selectOption(first);
+    await expect(workspace).toBeVisible();
+    await expect(flowUrl).toHaveValue(first);
+    await expect(name).toBeHidden();
+    await picker.selectOption(firstFlow.id);
+    await expect(name).toHaveValue(firstFlow.name);
+    await button("Verify with test run").click();
+    await expect(page.locator("#manual-flow-verdict")).toHaveText("Latest test run · Passed");
+
+    await history.selectOption(second);
+    await expect(workspace).toBeVisible();
+    await expect(name).toBeHidden();
+    await expect(picker.locator("option")).toHaveText(["Choose a saved flow", secondFlow.name]);
+    await expect(picker).toHaveValue("");
+    await expect(page.locator("#manual-flow-run")).toBeHidden();
+    await picker.selectOption(secondFlow.id);
+    await expect(name).toHaveValue(secondFlow.name);
+    await expect(page.getByLabel("Step 1 expected text")).toHaveValue("Task list");
+
+    await name.fill("Revised heading flow");
+    await button("New Test").click();
+    await button("Discovery").click();
+    await expect(name).toHaveValue("Revised heading flow");
+    await expect(page.locator("#manual-flow-draft-state")).toHaveText("Unsaved changes");
+    await history.selectOption(first);
+    const changes = page.getByRole("dialog", { name: "Unsaved flow changes" });
+    await changes.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(history).toHaveValue(second);
+    await expect(flowUrl).toHaveValue(second);
+    await expect(picker).toHaveValue(secondFlow.id);
+    await expect(name).toHaveValue("Revised heading flow");
+    await history.selectOption(empty);
+    await changes.getByRole("button", { name: "Save changes" }).click();
+
+    await expect(page.locator("#manual-flow-status")).toHaveText("No saved flows for this page.");
+    await expect(workspace).toBeVisible();
+    await expect(picker).toBeDisabled();
+    await expect(button("New Flow")).toBeEnabled();
+    await expect(name).toBeHidden();
+    expect((await post("manual-discovery-flows/recall", { url: second })).flows[0]).toEqual({ ...secondFlow, name: "Revised heading flow" });
+    expect((await post("manual-discovery-flows/recall", { url: first })).flows).toEqual([firstFlow]);
+
+    await page.setViewportSize({ width: 390, height: 900 });
+    await expect(openFlows).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  } finally {
+    await close(review);
+    await close(app);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("New Flow starts a separate draft on the same URL without overwriting the selected flow @sanity", async ({ page, browser, request }) => {
   const root = await mkdtemp(join(tmpdir(), "manual-new-flow-"));
   const app = createDiscoveryElementsFixture();
@@ -41,24 +131,23 @@ test("New Flow starts a separate draft on the same URL without overwriting the s
       await button("Discovery").click();
       await button("Flows").click();
       await page.getByLabel("Flow page URL", { exact: true }).fill(url);
-      await button("Load saved flows").click();
+      await button("Create/Edit Flows").click();
     }
 
     await openSavedFlows();
     await savedFlow.selectOption(first.id);
-    await button("Load saved flows").click();
     await expect(savedFlow).toHaveValue(first.id);
     await expect(expectedText).toHaveValue("Original text");
     const newFlow = button("New Flow");
     await expect(newFlow).toBeEnabled();
 
     await flowName.fill("Unsaved rename");
-    page.once("dialog", dialog => { expect(dialog.message()).toContain("Discard unsaved changes"); void dialog.dismiss(); });
     await newFlow.click();
+    await page.getByRole("dialog", { name: "Unsaved flow changes" }).getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(flowName).toHaveValue("Unsaved rename");
     await expect(savedFlow).toHaveValue(first.id);
-    page.once("dialog", dialog => dialog.accept());
     await newFlow.click();
+    await page.getByRole("dialog", { name: "Unsaved flow changes" }).getByRole("button", { name: "Discard changes" }).click();
     await expect(savedFlow).toHaveValue("");
     await expect(flowName).toBeFocused();
     await expect(flowName).toHaveValue("");
@@ -82,13 +171,104 @@ test("New Flow starts a separate draft on the same URL without overwriting the s
     expect(second.id).not.toBe(first.id);
     await expect(savedFlow).toHaveValue(second.id);
 
-    await openSavedFlows();
+    await button("Create/Edit Flows").click();
     await savedFlow.selectOption(first.id);
     await expect(flowName).toHaveValue("Original flow");
     await expect(expectedText).toHaveValue("Original text");
     await savedFlow.selectOption(second.id);
     await expect(flowName).toHaveValue("Second flow");
     await expect(expectedText).toHaveValue("Second heading");
+  } finally {
+    await close(review);
+    await close(app);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("flow switching keeps an incomplete or stale draft and ignores obsolete recall responses @sanity", async ({ page, browser, request }) => {
+  const root = await mkdtemp(join(tmpdir(), "manual-flow-switch-"));
+  const app = createDiscoveryElementsFixture();
+  const review = await createReviewServer(root, browser);
+  try {
+    const origin = await listen(app), reviewURL = await listen(review);
+    const first = origin + "/flow", second = origin + "/other";
+    const path = "/api/manual-discovery-flows/";
+    const post = async (action: string, data: object) => {
+      const response = await request.post(reviewURL + path + action, { data });
+      expect(response.ok(), await response.text()).toBe(true);
+      return response.json();
+    };
+    const steps = [{ id: randomUUID(), action: "find-text", value: "Flow authoring fixture" }];
+    const [stored] = (await post("save", { url: first, expectedRevision: 0, name: "Stored flow", steps })).flows;
+    await page.goto(reviewURL);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Discovery").click();
+    await button("Flows").click();
+    const address = page.getByLabel("Flow page URL", { exact: true });
+    const picker = page.getByLabel("Saved flow", { exact: true });
+    const name = page.locator("#manual-flow-name");
+    const status = page.locator("#manual-flow-status");
+    const dialog = page.getByRole("dialog", { name: "Unsaved flow changes" });
+    const apply = async (url: string) => { await address.fill(url); await address.press("Enter"); };
+    await apply(first);
+    await button("New Flow").click();
+    await expect(page.locator("#manual-flow-draft-state")).toHaveText("New unsaved flow");
+    await name.fill("Incomplete flow");
+    await picker.selectOption(stored.id);
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(status).toContainText("at least one complete step");
+    await expect(name).toHaveValue("Incomplete flow");
+    await expect(picker).toHaveValue("");
+
+    expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+    await expect(name).toHaveValue("Incomplete flow");
+    await picker.selectOption(stored.id);
+    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await expect(name).toHaveValue("Stored flow");
+    expect(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+    await name.fill("My working edit");
+    await post("save", { url: first, id: stored.id, expectedRevision: 1, name: "Updated elsewhere", steps });
+    await apply(second);
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(status).toContainText("Saved flows changed");
+    await expect(address).toHaveValue(first);
+    await expect(picker).toHaveValue(stored.id);
+    await expect(name).toHaveValue("My working edit");
+
+    await apply(first + "?query=1");
+    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await expect(status).toContainText("page URL");
+    await expect(picker).toBeDisabled();
+    await expect(page.getByRole("region", { name: "Create or edit a flow" })).toBeHidden();
+    await expect(name).toBeHidden();
+
+    let releaseOld!: () => void;
+    const holdOld = new Promise<void>(resolve => { releaseOld = resolve; });
+    await page.route("**" + path + "recall", async route => {
+      if (route.request().postDataJSON().url !== first) return route.continue();
+      const response = await route.fetch();
+      await holdOld;
+      await route.fulfill({ response });
+    });
+    try {
+      const pending = page.waitForRequest(req => req.url().endsWith(path + "recall") && req.postDataJSON().url === first);
+      await apply(first);
+      await pending;
+      await expect(status).toHaveText("Loading saved flows…");
+      await expect(picker).toBeDisabled();
+      await apply(second);
+      await expect(status).toHaveText("No saved flows for this page.");
+      const response = page.waitForResponse(res => res.url().endsWith(path + "recall") && res.request().postDataJSON().url === first);
+      releaseOld();
+      await (await response).finished();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+      await expect(address).toHaveValue(second);
+      await expect(picker.locator("option")).toHaveText(["Choose a saved flow"]);
+      await expect(button("New Flow")).toBeEnabled();
+    } finally { releaseOld(); }
+    const result = await post("recall", { url: first });
+    expect(result.flows).toEqual([{ ...stored, name: "Updated elsewhere" }]);
+    expect((await post("recall", { url: second })).flows).toEqual([]);
   } finally {
     await close(review);
     await close(app);
@@ -145,7 +325,7 @@ test("author and recall ordered single-page flow drafts and protect their saved 
       await label("Flow page URL").fill(address);
       const [response] = await Promise.all([
         page.waitForResponse(response => response.url() === reviewURL + "/api/manual-discovery-flows/recall"),
-        button("Load saved flows").click(),
+        button("Create/Edit Flows").click(),
       ]);
       expect(response.ok()).toBe(true);
     }
@@ -162,9 +342,9 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await expect(label("Scanned pages for flows").locator("option")).toHaveCount(3);
     await label("Scanned pages for flows").selectOption(url);
     await expect(label("Flow page URL")).toHaveValue(url);
-    await expect(label("Saved flow")).toBeHidden();
-    await load(url);
     await expect(flowStatus).toHaveText("No saved flows for this page.");
+    await expect(label("Saved flow")).toBeDisabled();
+    await button("New Flow").click();
     await flowName.fill("Add sample task");
     await button("Add step").click();
     await expect(stepElement(1).getByRole("option", { name: "textbox2 (unavailable: Supported non-sensitive text entry not established)" })).toBeDisabled();
@@ -210,8 +390,8 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await stepAction(3).selectOption("check");
     await button("Remove step 3").click();
     await flowName.fill("Edited task flow");
-    page.once("dialog", dialog => { expect(dialog.message()).toContain("Discard unsaved changes"); void dialog.dismiss(); });
-    await label("Saved flow").selectOption("");
+    await button("New Flow").click();
+    await page.getByRole("dialog", { name: "Unsaved flow changes" }).getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(label("Saved flow")).toHaveValue(first.id);
     await expect(rows.first()).toHaveAttribute("data-step-id", first.steps[1].id);
     await stepValue(2).fill("Review draft");
@@ -220,15 +400,16 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     expect(edited).toEqual({
       ...first, name: "Edited task flow", steps: [first.steps[1], { ...first.steps[0], value: "Review draft" }],
     });
-    await label("Saved flow").selectOption("");
+    await button("New Flow").click();
     await flowName.fill("Another draft");
     await button("Add step").click();
     await stepElement(1).selectOption(elementId("checkbox1"));
     await stepAction(1).selectOption("uncheck");
     await saveFlow();
-    await expect(label("Saved flow").locator("option")).toHaveText(["Create new flow", "Edited task flow", "Another draft"]);
+    await expect(label("Saved flow").locator("option")).toHaveText(["Choose a saved flow", "Edited task flow", "Another draft"]);
     await load(otherURL);
-    await expect(label("Saved flow").locator("option")).toHaveText(["Create new flow"]);
+    await expect(label("Saved flow").locator("option")).toHaveText(["Choose a saved flow"]);
+    await button("New Flow").click();
     await flowName.fill("Edited task flow");
     await button("Add step").click();
     await expect(stepElement(1).locator("option")).toHaveText([
@@ -270,7 +451,7 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     page.once("dialog", dialog => dialog.accept());
     await button("Delete flow").click();
     await expect(flowStatus).toHaveText("Saved flow deleted.");
-    await expect(label("Saved flow").locator("option")).toHaveText(["Create new flow", "Another draft"]);
+    await expect(label("Saved flow").locator("option")).toHaveText(["Choose a saved flow", "Another draft"]);
     await button("Elements").click();
     page.once("dialog", dialog => dialog.accept());
     await button("Delete saved element Task entry").click();
@@ -310,7 +491,7 @@ test("rediscover ordinary controls on the expanded flow fixture while restricted
     await button("Discovery").click();
     await button("Flows").click();
     await page.getByLabel("Flow page URL").fill(url);
-    await button("Load saved flows").click();
+    await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption({ label: "Existing flow" });
     expanded = true;
     await button("Elements").click();

@@ -198,7 +198,7 @@ test("find exact visible native heading text in a flow and an approved saved tes
     await button("Discovery").click();
     await button("Flows").click();
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
-    await button("Load saved flows").click();
+    await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(flow.id);
     await button("Add step").click();
     await page.getByLabel("Step 2 element", { exact: true }).selectOption({ label: "Visible heading" });
@@ -317,7 +317,7 @@ test("choose a dynamically rendered results area and reject the same text in a t
     await button("Discovery").click();
     await button("Flows").click();
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
-    await button("Load saved flows").click();
+    await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(selection.id);
     const scope = page.getByLabel("Step 3 search scope", { exact: true });
     await expect(scope.locator("option:checked")).toHaveText("Whole page");
@@ -383,8 +383,9 @@ test("choose a dynamically rendered results area and reject the same text in a t
     const verify = async () => (await f.post("manual-discovery-flows/verify", scopedSelection)).json();
     await Promise.all([
       page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/recall")),
-      button("Load saved flows").click(),
+      button("Create/Edit Flows").click(),
     ]);
+    await page.getByLabel("Saved flow", { exact: true }).selectOption(selection.id);
     await expect(scope.locator("option:checked")).toHaveText("Saved area · Task list");
     await expect(expectedText).toHaveValue("Review report");
     f.variant("toast-only");
@@ -445,7 +446,7 @@ test("find text is a standalone step with searchable observation and correction 
     await button("Discovery").click();
     await button("Flows").click();
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
-    await button("Load saved flows").click();
+    await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(flow.id);
     await expect(page.getByRole("button", { name: /Add text check|Find new text/ })).toHaveCount(0);
     await button("Insert above step 3").click();
@@ -623,7 +624,7 @@ test("an existing linked check can be deliberately converted after moving it", a
     await button("Discovery").click();
     await button("Flows").click();
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
-    await button("Load saved flows").click();
+    await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(selection.id);
     await button("Move down step 2").click();
     const interaction = page.getByLabel("Step 3 interaction", { exact: true });
@@ -667,7 +668,8 @@ test("native dropdown, radio and number steps run through verification and appro
     await expect(button("Credentials")).toHaveCount(0);
     await button("Flows").click();
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
-    await button("Load saved flows").click();
+    await button("Create/Edit Flows").click();
+    await button("New Flow").click();
     await expect(page.getByRole("combobox", { name: "Default account", exact: true })).toHaveCount(0);
     await expect(page.getByLabel("Verify sign-in outcome", { exact: true })).toBeHidden();
     await page.getByRole("textbox", { name: "Flow name", exact: true }).fill("Order controls");
@@ -715,8 +717,8 @@ test("native dropdown, radio and number steps run through verification and appro
     const job = await run.json();
     await expect.poll(async () => (await request.get(f.reviewURL + "/api/runs/" + job.id).then(r => r.json())).report?.status).toBe("passed");
     expect(f.events).toEqual(["delivery:quick", "packing:bag:true", "quantity:2.5"]);
-    const history = await request.get(f.reviewURL + "/api/history").then(r => r.json());
-    expect(history.entries).toEqual([expect.objectContaining({ verdict: "passed", title: "Approved order controls" })]);
+    await expect.poll(async () => (await request.get(f.reviewURL + "/api/history").then(r => r.json())).entries)
+      .toEqual([expect.objectContaining({ verdict: "passed", title: "Approved order controls" })]);
     expect(f.counts().providerCalls).toBe(0);
   } finally { await f.close(); }
 });
@@ -776,7 +778,8 @@ test("verify a saved Discovery flow in the editor and rerun a manually corrected
     await button("Discovery").click();
     await button("Flows").click();
     await page.getByLabel("Flow page URL").fill(f.url);
-    await button("Load saved flows").click();
+    await button("Create/Edit Flows").click();
+    await button("New Flow").click();
     await expect(page.locator("#manual-flow-verify-help")).toHaveText("Save this flow before verifying.");
     await expect(verify).toBeDisabled();
     await flowChoice.selectOption(saved.id);
@@ -826,7 +829,7 @@ test("verify a saved Discovery flow in the editor and rerun a manually corrected
     await expect(summary).toContainText("Passed");
     await expect(resultRows.nth(1)).toHaveAttribute("data-step-id", click.id);
     expect(f.events).toEqual(["input:Edited report", "alternative:Edited report"]);
-    await flowChoice.selectOption("");
+    await button("New Flow").click();
     await expect(summary).toBeHidden();
     expect(f.counts()).toEqual({ providerCalls: 0, redirectedRequests: 0 });
   } finally { await f.close(); }
@@ -843,7 +846,7 @@ test("verification explains why a saved same-site link cannot open another page 
     await button("Discovery").click();
     await button("Flows").click();
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
-    await button("Load saved flows").click();
+    await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(saved.flows[0].id);
     const [response] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/verify")),
@@ -1153,7 +1156,7 @@ test("rediscover three initially unavailable textboxes and a checkbox after savi
     await button("Discovery").click();
     await button("Flows").click();
     await page.getByLabel("Flow page URL").fill(f.url);
-    await button("Load saved flows").click();
+    await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(flow.id);
     f.variant("deferred");
     await button("Elements").click();

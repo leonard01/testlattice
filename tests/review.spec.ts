@@ -1632,11 +1632,12 @@ test("approved test retains source instructions and Save as New keeps original",
   await page.locator('#catalog-rows tr[data-record-id="' + originalId + '"]').getByRole("button",{name:/^Edit /}).click();
   await expect(page.locator("#requirements")).toHaveValue(instructions);
   await expect(page.locator("#original-instructions")).toHaveText(instructions);
-  await page.locator("#stage-instructions").click();
+  await expect(page.getByRole("navigation", { name: "Test workflow" })).toHaveCount(0);
+  await page.getByRole("button", { name: "View test instructions", exact: true }).click();
   await page.getByLabel("Generate with").selectOption("groq");
   await page.getByLabel("Your test instructions").fill(instructions + "\\nAdditional notes for new version.");
   await page.locator("#test-name").fill("Alternative test copy");
-  await page.locator("#stage-draft").click();
+  await page.getByRole("button", { name: "Return to draft", exact: true }).click();
   await page.getByRole("button", { name: "Approve all steps", exact: true }).click();
   await page.getByRole("button", { name: "Save as new test" }).click();
   await expect(page.locator("#saved")).toContainText("Saved and ready to execute");
@@ -1650,6 +1651,8 @@ test("approved test retains source instructions and Save as New keeps original",
   expect(copy.definition.title).toBe("Alternative test copy");
   expect(copy.definition.sourceInstructions).toBe(instructions);
   expect(copy.definition.workingInstructions).toContain("Additional notes for new version.");
+  const original = await (await page.request.get(url + "/api/tests/" + originalId)).json();
+  expect(original.definition).toEqual(saved.definition);
 });
 
 test("approval and save readiness require a test name before generation and confirmations before save", async ({ page }) => {
@@ -1704,8 +1707,8 @@ test("all required inputs gate Generate Draft and update readiness before save @
   await expect(generate).toBeDisabled();
   await expect(page.locator("#generate-readiness")).toContainText("Test name");
   await expect(page.locator("#generate-readiness")).toContainText("test instructions");
-  await expect(page.locator("#test-name")).toHaveAttribute("aria-invalid", "true");
-  await expect(page.locator("#requirements")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#test-name")).toHaveAttribute("aria-invalid", "false");
+  await expect(page.locator("#requirements")).toHaveAttribute("aria-invalid", "false");
   await page.getByLabel("Your test instructions").fill("Add a task and verify it appears");
   await expect(generate).toBeDisabled();
   await page.locator("#test-name").fill("Task flow");

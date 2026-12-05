@@ -12,6 +12,7 @@
       "scenarios": [
         "task-list",
         "scan-pagination",
+        "element-identification",
         "target-identity-pair"
       ]
     },
@@ -235,7 +236,8 @@
       ],
       "scenarios": [
         "task-list",
-        "expanded-flow"
+        "expanded-flow",
+        "element-identification"
       ]
     },
     {
@@ -365,6 +367,7 @@
       "family": "Discovery elements",
       "routes": [
         "/",
+        "/element-identification",
         "/flow",
         "/controls",
         "/prototype-controls",
@@ -382,9 +385,10 @@
         "tests/prototype-discovery-controls.spec.ts",
         "tests/discovery-target-identity.spec.ts"
       ],
-      "note": "All nine bundled routes have initial-state UI journeys. Changed and ambiguous target variants supplement these through existing safety tests.",
+      "note": "All listed bundled routes have initial-state UI journeys. Changed and ambiguous target variants supplement these through existing safety tests.",
       "scenarios": [
         "scan-pagination",
+        "element-identification",
         "expanded-flow",
         "order-controls",
         "order-limit",
@@ -522,6 +526,14 @@
       "steps": 2,
       "outcome": "passed",
       "oracle": "Buttons on separate result pages receive ordered clicks"
+    },
+    {
+      "id": "element-identification",
+      "fixture": "Discovery elements",
+      "page": "/element-identification",
+      "steps": 2,
+      "outcome": "passed",
+      "oracle": "The Billing Save button receives the click and updates the output to Billing saved, independently of the verdict"
     },
     {
       "id": "expanded-flow",

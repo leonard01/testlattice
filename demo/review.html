@@ -68,8 +68,9 @@
     .appearance-control label { margin:0; }
     #appearance { width:auto; min-height:40px; padding:7px 9px; }
     #help-open { min-height:40px; white-space:nowrap; }
-    #help-dialog { width:min(620px,calc(100vw - 32px)); max-height:85vh; overflow:auto; border:1px solid var(--ui-border); border-radius:12px; padding:0; box-shadow:0 18px 50px #10253b55; background:var(--ui-surface); color:var(--ui-text); }
-    #help-dialog::backdrop { background:#10243ca8; }
+    #help-dialog, #manual-flow-unsaved { width:min(620px,calc(100vw - 32px)); max-height:85vh; overflow:auto; border:1px solid var(--ui-border); border-radius:12px; padding:0; box-shadow:0 18px 50px #10253b55; background:var(--ui-surface); color:var(--ui-text); }
+    #manual-flow-unsaved { width:min(28rem,calc(100vw - 32px)); padding:18px; }
+    #help-dialog::backdrop, #manual-flow-unsaved::backdrop { background:#10243ca8; }
     .help-inner { padding:25px 27px; }
     .help-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
     .help-head h2 { font-size:21px; margin:0 0 10px; }
@@ -105,7 +106,7 @@
     .secondary { color:var(--ui-primary); border:1px solid var(--ui-control-border); background:var(--ui-raised); }
     .textbtn { border:0; padding:5px 8px; background:transparent; color:var(--ui-link); font-size:12px; }
     .required-marker { color:var(--ui-danger); font-weight:700; }
-    .field-readiness { margin:8px 0 0; font-size:12px; color:var(--ui-danger); line-height:1.5; }
+    .field-readiness { margin:8px 0 0; font-size:1rem; color:var(--ui-text); line-height:1.5; overflow-wrap:anywhere; }
     .ai-progress { margin-top:14px; padding:14px 16px; border:2px solid var(--ui-primary); border-radius:9px; background:var(--ui-accent-surface); color:var(--ui-link); font-size:14px; font-weight:700; line-height:1.5; }
     .ai-progress[hidden] { display:none; }
     .ai-progress::before { content:"◌ "; font-weight:900; }
@@ -322,6 +323,10 @@
     .history-entry button { flex:0 0 auto; margin:0; }
     #history-site { display:block; max-width:100%; width:100%; margin-top:6px; }
     #history-panel[hidden] { display:none; }
+    .history-graph-icon { display:inline-block; width:1em; height:.8em; margin-right:.35em; vertical-align:-.05em; border-bottom:1px solid currentColor;
+      background:linear-gradient(currentColor,currentColor) left bottom / 22% 36% no-repeat,
+        linear-gradient(currentColor,currentColor) center bottom / 22% 89% no-repeat,
+        linear-gradient(currentColor,currentColor) right bottom / 22% 61% no-repeat; }
     .assertion-repair { background:var(--ui-raised); border:1px solid var(--ui-control-border); border-radius:9px; padding:15px; margin:14px 0 5px; }
     .assertion-repair h3 { margin:0 0 10px; font-size:14px; }
     .assertion-repair label { display:block; font-size:13px; font-weight:600; margin-top:12px; }
@@ -348,9 +353,14 @@
     .app-nav button[aria-current="page"] { background:var(--ui-accent-surface); color:var(--ui-link); }
     .app-nav button:focus-visible,.workflow-nav button:focus-visible { outline:2px solid var(--ui-primary); outline-offset:2px; }
     .workspace { min-width:0; padding:24px clamp(16px,3vw,40px); }
-    .workflow-nav { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:18px; }
-    .workflow-nav button { background:transparent; color:var(--ui-muted); padding:8px 12px; border:1px solid transparent; }
-    .workflow-nav button[aria-current="step"] { background:var(--ui-surface); border-color:var(--ui-control-border); color:var(--ui-primary); }
+    .workflow-nav { display:flex; flex-wrap:wrap; gap:6px; align-items:center; max-width:var(--workspace-width); margin:0 auto 12px; }
+    .workflow-nav button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; min-width:100px;
+      background:var(--ui-raised); color:var(--ui-muted); padding:5px 9px; border:1px solid var(--ui-border); font-size:13px; }
+    .workflow-nav button[aria-current="step"] { background:var(--ui-accent-surface); border-color:var(--ui-primary); color:var(--ui-link); }
+    .workflow-stage-number { display:grid; place-items:center; flex:none; width:19px; height:19px; border-radius:50%; font-size:11px; background:var(--ui-surface); }
+    .workflow-nav button[aria-current="step"] .workflow-stage-number { background:var(--ui-primary); color:var(--ui-on-primary); }
+    .workflow-nav button[data-complete="true"] .workflow-stage-number { background:var(--ui-success-surface); color:var(--ui-success); }
+    .workflow-connector { width:10px; height:1px; background:var(--ui-border); }
     .workspace main { display:block; max-width:var(--workspace-width); padding:0; margin:0 auto 40px; }
     [hidden] { display:none !important; }
     main[data-workspace="discovery"] > :not(#discovery-flow-panel),
@@ -365,9 +375,15 @@
     main[data-workspace="draft"] #placeholder { display:none !important; }
     #results-panel[data-result-kind="single"] #suite-output,
     #results-panel[data-result-kind="suite"] #single-output { display:none !important; }
-    .test-context { max-width:var(--workspace-width); margin:0 auto 14px; padding:12px 16px; background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:9px; overflow-wrap:anywhere; }
+    .test-context { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px 12px;
+      max-width:var(--workspace-width); margin:0 auto 10px; padding:7px 12px; background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:9px; overflow-wrap:anywhere; }
     .test-context strong { display:block; font-size:15px; }
-    .context-top { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; }
+    @media (max-width:480px) {
+      .workflow-nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
+      .workflow-nav button { min-width:0; flex-direction:column; gap:3px; padding:5px 4px; overflow-wrap:anywhere; }
+      .workflow-connector { display:none; }
+      .test-context { grid-template-columns:minmax(0,1fr); justify-items:start; }
+    }
     .editor-state { font-size:11px; font-weight:650; padding:4px 8px; border-radius:6px; color:var(--ui-muted); background:var(--ui-raised); }
     .editor-state[data-state="dirty"] { background:var(--ui-warning-surface); color:var(--ui-warning); }
     .editor-state[data-state="saved"] { background:var(--ui-success-surface); color:var(--ui-success); }
@@ -382,8 +398,8 @@
     .element-table-scroll { overflow-x:auto; }
     .element-table-scroll:focus-visible { outline:2px solid var(--ui-primary); outline-offset:2px; }
     .element-table-scroll .catalog-table { min-width:42rem; }
-    .manual-flow-picker { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
-    .manual-flow-picker > div { flex:1 1 210px; min-width:0; }
+    .manual-flow-picker, .manual-flow-page-row { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+    :is(.manual-flow-picker,.manual-flow-page-row) > div { flex:1 1 210px; min-width:0; }
     .manual-flow-table th:nth-child(2), .manual-flow-table th:nth-child(3) { min-width: 9rem; }
     .manual-flow-table th:nth-child(4) { min-width: 12rem; }
     .manual-flow-step-controls { display:flex; flex-wrap:wrap; gap:6px; }
@@ -400,6 +416,7 @@
     .catalog-table td:last-child { white-space:nowrap; }
     .element-table-scroll .catalog-table td { overflow-wrap:break-word; }
     .element-table-scroll .catalog-table th { white-space:nowrap; }
+    .element-table-scroll td.element-description { min-width:9rem; max-width:24rem; overflow-wrap:anywhere; }
     #element-scan-results .catalog-table td:first-child { min-width:7rem; }
     #element-scan-results .catalog-table td:nth-child(2) { min-width:10rem; }
     .catalog-state { display:inline-block; border-radius:6px; padding:3px 6px; font-size:11px; font-weight:650; background:var(--ui-success-surface); color:var(--ui-success); }
@@ -452,7 +469,11 @@
     .workspace .catalog-table th,.workspace .history-table th { letter-spacing:.04em; color:var(--ui-muted); }
     .workspace .catalog-table td,.workspace .history-table td { padding:10px 9px; }
     .workspace .error,.workspace .success,.workspace .note,.workspace .ai-feedback,.workspace .ai-progress { border-radius:var(--ui-radius); padding:12px 14px; font-size:13px; line-height:1.5; border:1px solid transparent; border-left-width:4px; }
-    .workspace .error { border-color:var(--ui-danger-border); border-left-color:var(--ui-danger); }
+    .workspace .error { position:relative; border-color:var(--ui-danger-border); border-left-color:var(--ui-danger);
+      color:var(--ui-text); font-size:1rem; padding:10px 12px 10px 36px; overflow-wrap:anywhere; }
+    .workspace .error::before { content:"!" / ""; position:absolute; inset-inline-start:12px; inset-block-start:14px;
+      display:grid; place-items:center; width:16px; height:16px; border:1px solid currentColor; border-radius:50%;
+      color:var(--ui-danger); font-size:11px; font-weight:700; line-height:1; pointer-events:none; }
     .workspace .success { border-color:var(--ui-success-border); border-left-color:var(--ui-success); }
     .workspace .note { border-color:var(--ui-warning-border); border-left-color:var(--ui-warning-border); }
     .workspace .ai-feedback,.workspace .ai-progress { border-color:var(--ui-control-border); border-left-color:var(--ui-primary); }
@@ -540,8 +561,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     <nav class="app-nav" aria-label="Main navigation">
       <button type="button" id="nav-discovery" data-view="discovery">Discovery</button>
       <button type="button" id="nav-new" data-view="instructions" aria-current="page">New Test</button>
-      <button type="button" id="nav-existing" data-view="existing">Existing Tests</button>
       <button type="button" id="nav-run" data-view="run">Run Tests</button>
+      <button type="button" id="nav-existing" data-view="existing">Existing Tests</button>
       <div class="report-nav-label" id="reports-nav-heading">Reports</div>
       <div role="group" aria-labelledby="reports-nav-heading" class="report-nav">
         <button type="button" id="nav-diagnostics" data-view="diagnostics">Test Execution History</button>
@@ -549,15 +570,18 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       </div>
     </nav>
     <div class="workspace">
-      <nav class="workflow-nav" aria-label="Test workflow">
-        <button type="button" id="stage-instructions" data-view="instructions" aria-current="step">1. Instructions</button><span aria-hidden="true">›</span>
-        <button type="button" id="stage-draft" data-view="draft" disabled>2. Draft</button><span aria-hidden="true">›</span>
-        <button type="button" id="stage-results" data-view="results" disabled>3. Results</button>
+      <nav id="test-workflow" class="workflow-nav" aria-label="Test workflow">
+        <button type="button" id="stage-instructions" data-view="instructions" aria-current="step" aria-label="1. Instructions"><span class="workflow-stage-number" aria-hidden="true">1</span><span>Instructions</span></button><span class="workflow-connector" aria-hidden="true"></span>
+        <button type="button" id="stage-draft" data-view="draft" aria-label="2. Draft" disabled><span class="workflow-stage-number" aria-hidden="true">2</span><span>Draft</span></button><span class="workflow-connector" aria-hidden="true"></span>
+        <button type="button" id="stage-results" data-view="results" aria-label="3. Results" disabled><span class="workflow-stage-number" aria-hidden="true">3</span><span>Results</span></button>
       </nav>
       <div id="test-context" class="test-context" aria-label="Current test context" hidden>
-        <div class="context-top"><div class="context-label" id="context-label">Current test</div><span id="editor-state" class="editor-state" role="status" hidden></span></div>
-        <strong id="context-name"></strong>
-        <div id="context-url" class="muted"></div>
+        <div>
+          <div class="context-label" id="context-label">Current test</div>
+          <strong id="context-name"></strong>
+          <div id="context-url" class="muted"></div>
+        </div>
+        <span id="editor-state" class="editor-state" role="status" hidden></span>
       </div>
       <main id="workspace-main" data-workspace="instructions">
     <section id="discovery-flow-panel" aria-labelledby="discovery-flow-heading">
@@ -605,7 +629,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           </div>
           <div class="element-table-scroll" role="region" aria-labelledby="element-found-heading" tabindex="0">
             <table class="catalog-table" aria-label="Discovered elements">
-              <thead><tr><th scope="col">Select / status</th><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th></tr></thead>
+              <thead><tr><th scope="col">Select / status</th><th scope="col">Name</th><th scope="col">On the page</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th></tr></thead>
               <tbody id="element-scan-rows"></tbody>
             </table>
           </div>
@@ -658,79 +682,94 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <button type="button" id="manual-flow-return" class="secondary" hidden>Return to flow draft</button>
       </div>
       <div id="manual-flow-editor" hidden>
-        <form id="manual-flow-page-form">
-          <label for="manual-flow-url">Flow page URL</label>
-          <input id="manual-flow-url" type="url" required maxlength="2048" autocomplete="off">
+        <form id="manual-flow-page-form" novalidate>
+          <div class="manual-flow-page-row">
+            <div>
+              <label for="manual-flow-url">Flow page URL</label>
+              <input id="manual-flow-url" type="url" required maxlength="2048" autocomplete="off">
+            </div>
+            <button type="submit" aria-controls="manual-flow-workspace">Create/Edit Flows</button>
+          </div>
           <label for="manual-flow-history">Scanned pages for flows</label>
-          <select id="manual-flow-history"><option value="">Choose a scanned page</option></select>
-          <div class="actions"><button type="submit" class="secondary">Load saved flows</button></div>
+          <select id="manual-flow-history" aria-controls="manual-flow-workspace"><option value="">Choose a scanned page</option></select>
         </form>
-        <p id="manual-flow-status" role="status" class="muted"></p>
-        <div id="manual-flow-scope" hidden>
-          <p id="manual-flow-address" class="muted"></p>
+        <p id="manual-flow-status" role="status" class="muted">Choose a scanned page or enter a URL and click Create/Edit Flows.</p>
+        <div id="manual-flow-workspace" role="region" aria-label="Create or edit a flow" hidden>
           <div class="manual-flow-picker">
             <div>
               <label for="manual-flow-selection">Saved flow</label>
-              <select id="manual-flow-selection"></select>
+              <select id="manual-flow-selection" disabled><option value="" disabled>Choose a saved flow</option></select>
             </div>
-            <button type="button" id="manual-flow-new" class="secondary">New Flow</button>
+            <button type="button" id="manual-flow-new" disabled>New Flow</button>
           </div>
-          <p id="manual-flow-editing-note" class="muted" hidden>Save flow updates the selected flow. Choose New Flow to create another.</p>
-          <label for="manual-flow-name">Flow name</label>
-          <input id="manual-flow-name" type="text" maxlength="120" autocomplete="off">
-          <div id="manual-flow-account-controls" hidden>
-          <label for="manual-flow-environment">Flow environment</label>
-          <select id="manual-flow-environment"></select>
-          <label for="manual-flow-account">Default account</label>
-          <select id="manual-flow-account"></select>
-          <button type="button" id="manual-flow-add-account" class="secondary">Add account</button>
-          <p id="manual-flow-account-status" class="muted" role="status"></p>
-          </div>
-          <div id="manual-flow-login" hidden>
-            <label><input type="checkbox" id="manual-flow-submit"> Verify sign-in outcome</label>
-            <div id="manual-flow-login-fields" hidden>
-              <label for="manual-flow-submit-path">Approved POST path</label>
-              <input id="manual-flow-submit-path" placeholder="/login" autocomplete="off">
-              <label for="manual-flow-outcome-path">Approved outcome path</label>
-              <input id="manual-flow-outcome-path" placeholder="/dashboard" autocomplete="off">
-              <label for="manual-flow-outcome-role">Outcome element role</label>
-              <select id="manual-flow-outcome-role"><option value="heading">Heading</option><option value="status">Status</option></select>
-              <label for="manual-flow-outcome-name">Exact outcome element name</label>
-              <input id="manual-flow-outcome-name" maxlength="120" autocomplete="off">
+          <dialog id="manual-flow-unsaved" aria-labelledby="manual-flow-unsaved-title" aria-describedby="manual-flow-unsaved-help">
+            <h3 id="manual-flow-unsaved-title">Unsaved flow changes</h3>
+            <p id="manual-flow-unsaved-help">Save or discard your changes before switching flows or pages.</p>
+            <form method="dialog" class="actions">
+              <button value="save">Save changes</button>
+              <button value="discard" class="secondary">Discard changes</button>
+              <button value="cancel" class="secondary" autofocus>Cancel</button>
+            </form>
+          </dialog>
+          <div id="manual-flow-scope" hidden>
+            <p id="manual-flow-draft-state" aria-live="polite" class="muted"></p>
+            <p id="manual-flow-editing-note" class="muted" hidden>Save flow updates the selected flow. Choose New Flow to create another.</p>
+            <label for="manual-flow-name">Flow name</label>
+            <input id="manual-flow-name" type="text" maxlength="120" autocomplete="off">
+            <div id="manual-flow-account-controls" hidden>
+            <label for="manual-flow-environment">Flow environment</label>
+            <select id="manual-flow-environment"></select>
+            <label for="manual-flow-account">Default account</label>
+            <select id="manual-flow-account"></select>
+            <button type="button" id="manual-flow-add-account" class="secondary">Add account</button>
+            <p id="manual-flow-account-status" class="muted" role="status"></p>
             </div>
+            <div id="manual-flow-login" hidden>
+              <label><input type="checkbox" id="manual-flow-submit"> Verify sign-in outcome</label>
+              <div id="manual-flow-login-fields" hidden>
+                <label for="manual-flow-submit-path">Approved POST path</label>
+                <input id="manual-flow-submit-path" placeholder="/login" autocomplete="off">
+                <label for="manual-flow-outcome-path">Approved outcome path</label>
+                <input id="manual-flow-outcome-path" placeholder="/dashboard" autocomplete="off">
+                <label for="manual-flow-outcome-role">Outcome element role</label>
+                <select id="manual-flow-outcome-role"><option value="heading">Heading</option><option value="status">Status</option></select>
+                <label for="manual-flow-outcome-name">Exact outcome element name</label>
+                <input id="manual-flow-outcome-name" maxlength="120" autocomplete="off">
+              </div>
+            </div>
+            <p class="muted" id="manual-flow-help">Use synthetic, non-secret text values. Test runs check whether the saved interactions complete.</p>
+            <p class="muted" id="manual-flow-element-help"></p>
+            <div class="catalog-table-wrap">
+              <table class="catalog-table manual-flow-table" aria-label="Flow steps">
+                <thead><tr><th scope="col">Step</th><th scope="col">Saved element</th><th scope="col">Interaction</th><th scope="col">Value</th><th scope="col">Manage</th></tr></thead>
+                <tbody id="manual-flow-steps"></tbody>
+              </table>
+            </div>
+            <div class="actions">
+              <button type="button" id="manual-flow-add" class="secondary">Add step</button>
+              <button type="button" id="manual-flow-save">Save flow</button>
+              <button type="button" id="manual-flow-verify" class="secondary" aria-describedby="manual-flow-verify-help" disabled>Verify with test run</button>
+              <button type="button" id="manual-flow-delete" class="danger" hidden>Delete flow</button>
+            </div>
+            <p id="manual-flow-verify-help" class="muted"></p>
           </div>
-          <p class="muted" id="manual-flow-help">Use synthetic, non-secret text values. Test runs check whether the saved interactions complete.</p>
-          <p class="muted" id="manual-flow-element-help"></p>
-          <div class="catalog-table-wrap">
-            <table class="catalog-table manual-flow-table" aria-label="Flow steps">
-              <thead><tr><th scope="col">Step</th><th scope="col">Saved element</th><th scope="col">Interaction</th><th scope="col">Value</th><th scope="col">Manage</th></tr></thead>
-              <tbody id="manual-flow-steps"></tbody>
-            </table>
-          </div>
-          <div class="actions">
-            <button type="button" id="manual-flow-add" class="secondary">Add step</button>
-            <button type="button" id="manual-flow-save">Save flow</button>
-            <button type="button" id="manual-flow-verify" class="secondary" aria-describedby="manual-flow-verify-help" disabled>Verify with test run</button>
-            <button type="button" id="manual-flow-delete" class="danger" hidden>Delete flow</button>
-          </div>
-          <p id="manual-flow-verify-help" class="muted"></p>
-        </div>
-        <section id="manual-flow-run" aria-labelledby="manual-flow-verdict" hidden>
-          <h3 id="manual-flow-verdict" role="status"></h3>
-          <p id="manual-flow-run-counts"></p>
-          <p id="manual-flow-setup-error"></p>
-          <p id="manual-flow-authentication-result" hidden></p>
-          <ol id="manual-flow-run-steps"></ol>
-          <section id="manual-flow-text-observation" aria-labelledby="manual-flow-text-heading" hidden>
-            <h4 id="manual-flow-text-heading"></h4>
-            <p id="manual-flow-text-scope" class="manual-flow-search-scope manual-flow-result-scope" hidden></p>
-            <p id="manual-flow-text-expectation"></p>
-            <label for="manual-flow-text-search">Search captured text</label>
-            <input id="manual-flow-text-search" type="search" maxlength="500" autocomplete="off">
-            <p id="manual-flow-text-status" class="muted" role="status"></p>
-            <ul id="manual-flow-text-results"></ul>
+          <section id="manual-flow-run" aria-labelledby="manual-flow-verdict" hidden>
+            <h3 id="manual-flow-verdict" role="status"></h3>
+            <p id="manual-flow-run-counts"></p>
+            <p id="manual-flow-setup-error"></p>
+            <p id="manual-flow-authentication-result" hidden></p>
+            <ol id="manual-flow-run-steps"></ol>
+            <section id="manual-flow-text-observation" aria-labelledby="manual-flow-text-heading" hidden>
+              <h4 id="manual-flow-text-heading"></h4>
+              <p id="manual-flow-text-scope" class="manual-flow-search-scope manual-flow-result-scope" hidden></p>
+              <p id="manual-flow-text-expectation"></p>
+              <label for="manual-flow-text-search">Search captured text</label>
+              <input id="manual-flow-text-search" type="search" maxlength="500" autocomplete="off">
+              <p id="manual-flow-text-status" class="muted" role="status"></p>
+              <ul id="manual-flow-text-results"></ul>
+            </section>
           </section>
-        </section>
+        </div>
       </div>
       <div id="authentication-discovery-editor" hidden>
       <p class="sub">Start with reusable authentication flows and named accounts. Drafts are not verified application knowledge.</p>
@@ -908,8 +947,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <select id="provider">
           <option value="saved-flow" selected>Use saved flow</option>
           <option value="fixture">Prewritten demonstration · no AI</option>
-          <option value="groq">GroqCloud · hosted AI (free tier)</option>
+          <option value="groq">GroqCloud · AI generation (experimental, free tier)</option>
         </select>
+        <div id="experimental-generation-warning" class="note" hidden>
+          <strong>Highly experimental AI generation</strong>
+          <div>AI-generated tests may contain incorrect or incomplete steps and assertions. Carefully review all generated steps before approval. For a more predictable authoring experience, use Discovery and saved flows. Approved tests use the deterministic runner.</div>
+        </div>
         <div id="ordinary-test-instructions" hidden>
         <label for="requirements">Your test instructions (working) <span class="required-marker">(required)</span></label>
         <textarea id="requirements" required placeholder="Required — Example: Add a new user called Bob. Check that Bob appears in the list. Then delete Bob and verify the list is empty." aria-describedby="instruction-help"></textarea>
@@ -940,6 +983,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <div class="error" id="generation-error" role="alert"></div>
       <div id="instructions-usage" class="request-usage" aria-live="polite"></div>
       <div id="instructions-response-diagnostics"></div>
+      <button type="button" id="return-to-edited-draft" class="secondary" hidden>Return to draft</button>
       <button type="button" id="start-new-test" class="secondary" hidden style="margin-top:12px">Start a separate new test</button>
       <button type="button" id="open-existing-editor" class="secondary" style="margin-top:12px">Edit existing test or resume draft</button>
 
@@ -1083,6 +1127,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           <div id="traceability-list"></div>
         </section>
         <div class="actions">
+          <button type="button" id="view-edited-instructions" class="secondary" hidden>View test instructions</button>
           <button type="button" id="save-as-new" class="secondary" disabled>Save as new test</button>
           <button type="button" id="back-to-selector" class="secondary">Choose another test</button>
         </div>
@@ -1138,6 +1183,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           </div>
           <p class="muted">Timeout defaults to 5 seconds per step and also applies to batch runs.</p>
           <div class="run-script-actions">
+            <button type="button" id="run-latest-result" class="secondary" hidden>View latest result</button>
             <button type="button" id="edit-saved" class="secondary" disabled>Edit test</button>
             <button type="button" id="delete-script" class="secondary danger" disabled>Delete test</button>
             <button type="button" id="assign-legacy" class="secondary" disabled>Assign older script to website URL</button>
@@ -1170,7 +1216,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     </section>
     <section id="results-panel" aria-labelledby="results-heading" data-result-kind="single">
       <h2 id="results-heading">Test Results</h2>
-      <p class="sub">Review execution progress, outcomes and failure evidence. Return to Instructions, Draft or Run Tests using the navigation above.</p>
+      <p class="sub">Review execution progress, outcomes and failure evidence.</p>
       <div id="suite-output">
         <button type="button" id="suite-back-to-history" class="secondary">Back to history</button>
         <p id="suite-status" role="status" class="status"></p>
@@ -1234,7 +1280,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <div class="catalog-heading" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
           <h3 id="history-heading">Execution history</h3>
           <div class="result-actions">
-            <button type="button" id="history-trends-open" class="secondary" aria-controls="history-trends" aria-expanded="false">Run trends</button>
+            <button type="button" id="history-trends-open" aria-controls="history-trends" aria-expanded="false"><span class="history-graph-icon" aria-hidden="true"></span><span id="history-trends-action">Show graphs</span></button>
             <button type="button" id="refresh-history" class="secondary">Refresh</button>
           </div>
         </div>
@@ -1340,6 +1386,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     let preflightRevision = 0;
     let preflightFindings = [];
     let currentWorkspace = "instructions";
+    let editorFromNewTest = true;
+    let lastNewTestEditorView = "instructions";
+    let generationValidationRequested = false;
     let editorRevision = 0;
     let discoveryRevision = 0;
     let knowledgeView=null;
@@ -1394,8 +1443,17 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       updateEditorState();
     }
     function syncWorkspaceNavigation() {
+      const authoringStage = currentWorkspace === "instructions" || currentWorkspace === "draft";
+      const authoringResult = hasResults && !!resultContext?.fromNewTest;
+      $("test-workflow").hidden = !(authoringStage && editorFromNewTest || currentWorkspace === "results" && authoringResult);
       $("stage-draft").disabled = !definition && $("generation-exception").hidden;
-      $("stage-results").disabled = !hasResults;
+      $("stage-results").disabled = !authoringResult;
+      const stages = Array.from($("test-workflow").querySelectorAll("button"));
+      const currentStage = stages.findIndex(button => button.dataset.view === currentWorkspace);
+      stages.forEach((button, index) => { button.dataset.complete = String(!button.disabled && index < currentStage); });
+      $("run-latest-result").hidden = !hasResults;
+      $("view-edited-instructions").hidden = editorFromNewTest || !definition;
+      $("return-to-edited-draft").hidden = editorFromNewTest || !definition;
       $("start-new-test").hidden = !definition && $("generation-exception").hidden;
       updateTestContext();
     }
@@ -1404,6 +1462,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       if (view === "draft" && !definition && $("generation-exception").hidden) return;
       if (view === "results" && !hasResults) return;
       currentWorkspace = view;
+      if (editorFromNewTest && (view === "instructions" || view === "draft")) lastNewTestEditorView = view;
       $("workspace-main").dataset.workspace = view;
       if (view === "instructions") $("instructions-screen").hidden = false;
       if (view === "discovery") $("discovery-flow-panel").hidden = false;
@@ -1428,7 +1487,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         void refreshHistory();
         void refreshHistoryTrends();
       }
-      const navView = view === "draft" ? "instructions" : view === "results" ? "run" : view;
+      const navView = view === "draft" ? "instructions" : view === "results" ? (resultContext?.fromNewTest ? "instructions" : "run") : view;
       for (const button of document.querySelectorAll(".app-nav [data-view]")) {
         if (button.dataset.view === navView) button.setAttribute("aria-current", "page");
         else button.removeAttribute("aria-current");
@@ -1619,6 +1678,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       try {
         const data = await requestJSON("/api/drafts/" + encodeURIComponent(id));
         flowTestReview = null;
+        editorFromNewTest = false;
         definition = data.draft.definition;
         lastSavedId = "";
         savedFingerprint = "";
@@ -1662,6 +1722,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         return;
       }
       if (!confirmReplaceWorkspace()) return;
+      editorFromNewTest = true;
+      generationValidationRequested = false;
       clearResponseDiagnostics();
       editorRevision++;
       persistedEditorState = null;
@@ -1704,6 +1766,16 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       showWorkspace("instructions");
     }
     $("start-new-test").addEventListener("click", startNewTest);
+    $("view-edited-instructions").addEventListener("click", () => showWorkspace("instructions"));
+    $("return-to-edited-draft").addEventListener("click", () => showWorkspace("draft"));
+    function openNewTest() {
+      if (editorFromNewTest && $("test-workflow").hidden &&
+          (definition || !$("generation-exception").hidden || $("test-name").value.trim() || $("requirements").value.trim())) {
+        showWorkspace(lastNewTestEditorView);
+      } else {
+        startNewTest();
+      }
+    }
     $("save-draft").addEventListener("click", async () => {
       if (flowTestReview || saving || running || editorLoading || !definition || !$("test-name").value.trim()) return;
       saving = true;
@@ -3028,6 +3100,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const provider = $("provider").value;
       const useFlow = provider === "saved-flow";
       const useAI = provider === "groq";
+      $("experimental-generation-warning").hidden = !useAI;
+      if (useAI) $("provider").setAttribute("aria-describedby", "experimental-generation-warning");
+      else $("provider").removeAttribute("aria-describedby");
       $("saved-flow-method").hidden = !useFlow;
       $("ordinary-test-instructions").hidden = !useAI;
       $("site-memory-option").hidden = useFlow || !experimentalMemoryEnabled;
@@ -3057,8 +3132,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("generate-readiness").classList.toggle("ready", !missing.length && !duplicate);
       $("generate").disabled = generatingDraft || missing.length > 0 || duplicate;
       for (const id of ["test-name", "base-url", "requirements"]) {
-        $(id).classList.toggle("missing-field", invalid[id]);
-        $(id).setAttribute("aria-invalid", String(Boolean(invalid[id])));
+        const field = $(id);
+        const showError = invalid[id] && (generationValidationRequested || !!field.value.trim());
+        field.classList.toggle("missing-field", showError);
+        field.setAttribute("aria-invalid", String(showError));
       }
       return missing.length === 0 && !duplicate;
     }
@@ -3695,7 +3772,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     function learningLabel(status){
       return ({known:"Already learned",new:"New knowledge",stale:"Needs revalidation",conflict:"Conflicting evidence",unavailable:"Memory unavailable",quarantined:"Quarantined"})[status] || "Not eligible";
     }
-    function renderLearning(result,fromSuite){
+    function renderLearning(result,fromSuite,fromNewTest){
       renderedLearningRun=result.id;
       const panel=$("run-learning");
       panel.replaceChildren();
@@ -3725,7 +3802,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           const updated=await requestJSON("/api/runs/"+encodeURIComponent(result.id));
           if(renderedLearningRun===result.id){
             learningRequestInProgress=false;
-            renderResult(updated,fromSuite);
+            renderResult(updated,fromSuite,fromNewTest);
             const status=$("run-learning").querySelector('[role="status"]');
             if(status)status.textContent="Selected evidence reviewed and retained.";
           }
@@ -3748,7 +3825,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           try{
             await requestJSON("/api/learning/quarantine",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({runId:result.id,stepId:item.stepId})});
             const updated=await requestJSON("/api/runs/"+encodeURIComponent(result.id));
-            if(renderedLearningRun===result.id){learningRequestInProgress=false;renderResult(updated,fromSuite);}
+            if(renderedLearningRun===result.id){learningRequestInProgress=false;renderResult(updated,fromSuite,fromNewTest);}
           }catch(error){feedback.textContent=error.message;flag.disabled=false;}
           finally{learningRequestInProgress=false;refresh();}
         });
@@ -3786,16 +3863,16 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       allButton.addEventListener("click",()=>void approve(selectable.map(c=>c.stepId)));
       const actions=make("div",null,"result-actions");actions.append(selectedButton,allButton);panel.append(actions,feedback);
     }
-    function renderResult(result, fromSuite = false) {
+    function renderResult(result, fromSuite = false, fromNewTest = false) {
       const report = result.report;
       if (!report && result.state !== "error") return;
       const reportedSteps = report?.steps ?? [];
       const title = report?.title || "Test run";
       const startedAt = [report?.startedAt, result.startedAt].find(value => typeof value === "string" && Number.isFinite(Date.parse(value)));
-      resultContext = {name:title, url:result.baseURL};
+      resultContext = {name:title, url:result.baseURL, fromNewTest};
       setResultKind(fromSuite ? "suite-detail" : "single");
       $("run-results").hidden = false;
-      if (report && experimentalMemoryEnabled) renderLearning(result,fromSuite);
+      if (report && experimentalMemoryEnabled) renderLearning(result,fromSuite,fromNewTest);
       else {
         renderedLearningRun = null;
         $("run-learning").hidden = true;
@@ -4873,12 +4950,13 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         if (version === trendVersion) coverage.textContent = "Run trends unavailable: " + (error.message || String(error));
       }
     }
-    $("history-trends-open").addEventListener("click", () => {
-      const panel = $("history-trends");
-      panel.hidden = !panel.hidden;
-      $("history-trends-open").setAttribute("aria-expanded", String(!panel.hidden));
-      if (!panel.hidden) void refreshHistoryTrends();
-    });
+    function setHistoryGraphs(open) {
+      $("history-trends").hidden = !open;
+      $("history-trends-open").setAttribute("aria-expanded", String(open));
+      $("history-trends-action").textContent = open ? "Hide graphs" : "Show graphs";
+      if (open) void refreshHistoryTrends();
+    }
+    $("history-trends-open").addEventListener("click", () => setHistoryGraphs($("history-trends").hidden));
     for (const id of ["history-trend-site", "history-trend-range", "history-trend-through"]) {
       $(id).addEventListener("change", () => void refreshHistoryTrends());
     }
@@ -4893,7 +4971,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       panel.hidden = !panel.hidden;
       $("toggle-history").textContent = panel.hidden ? "Show History" : "Hide History";
       $("toggle-history").setAttribute("aria-expanded", String(!panel.hidden));
-      if (!panel.hidden) showWorkspace("diagnostics");
+      if (panel.hidden) setHistoryGraphs(false);
+      else showWorkspace("diagnostics");
     });
     $("history-site").addEventListener("change", () => {
       historySite = $("history-site").value;
@@ -4955,12 +5034,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         $("delete-all-history").disabled = false;
       }
     });
-    async function watchRun(id) {
+    async function watchRun(id, runContext) {
       while (true) {
         await new Promise((done) => setTimeout(done, 600));
         const result = await requestJSON("/api/runs/" + encodeURIComponent(id));
         if (result.state === "running") continue;
-        renderResult(result);
+        renderResult(result, false, runContext.fromNewTest);
         $("run-status").textContent = result.state === "error" ? "Run could not complete." : result.report.status === "passed"
           ? "Run complete: all reported steps passed."
           : "Run complete: " + result.report.status + ". Review the failed step below.";
@@ -5176,7 +5255,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     });
     $("run-timeout").addEventListener("change", updateRunButton);
     $("execution-url").addEventListener("input", updateRunButton);
-    async function executeApproved(id) {
+    async function executeApproved(id, fromNewTest = false) {
       if (running || !id) return;
       running = true;
       updateRunButton();
@@ -5184,7 +5263,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("run-error").textContent = "";
       $("run-results").hidden = true;
       $("run-status").textContent = "Starting Playwright test...";
-      resultContext = {name:approvedCatalog.find(item=>item.id===id)?.title || "Selected test", url:$("execution-url").value};
+      const runContext = {name:approvedCatalog.find(item=>item.id===id)?.title || "Selected test", url:$("execution-url").value, fromNewTest};
+      resultContext = runContext;
       setResultKind("single");
       hasResults = true;
       showWorkspace("results");
@@ -5198,7 +5278,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           }),
         });
         $("run-status").textContent = "Running approved test in Chromium. Results will appear here...";
-        await watchRun(payload.id);
+        await watchRun(payload.id, runContext);
       } catch(error) {
         $("run-error").textContent = error.message || String(error);
         $("run-status").textContent = "Run could not complete.";
@@ -5209,6 +5289,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
     }
     $("run-test").addEventListener("click", () => { void executeApproved(selectedApprovedId); });
+    $("run-latest-result").addEventListener("click", () => {
+      if (resultContext) resultContext.fromNewTest = false;
+      showWorkspace("results");
+    });
     $("assign-legacy").addEventListener("click", async () => {
       const selected = approvedCatalog.find((item) => item.id === selectedApprovedId);
       if (!selected || selected.sourceUrl || running) return;
@@ -5273,6 +5357,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("run-error").textContent = "";
       try {
         const payload = await requestJSON("/api/tests/" + encodeURIComponent(id));
+        editorFromNewTest = false;
         if (payload.flowSource) {
           openFlowTestReview(payload, id);
           updateRunButton();
@@ -5902,6 +5987,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     });
     $("generate-form").addEventListener("submit", async (event) => {
       event.preventDefault();
+      generationValidationRequested = true;
       // Guard keyboard/programmatic submissions as well as the disabled button.
       if (generatingDraft || saving || running || editorLoading || !updateGenerateReadiness()) {
         $("generation-error").textContent = $("generate-readiness").textContent;
@@ -6222,14 +6308,14 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       if (runAfterSave && approvedId) {
         // Execution always references the saved approved ID, never an unsaved draft.
         // Focus the live status before the asynchronous browser run begins.
-        await executeApproved(approvedId);
+        await executeApproved(approvedId, editorFromNewTest);
       }
     }
     $("save").addEventListener("click", () => { void approveAndSave(false); });
     $("save-and-run").addEventListener("click", () => { void approveAndSave(false, true); });
     $("save-as-new").addEventListener("click", () => { void approveAndSave(true); });
     for (const button of document.querySelectorAll("nav [data-view]")) {
-      button.addEventListener("click", () => button.id === "nav-new" ? startNewTest() : showWorkspace(button.dataset.view));
+      button.addEventListener("click", () => button.id === "nav-new" ? openNewTest() : showWorkspace(button.dataset.view));
     }
     // Discovery drafts are separate from test authoring and from trusted memory.
     const authenticationDiscoveryEnabled = false; // Explicit server-side development opt-in only.
@@ -6519,7 +6605,11 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           };
           nameCell.append(review);
         }
-        row.append(selectCell, nameCell, ...elementCells(element));
+        const description = element.description;
+        const text = description ? [description.text, description.context].filter(Boolean).join(" · ") : "No label found";
+        const descriptionCell = make("td", text, "element-description");
+        if (description) descriptionCell.append(make("div", description.source + (description.ambiguous ? " · Repeated description" : ""), "muted"));
+        row.append(selectCell, nameCell, descriptionCell, ...elementCells(element));
         return row;
       }, updateActions);
       const recalled = paginate("element-saved", element => {
@@ -6740,9 +6830,11 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       if (authenticationDiscoveryEnabled) return;
       const showElements = $("show-discovery-elements"), showFlows = $("show-manual-flows");
       const panel = $("manual-flow-editor"), form = $("manual-flow-page-form"), url = $("manual-flow-url");
-      const history = $("manual-flow-history"), status = $("manual-flow-status"), scope = $("manual-flow-scope");
+      const history = $("manual-flow-history"), status = $("manual-flow-status");
+      const workspace = $("manual-flow-workspace"), scope = $("manual-flow-scope");
       const selection = $("manual-flow-selection"), name = $("manual-flow-name"), steps = $("manual-flow-steps");
       const newFlow = $("manual-flow-new");
+      const unsaved = $("manual-flow-unsaved"), draftState = $("manual-flow-draft-state");
       const add = $("manual-flow-add"), save = $("manual-flow-save"), remove = $("manual-flow-delete");
       const verify = $("manual-flow-verify"), verifyHelp = $("manual-flow-verify-help");
       const runPanel = $("manual-flow-run"), verdict = $("manual-flow-verdict"), counts = $("manual-flow-run-counts");
@@ -6755,12 +6847,11 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       const newStep = () => ({ id: crypto.randomUUID(), elementId: "", action: "" });
-      let loaded, draft, original, textObservation, busy = false, verifying = false, verificationEpoch = 0;
+      let loaded, draft, original, textObservation, busy = false, verifying = false, verificationEpoch = 0, recallEpoch = 0;
       let accounts = [];
       const dirty = () => !!draft && JSON.stringify(draft) !== original;
-      const discard = () => !dirty() || window.confirm("Discard unsaved changes to this flow?");
-      const currentAddress = () => {
-        try { return new URL(url.value.trim()).href; } catch { return ""; }
+      const currentAddress = (value = url.value) => {
+        try { return new URL(value.trim()).href; } catch { return ""; }
       };
       const findElement = id => loaded.elements.find(element => element.id === id);
       const choicesFor = element => !element ? [] : draft.account
@@ -6834,15 +6925,18 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       };
       function updateControls() {
         form.inert = scope.inert = busy || verifying;
-        if (!loaded) return;
-        const matches = currentAddress() === loaded.url;
-        $("manual-flow-address").textContent = matches ? "" : "Draft for " + loaded.url + ". Load saved flows to switch pages.";
-        $("manual-flow-editing-note").hidden = !draft.id;
+        const matches = !!loaded && currentAddress() === loaded.url;
+        workspace.hidden = !matches;
         newFlow.disabled = !matches || busy || verifying;
+        selection.disabled = newFlow.disabled || !loaded.flows.length;
+        scope.hidden = !matches || !draft;
+        if (!draft) return;
+        draftState.textContent = draft.id ? dirty() ? "Unsaved changes" : "Saved" : "New unsaved flow";
+        $("manual-flow-editing-note").hidden = !draft.id;
         add.disabled = !matches || draft.steps.length >= 50 || !!draft.account && !loaded.elements.some(element => choicesFor(element).length);
         save.disabled = remove.disabled = !matches;
         remove.hidden = !draft.id;
-        const reason = verifying ? "A test run is in progress." : !matches ? "Load the page’s saved flows before verifying." : !draft.id
+        const reason = verifying ? "A test run is in progress." : !matches ? "Load the flow page before verifying." : !draft.id
           ? "Save this flow before verifying." : dirty() ? "Save your changes before verifying." : "";
         verifyHelp.textContent = reason || (draft.steps.some(step => step.action === "find-text" && !step.value.trim())
           ? "Verification pauses at the first Find text step with a blank value." : "");
@@ -6936,11 +7030,18 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
       function adopt(flow) {
         clearVerification();
-        draft = flow ? structuredClone(flow) : { name: "", steps: [] };
+        draft = flow ? structuredClone(flow) : undefined;
         original = JSON.stringify(draft);
-        name.value = draft.name;
-        selection.replaceChildren(new Option("Create new flow", ""), ...loaded.flows.map(item => new Option(item.name, item.id)));
-        selection.value = draft.id ?? "";
+        name.value = draft?.name ?? "";
+        const prompt = new Option("Choose a saved flow", "");
+        prompt.disabled = true;
+        selection.replaceChildren(prompt, ...(loaded?.flows ?? []).map(item => new Option(item.name, item.id)));
+        selection.value = draft?.id ?? "";
+        if (!draft) {
+          steps.replaceChildren();
+          updateControls();
+          return;
+        }
         render();
       }
       function render() {
@@ -7140,9 +7241,47 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       async function change(operation) {
         busy = true;
         updateControls();
-        try { await operation(); }
+        try { return await operation(); }
         catch (error) { status.textContent = error.message || "Saved flows could not be updated."; }
         finally { busy = false; updateControls(); }
+      }
+      async function canReplaceDraft() {
+        if (!dirty()) return true;
+        const choice = await new Promise(resolve => {
+          unsaved.returnValue = "cancel";
+          unsaved.addEventListener("close", () => resolve(unsaved.returnValue), { once: true });
+          unsaved.showModal();
+        });
+        if (choice === "save") return saveDraft();
+        if (choice === "cancel") status.textContent = "";
+        return choice === "discard";
+      }
+      async function loadPage(address) {
+        if (busy || verifying) return;
+        if (dirty()) {
+          url.value = loaded.url;
+          syncHistory();
+          if (!await change(canReplaceDraft)) return;
+        }
+        const epoch = ++recallEpoch;
+        loaded = undefined;
+        accounts = [];
+        url.value = address;
+        syncHistory();
+        adopt();
+        status.textContent = "Loading saved flows…";
+        try {
+          const result = await post("recall", { url: address });
+          if (epoch !== recallEpoch) return;
+          if (result.url !== currentAddress(address)) throw new Error("Saved flows did not match the requested page.");
+          loaded = result;
+          url.value = result.url;
+          syncHistory();
+          adopt();
+          status.textContent = loaded.flows.length ? "Choose a saved flow or start a new flow." : "No saved flows for this page.";
+        } catch (error) {
+          if (epoch === recallEpoch) status.textContent = error.message || "Saved flows could not be loaded.";
+        }
       }
       showElements.onclick = () => {
         clearVerification();
@@ -7163,10 +7302,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         $("element-discovery").hidden = true;
         showFlows.setAttribute("aria-current", "true");
         showElements.removeAttribute("aria-current");
-        if (!url.value && !loaded) url.value = $("element-scan-url").value;
         void loadHistory();
-        if (loaded && !busy && !verifying) void change(async () => {
+        if (loaded && draft && !busy && !verifying) void change(async () => {
           const fresh = await post("recall", { url: loaded.url });
+          if (fresh.url !== loaded.url) throw new Error("Saved controls did not match the loaded page.");
           loaded.elements = fresh.elements;
           loaded.elementRevision = fresh.elementRevision;
           await loadFlowAccounts();
@@ -7180,39 +7319,43 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         showFlows.removeAttribute("aria-current");
         $("show-manual-credentials").setAttribute("aria-current", "true");
       };
-      url.oninput = () => { clearVerification(); syncHistory(); updateControls(); };
-      history.onchange = () => {
-        if (history.value) url.value = history.value;
+      url.oninput = () => {
+        if (!loaded) recallEpoch++;
         clearVerification();
+        syncHistory();
         updateControls();
+        status.textContent = "Click Create/Edit Flows to load this address.";
+      };
+      history.onchange = () => {
+        if (history.value) void loadPage(history.value);
+        else syncHistory();
       };
       form.onsubmit = event => {
         event.preventDefault();
-        if (busy || verifying || !discard()) return;
-        void change(async () => {
-          const result = await post("recall", { url: url.value.trim() });
-          const id = loaded?.url === result.url ? draft?.id : undefined;
-          loaded = result;
-          url.value = result.url;
-          syncHistory();
-          adopt(loaded.flows.find(item => item.id === id));
-          await loadFlowAccounts();
-          scope.hidden = false;
-          status.textContent = loaded.flows.length ? "Saved flows loaded." : "No saved flows for this page.";
-        });
+        void loadPage(url.value.trim());
       };
       selection.onchange = () => {
-        if (!discard()) { selection.value = draft.id ?? ""; return; }
-        adopt(loaded.flows.find(item => item.id === selection.value));
-        void change(loadFlowAccounts);
-        status.textContent = "";
+        if (selection.disabled) return;
+        const requested = loaded.flows.find(item => item.id === selection.value);
+        selection.value = draft?.id ?? "";
+        if (!requested) return;
+        void change(async () => {
+          if (!await canReplaceDraft()) return;
+          adopt(loaded.flows.find(item => item.id === requested.id));
+          await loadFlowAccounts();
+          status.textContent = "";
+        });
       };
       newFlow.onclick = async () => {
-        if (!loaded || newFlow.disabled || !discard()) return;
-        adopt();
-        status.textContent = "New flow draft. Save it to add a separate flow for this page.";
-        if (manualCredentialDiscoveryEnabled) await change(loadFlowAccounts);
-        if (!draft.id && !panel.hidden) name.focus();
+        if (newFlow.disabled) return;
+        const created = await change(async () => {
+          if (!await canReplaceDraft()) return false;
+          adopt({ name: "", steps: [] });
+          await loadFlowAccounts();
+          status.textContent = "";
+          return true;
+        });
+        if (created && !panel.hidden) name.focus();
       };
       name.oninput = () => { draft.name = name.value; clearVerification(); updateControls(); };
       add.onclick = () => {
@@ -7222,30 +7365,30 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         render();
         $("manual-flow-element-" + item.id).focus();
       };
-      save.onclick = () => {
+      save.onclick = () => void change(saveDraft);
+      async function saveDraft() {
         if (draft.steps.some(step => step.region && !step.region.alias.trim())) {
           status.textContent = "Give each saved text area a name.";
-          return;
+          return false;
         }
         if (draft.steps.some((step, index) => isLegacyTextCheck(step) && draft.steps[index - 1]?.id !== step.afterStepId)) {
           status.textContent = "Choose Find text for a standalone check, or return each legacy check to its original position.";
-          return;
+          return false;
         }
         if (!draft.name.trim() || !draft.steps.length || draft.steps.some(step => {
           const action = actionFor(step);
           return !action || step.action !== "find-text" && action.needsValue && !step.value?.trim();
         })) {
           status.textContent = "Give the flow a name and at least one complete step. Enter text requires a value. Select option requires its exact label. Enter number requires a number. Legacy text checks require expected text.";
-          return;
+          return false;
         }
-        void change(async () => {
-          const editing = draft.id;
-          const result = await post("save", { url: loaded.url, expectedRevision: loaded.revision, ...draft });
-          Object.assign(loaded, result);
-          adopt(editing ? loaded.flows.find(flow => flow.id === editing) : loaded.flows.at(-1));
-          status.textContent = "Flow saved as an authored draft.";
-        });
-      };
+        const editing = draft.id;
+        const result = await post("save", { url: loaded.url, expectedRevision: loaded.revision, ...draft });
+        Object.assign(loaded, result);
+        adopt(editing ? loaded.flows.find(flow => flow.id === editing) : loaded.flows.at(-1));
+        status.textContent = "Flow saved as an authored draft.";
+        return true;
+      }
       remove.onclick = () => {
         const saved = loaded.flows.find(flow => flow.id === draft.id);
         if (!window.confirm(`Delete saved flow “${saved.name}”?${dirty() ? " Unsaved edits will be discarded." : ""}`)) return;
@@ -7270,7 +7413,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           if (epoch !== verificationEpoch) return;
           if (result.flowId !== payload.id || result.url !== payload.url ||
               result.flowRevision !== payload.expectedRevision || result.elementRevision !== payload.expectedElementRevision) {
-            throw new Error("The result does not match the requested saved flow. Load saved flows and run it again.");
+            throw new Error("The result does not match the requested saved flow. Apply the page and reselect the flow before verifying again.");
           }
           verdict.textContent = "Latest test run · " + (result.status === "observed" ? "Observation ready" : result.status === "passed" ? "Passed" : "Failed");
           counts.textContent = `${result.passed} passed · ${result.failed} failed · ${result.notExecuted} not executed · ${(result.durationMs / 1000).toFixed(2)} s`;

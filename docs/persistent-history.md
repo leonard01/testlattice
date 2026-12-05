@@ -20,7 +20,9 @@ Previously recorded runs without a valid website URL remain accessible under **O
 
 ## Run trends
 
-Open **Run trends** in History to see retained individual test runs by start date in your browser's time zone. Select a website and a seven- or 30-day window. The heatmap switches between passed and failed runs. Stacked bars and lines show passed runs, assertion failures and execution errors separately. Use **Inspect day** or select a heatmap day to reopen a run. Each retained suite member counts once. Suite summaries add no extra runs.
+Click **Show graphs** in History to see retained individual test runs by start date in your browser's time zone. Select a website and a seven- or 30-day window. The heatmap switches between passed and failed runs. Stacked bars and lines show passed runs, assertion failures and execution errors separately. Use **Inspect day** or select a heatmap day to reopen a run. Each retained suite member counts once. Suite summaries add no extra runs.
+
+Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
 ## Delete All History
 

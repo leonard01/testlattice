@@ -232,6 +232,195 @@ test.describe("@e2e-smoke application smoke", () => {
     await expect(page.locator("#history-site")).toHaveValue("__all__");
   });
 
+  test("the numbered workflow header is limited to the New Test journey", async ({ page }) => {
+    await page.goto(url);
+    const workflow = page.getByRole("navigation", { name: "Test workflow" });
+    const active = () => workflow.locator('[aria-current="step"]');
+    const navigation = page.getByRole("navigation", { name: "Main navigation" });
+    const visit = (name: string) => navigation.getByRole("button", { name, exact: true }).click();
+    await expect(navigation.getByRole("button")).toHaveText([
+      "Discovery", "New Test", "Run Tests", "Existing Tests", "Test Execution History", "AI Usage Analytics",
+    ]);
+    await navigation.getByRole("button", { name: "New Test", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(navigation.getByRole("button", { name: "Run Tests", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(navigation.getByRole("button", { name: "Existing Tests", exact: true })).toBeFocused();
+    await expect(active()).toHaveAccessibleName("1. Instructions");
+    await expect(workflow.getByRole("button", { name: "2. Draft" })).toBeDisabled();
+    await expect(workflow.getByRole("button", { name: "3. Results" })).toBeDisabled();
+    for (const theme of ["light", "dark"]) {
+      await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
+      if (theme === "dark") await page.setViewportSize({ width: 390, height: 850 });
+      for (const view of ["Discovery", "Existing Tests", "Run Tests", "Test Execution History", "AI Usage Analytics"]) {
+        await visit(view);
+        await expect(workflow).toHaveCount(0);
+        await expect(page.locator(".workflow-nav")).toHaveCSS("display", "none");
+        if (view === "Discovery") {
+          await page.getByRole("button", { name: "Flows", exact: true }).click();
+          await expect(workflow).toHaveCount(0);
+        }
+        if (view === "Test Execution History") {
+          const graphs = page.getByRole("button", { name: "Show graphs", exact: true });
+          const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+          await expect(graphs).toHaveAttribute("aria-expanded", "false");
+          expect(await graphs.evaluate(node => getComputedStyle(node).backgroundColor))
+            .not.toBe(await refresh.evaluate(node => getComputedStyle(node).backgroundColor));
+          await graphs.press("Enter");
+          const hide = page.getByRole("button", { name: "Hide graphs", exact: true });
+          await expect(hide).toHaveAttribute("aria-expanded", "true");
+          await expect(page.getByRole("region", { name: "Run trends" })).toBeVisible();
+          await expect(hide).toBeFocused();
+          await hide.press("Enter");
+          await expect(graphs).toHaveAttribute("aria-expanded", "false");
+          await expect(page.getByRole("region", { name: "Run trends" })).toHaveCount(0);
+          if (theme === "dark") {
+            await graphs.click();
+            await visit("Run Tests");
+            await page.getByRole("button", { name: "Hide History", exact: true }).click();
+            await visit("Test Execution History");
+            await expect(graphs).toHaveAttribute("aria-expanded", "false");
+            await expect(page.getByRole("region", { name: "Run trends" })).toHaveCount(0);
+          }
+        }
+      }
+      await page.locator("#stage-instructions").evaluate(button => (button as HTMLButtonElement).focus());
+      await expect(page.locator("#stage-instructions")).not.toBeFocused();
+      await visit("New Test");
+      await expect(active()).toHaveAccessibleName("1. Instructions");
+    }
+
+  });
+
+  test("New Test keeps the workflow header through draft and results", async ({ page }) => {
+    await proposeFixture(page, "Workflow header journey");
+    const workflow = page.getByRole("navigation", { name: "Test workflow" });
+    const active = () => workflow.locator('[aria-current="step"]');
+    await expect(active()).toHaveAccessibleName("2. Draft");
+    await page.getByRole("button", { name: "Approve all steps", exact: true }).click();
+    await page.locator("#save-and-run").click();
+    await expect(page.locator("#run-summary")).toContainText("PASSED", { timeout: 30_000 });
+    await expect(active()).toHaveAccessibleName("3. Results");
+    await workflow.getByRole("button", { name: "1. Instructions" }).click();
+    await expect(page.locator("#test-name")).toHaveValue("Workflow header journey");
+    await workflow.getByRole("button", { name: "2. Draft" }).click();
+    await expect(page.locator("#review-progress")).toHaveText("9 of 9 steps confirmed");
+    await workflow.getByRole("button", { name: "3. Results" }).click();
+    await expect(page.locator("#run-summary")).toContainText("Workflow header journey");
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Run Tests", exact: true }).click();
+    await page.getByRole("button", { name: "View latest result", exact: true }).click();
+    await expect(page.locator("#run-summary")).toContainText("Workflow header journey");
+    await expect(workflow).toHaveCount(0);
+  });
+
+  test("pristine required fields use neutral styling and invalid submissions keep feedback", async ({ page }) => {
+    await page.goto(url);
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "New Test" }).click();
+    const name = page.locator("#test-name"), address = page.locator("#base-url");
+    const generate = page.getByRole("button", { name: "Generate draft" });
+    await page.getByLabel("Generate with").selectOption("fixture");
+    for (const theme of ["light", "dark"]) {
+      await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
+      for (const field of [name, address]) {
+        await expect(field).toHaveValue("");
+        await expect(field).toHaveJSProperty("required", true);
+        await expect(field).toHaveAttribute("aria-invalid", "false");
+        await expect(field).not.toHaveClass(/missing-field/);
+      }
+      await expect(generate).toBeDisabled();
+      await address.fill("invalid URL");
+      await expect(address).toHaveAttribute("aria-invalid", "true");
+      await expect(address).toHaveClass(/missing-field/);
+      await expect(address).toHaveCSS("outline-style", "solid");
+      const readiness = page.locator("#generate-readiness");
+      await expect(readiness).toHaveText("Before generating, enter a Test name (1–200 characters), a valid Application URL.");
+      await expect(readiness).toHaveCSS("font-size", "16px");
+      await name.fill("Verified demo test");
+      await address.fill(demoURL);
+      await expect(address).not.toHaveClass(/missing-field/);
+      await expect(generate).toBeEnabled();
+      await name.fill("");
+      await address.fill("");
+    }
+    await page.locator("#generate-form").evaluate(form => (form as HTMLFormElement).requestSubmit());
+    await expect(page.locator("#generation-error")).toContainText("Test name");
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    await expect(name).toBeFocused();
+  });
+
+  test("existing error panels are readable and wrap long messages in both themes", async ({ page }, testInfo) => {
+    const detail = "Unable to refresh saved drafts. Reference " + "unbroken".repeat(24);
+    await page.goto(url);
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Existing Tests", exact: true }).click();
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    const error = page.locator("#catalog-error");
+    await expect(error).toBeHidden();
+    await page.route("**/api/drafts", route => route.fulfill({ status: 500, json: { error: detail } }));
+    await refresh.click();
+    await expect(error).toHaveAttribute("role", "alert");
+    await expect(error).toHaveText(`Drafts: ${detail}`);
+    expect(await error.ariaSnapshot()).not.toContain("!");
+    for (const theme of ["light", "dark"]) {
+      await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(error).toBeVisible();
+        await expect(error).toHaveCSS("font-size", "16px");
+        await expect(error).toHaveCSS("line-height", "24px");
+        expect(await error.evaluate(element => {
+          const style = getComputedStyle(element);
+          return {
+            overflow: element.scrollWidth > element.clientWidth,
+            cue: getComputedStyle(element, "::before").content,
+            textUsesThemeColor: style.color === getComputedStyle(document.documentElement).color,
+          };
+        })).toEqual({ overflow: false, cue: '"!" / ""', textUsesThemeColor: true });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        await error.screenshot({ path: testInfo.outputPath(`error-panel-${theme}-${width}.png`) });
+      }
+    }
+    await page.unroute("**/api/drafts");
+    await refresh.click();
+    await expect(error).toBeHidden();
+  });
+
+  test("only the GroqCloud method shows the experimental authoring warning", async ({ page }) => {
+    const generationRequests: string[] = [];
+    page.on("request", req => {
+      if (/\/api\/(?:generate|saved-flow-tests\/draft)$/.test(req.url())) generationRequests.push(req.url());
+    });
+    await page.goto(url);
+    const provider = page.getByLabel("Generate with");
+    const warning = page.locator("#experimental-generation-warning");
+    const instructionsField = page.getByLabel("Your test instructions (working)");
+    await expect(provider).toHaveValue("saved-flow");
+    await expect(warning).toBeHidden();
+    await expect(provider.locator('option[value="groq"]')).toHaveText("GroqCloud · AI generation (experimental, free tier)");
+    for (const theme of ["light", "dark"]) {
+      await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
+      if (theme === "dark") await page.setViewportSize({ width: 390, height: 850 });
+      await provider.selectOption("groq");
+      await expect(warning).toBeVisible();
+      await expect(warning).toContainText("Approved tests use the deterministic runner");
+      await expect(provider).toHaveAccessibleDescription(/Highly experimental AI generation/);
+      await expect(instructionsField).toBeVisible();
+      await instructionsField.fill("Keep these instructions while switching methods.");
+      for (const method of ["fixture", "saved-flow"]) {
+        await provider.selectOption(method);
+        await expect(warning).toBeHidden();
+        await expect(provider).not.toHaveAttribute("aria-describedby");
+      }
+    }
+    await provider.selectOption("groq");
+    const navigation = page.getByRole("navigation", { name: "Main navigation" });
+    await navigation.getByRole("button", { name: "Discovery", exact: true }).click();
+    await expect(warning).toBeHidden();
+    await navigation.getByRole("button", { name: "New Test", exact: true }).click();
+    await expect(warning).toBeVisible();
+    await expect(instructionsField).toHaveValue("Keep these instructions while switching methods.");
+    expect(generationRequests).toEqual([]);
+  });
+
   test("fixture draft → explicit approval → saved test → execution → history", async ({ page }) => {
     const id = await saveApprovedFixture(page, "Smoke - task lifecycle");
     expect(id).toMatch(/^reviewed-.*\.json$/);
@@ -265,12 +454,12 @@ test.describe("@e2e-smoke application smoke", () => {
     await expect(page.locator("#results-panel")).toBeVisible();
     await expect(page.locator("#execution-panel")).toBeHidden();
     await expect(page.locator("#suite-output")).toBeHidden();
-    await expect(page.locator("#stage-results")).toBeEnabled();
+    await expect(page.getByRole("navigation", { name: "Test workflow" })).toHaveCount(0);
     await expect(page.locator(".app-nav [data-view=results]")).toHaveCount(0);
     await page.locator("#nav-run").click();
     await expect(page.locator("#execution-panel")).toBeVisible();
     await expect(page.locator("#results-panel")).toBeHidden();
-    await page.locator("#stage-results").click();
+    await page.getByRole("button", { name: "View latest result", exact: true }).click();
     await expect(page.locator("#run-summary")).toBeVisible();
     await expect(page.locator("#execution-panel")).toBeHidden();
 
@@ -294,6 +483,7 @@ test.describe("@e2e-smoke application smoke", () => {
     await expect(page.locator("#results-panel")).toBeVisible();
     await expect(page.locator("#run-summary")).toContainText("PASSED");
     await expect(page.locator("#diagnostics-panel")).toBeHidden();
+    await expect(page.getByRole("navigation", { name: "Test workflow" })).toHaveCount(0);
   });
 
   test("partially approved working draft survives reload without becoming executable", async ({ page }) => {
@@ -311,6 +501,7 @@ test.describe("@e2e-smoke application smoke", () => {
     await expect(page.locator("#catalog-rows tr")).toHaveCount(1);
     await expect(page.locator("#catalog-rows")).toContainText("Draft — not runnable");
     await page.getByRole("button", { name: "Resume Smoke - unfinished draft", exact: true }).click();
+    await expect(page.getByRole("navigation", { name: "Test workflow" })).toHaveCount(0);
     await expect(page.locator("#review-progress")).toHaveText("2 of 9 steps confirmed");
     await expect(page.getByLabel("Your test instructions")).toHaveValue(instructions);
     await expect(page.getByRole("button", { name: "Save Test" })).toBeDisabled();
@@ -331,7 +522,7 @@ test.describe("@e2e-smoke application smoke", () => {
     await page.locator("#execution-url").fill("https://example.com/");
     await page.locator("#nav-diagnostics").click();
     await expect(page.locator("#history-panel")).toBeVisible();
-    await page.locator("#stage-instructions").click();
+    await page.locator("#nav-new").click();
     await expect(page.locator("#base-url")).toHaveValue(demoURL);
     await expect(page.locator("#requirements")).toHaveValue(instructions);
     await page.locator("#stage-draft").click();
@@ -377,7 +568,8 @@ test.describe("@e2e-smoke application smoke", () => {
 
   test("New Test resets the editor only after explicit discard and preserves saved tests", async ({page}) => {
     const id = await saveApprovedFixture(page, "Original test");
-    await page.locator("#stage-draft").click();
+    await page.locator("#nav-new").click();
+    await expect(page.locator("#stage-draft")).toHaveAttribute("aria-current", "step");
     await page.locator("#stage-instructions").click();
     await expect(page.locator("#test-name")).toHaveValue("Original test");
     page.once("dialog", dialog => dialog.dismiss());

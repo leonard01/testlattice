@@ -2,6 +2,18 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.1] — Discovery labels and authoring improvements
+
+- **Found elements** shows observed labels, captions, and nearby context in **On the page**. Repeated descriptions are flagged. Descriptions are temporary and omit entered values.
+- Selecting a scanned page opens its flow workspace. Use **Create/Edit Flows** beside the URL to open an address you entered. One working draft survives workspace navigation, with Save, Discard and Cancel when switching flows or pages.
+- The numbered workflow follows the New Test journey. Run Tests precedes Existing Tests, and **Show graphs** opens the History charts.
+- Required fields use ordinary borders before validation. Existing error messages use readable text, a theme-aware border, and an icon.
+- **GroqCloud** is labelled experimental. Saved flows remain the default test-creation method.
+
+Discovery flows and tests created from them continue to use one exact page URL. Dedicated authentication and advanced automatic learning are disabled. Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
+
+Run `npm run start:demo` to try the bundled sites, then open the [local review app](http://127.0.0.1:3100/). See the [Discovery-to-Results tutorial](README.md#discovery-to-results-tutorial).
+
 ## [0.3.0] — TestLattice: Discovery and Reporting
 
 TestLattice v0.3.0 establishes a deterministic way to discover application controls, build and verify reusable single-page flows, create approved executable tests, and investigate results. AI-assisted natural-language generation remains available as a separate authoring option.

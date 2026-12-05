@@ -312,9 +312,12 @@ test("UI proposes suffix replacement, requires Apply and leaves replacement step
   await page.getByRole("button", { name: "Resume Incremental task test", exact: true }).click();
   await expect(page.locator("#review-workspace")).toBeVisible();
   await expect(page.locator("#workspace-main")).toHaveAttribute("data-workspace","draft");
-  await page.locator("#stage-instructions").click();
+  await page.getByRole("button", { name: "View test instructions", exact: true }).click();
+  await expect(page.getByRole("navigation", { name: "Test workflow" })).toHaveCount(0);
   await expect(page.locator("#working-instructions-note")).toBeVisible();
   await expect(page.locator("#requirements")).toHaveValue(/Incremental amendment/);
+  await page.getByRole("button", { name: "Return to draft", exact: true }).click();
+  await expect(page.locator("#review-progress")).toContainText("2 of 5");
   expect((await (await fetch(url + "/api/tests")).json()).tests).toHaveLength(0);
 });
 

@@ -130,7 +130,9 @@ export function createDiscoveryElementStore(root: string) {
       for (const [id, scan] of scans) if (scan.expiresAt <= now) scans.delete(id);
       if (scans.size >= maxScans) scans.delete(scans.keys().next().value!);
       const scanId = randomUUID();
-      scans.set(scanId, { url, report, expiresAt: now + scanLifetime });
+      // Scan descriptions are display-only and must stay outside every saved record.
+      const elements = report.elements.map(({ description, ...element }) => element);
+      scans.set(scanId, { url, report: { ...report, elements }, expiresAt: now + scanLifetime });
       return { scanId, url };
     },
 

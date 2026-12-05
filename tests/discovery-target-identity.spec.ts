@@ -181,7 +181,7 @@ test("a reviewed target requires explicit reselection and a fresh approval @sani
     expect(reviewed.locator.selector).toBe(element.locator.selector);
     await page.getByRole("button", { name: "Flows", exact: true }).click();
     await page.getByLabel("Flow page URL", { exact: true }).fill(url);
-    await page.getByRole("button", { name: "Load saved flows", exact: true }).click();
+    await page.getByRole("button", { name: "Create/Edit Flows", exact: true }).click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(selection.id);
     await page.getByLabel("Step 1 element", { exact: true }).selectOption(reviewed.id);
     await page.getByLabel("Step 1 interaction", { exact: true }).selectOption("click");

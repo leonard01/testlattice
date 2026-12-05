@@ -49,7 +49,8 @@ async function authorFlow(page: Page, f: Awaited<ReturnType<typeof setup>>, name
   await button("Discovery").click();
   await button("Flows").click();
   await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
-  await button("Load saved flows").click();
+  await button("Create/Edit Flows").click();
+  await button("New Flow").click();
   await page.getByRole("textbox", { name: "Flow name", exact: true }).fill(name);
   for (const [index, [element, interaction, value]] of inputs.entries()) {
     await button("Add step").click();

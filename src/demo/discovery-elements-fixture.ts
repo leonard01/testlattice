@@ -8,6 +8,40 @@ export function createDiscoveryElementsFixture(variant: () => "original" | "appe
   return createServer((request, response) => {
     response.setHeader("Content-Type", "text/html; charset=utf-8");
     if (request.url === "/other") return response.end("<!doctype html><button>Other page</button>");
+    if (request.url === "/element-identification") return response.end(`<!doctype html><h1>Element identification fixture</h1>
+      <label>Task <input placeholder="Optional task" value="fixture-entered-task"></label>
+      <section aria-labelledby="shipping-heading"><h2 id="shipping-heading">Shipping details</h2>
+        <button id="shipping-save" type="button" onclick="document.querySelector('output').textContent = 'Shipping saved'">Save</button>
+      </section>
+      <section><h2>Billing details</h2>
+        <button id="billing-save" type="button" onclick="document.querySelector('output').textContent = 'Billing saved'">Save</button>
+      </section>
+      <button type="button" aria-label="Preview order"><svg aria-hidden="true" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg></button>
+      <button type="button"></button>
+      <label>Password <input type="password" aria-label="Suppress this credential caption" value="fixture-entered-password"></label>
+      <input autocomplete="one-time-code" placeholder="Suppress this code caption" value="fixture-entered-code">
+      <input placeholder="Reference number" value="fixture-entered-reference">
+      <button type="button">&lt;img src=x onerror=alert(1)&gt;</button>
+      <button type="button">Long observed label Long observed label Long observed label Long observed label Long observed label Long observed label Long observed label Long observed label Long observed label Long observed label </button>
+      <button type="button" aria-labelledby="caption-reference"></button>
+      <span id="caption-reference">Linked caption<span hidden> Suppress hidden caption</span><span contenteditable>Suppress editable caption</span></span>
+      <button type="button" data-private>Suppress marked caption</button>
+      <div role="combobox" aria-labelledby="custom-value" aria-expanded="false" tabindex="0">
+        <span id="custom-value">Selected violet variant</span>
+      </div>
+      <input type="button" value="&lt;img src=x onerror=alert(2)&gt;">
+      <input type="button" data-private value="Suppress native caption">
+      <section><h2>Account sign-in</h2>
+        <div><span>Account username</span><input autocomplete="username" value="fixture-entered-username"></div>
+        <div><span id="confirm-password-caption">Confirm password<span role="status">Suppress live caption</span></span>
+          <input type="password" aria-labelledby="confirm-password-caption" value="fixture-entered-confirmation"></div>
+        <div><label>Password: sample-copy <input type="password" value="fixture-entered-reflection"></label></div>
+        <div><input name="username" aria-label="Suppress this username attribute" value="fixture-entered-raw"
+          placeholder="Suppress this username placeholder"></div>
+        <div data-private><label>Suppress marked username <input autocomplete="username" value="fixture-entered-marked"></label></div>
+        <div><span>adjacent-opaque-value</span><input autocomplete="username" value="fixture-entered-opaque"></div>
+      </section>
+      <output aria-label="Result">Waiting for action</output>`);
     if (request.url === "/target-identity" || request.url === "/target-identity-multiple") return response.end(`<!doctype html><h1>Discovery target identity fixture</h1>
       <main><section><button id="primary" type="button" onclick="document.getElementById('result').textContent = 'Action performed: ' + this.textContent.trim()">
         ${replaceIdentityTarget ? "Archive draft" : "Save draft"}

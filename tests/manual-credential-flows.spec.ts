@@ -119,7 +119,9 @@ test("session credentials verify a protected outcome and can be restored to the 
     await button("Classify as Username · textbox1").click();
     await expect(page.locator("#element-saved-status")).toHaveText("Saved field classification updated.");
     await button("Flows").click();
-    await button("Load saved flows").click();
+    await page.getByLabel("Flow page URL", { exact: true }).fill(entry);
+    await button("Create/Edit Flows").click();
+    await button("New Flow").click();
     const flowName = page.getByRole("textbox", { name: "Flow name", exact: true });
     await flowName.fill("Reviewed sign-in");
     await button("Add account").click();

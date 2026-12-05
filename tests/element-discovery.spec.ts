@@ -5,7 +5,9 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createReviewServer } from "../src/review-server.js";
+import { createDiscoveryAuthFixture } from "../src/demo/discovery-auth-fixture.js";
 import { createDiscoveryElementsFixture } from "../src/demo/discovery-elements-fixture.js";
+import { createCapabilityServer } from "../scripts/capability-site.mjs";
 
 async function listen(server: Server) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -20,7 +22,9 @@ async function close(server: Server) {
 async function scanFromWorkspace(page: Page) {
   const response = page.waitForResponse(result => result.url() === new URL("/api/discovery-elements/scan", page.url()).href);
   await page.getByRole("button", { name: "Scan page" }).click();
-  expect((await response).ok()).toBe(true);
+  const result = await response;
+  expect(result.ok()).toBe(true);
+  return result;
 }
 
 test("scan one rendered page for editable sequential element names and transient locators @sanity", async ({ page, browser, request }) => {
@@ -53,7 +57,10 @@ test("scan one rendered page for editable sequential element names and transient
     expect(report.status).toBe("observed");
     const ids = report.elements.map((element: { id: string }) => element.id);
     expect(new Set(ids).size).toBe(expected.length);
-    for (const text of ["Passive heading", "Repeated label", "private-email-marker", "private-field-marker", "Private textarea marker", "Private option marker"]) expect(raw).not.toContain(text);
+    expect(report.elements[1].description).toEqual({ text: "Repeated label", source: "Visible text", ambiguous: true });
+    expect(report.elements[2].description).toEqual(report.elements[1].description);
+    expect(report.elements[3].description).toBeUndefined();
+    for (const text of ["Passive heading", "private-email-marker", "private-field-marker", "Private textarea marker", "Private option marker"]) expect(raw).not.toContain(text);
     expect(visited).not.toContain("GET /linked");
     expect(visited).not.toContain("GET /clicked");
 
@@ -92,6 +99,9 @@ test("scan one rendered page for editable sequential element names and transient
     await expect(firstButton).toHaveValue("Primary control");
     await expect(row).toHaveAttribute("data-element-id", id!);
     await expect(row).toContainText("Click");
+    await expect(row).toContainText("Repeated label");
+    await expect(row).toContainText("Repeated description");
+    await expect(table.getByRole("columnheader", { name: "On the page" })).toBeVisible();
     await expect(table).toContainText("Disabled");
     await expect(table).toContainText("Read-only");
     await expect(table).toContainText("Hidden");
@@ -143,6 +153,148 @@ test("the scanner reports partial coverage and clears found results after an HTT
   } finally {
     await close(review);
     await close(fixture);
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test("found descriptions separate observed labels from aliases and saved data @sanity", async ({ page, browser, request }) => {
+  const root = await mkdtemp(join(tmpdir(), "element-identification-"));
+  const fixture = createDiscoveryElementsFixture();
+  let providerCalls = 0;
+  const review = await createReviewServer(root, browser, async () => { providerCalls++; throw Error("Unexpected model call"); });
+  try {
+    const url = await listen(fixture) + "/element-identification";
+    const reviewURL = await listen(review);
+    await page.goto(reviewURL);
+    await page.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByLabel("Page URL", { exact: true }).fill(url);
+    const raw = await (await scanFromWorkspace(page)).text();
+    const scan = JSON.parse(raw);
+    const element = (name: string) => scan.elements.find((item: { name: string }) => item.name === name);
+    expect(element("textbox1").description).toEqual({ text: "Task", source: "Field label" });
+    expect(element("button1").description).toEqual({ text: "Save", context: "Shipping details", source: "Visible text" });
+    expect(element("button2").description).toEqual({ text: "Save", context: "Billing details", source: "Visible text" });
+    expect(element("button3").description).toEqual({ text: "Preview order", source: "Accessible name" });
+    expect(element("button4").description).toBeUndefined();
+    expect(element("textbox2").description).toEqual({ text: "Password", source: "Field label" });
+    expect(element("textbox3").description).toBeUndefined();
+    expect(element("textbox4").description).toEqual({ text: "Reference number", source: "Placeholder" });
+    expect(element("button5").description).toEqual({ text: "<img src=x onerror=alert(1)>", source: "Visible text" });
+    expect(element("button6").description.text).toHaveLength(120);
+    expect(element("button6").description.text).toMatch(/…$/);
+    expect(element("button7").description).toEqual({ text: "Linked caption", source: "Accessible name" });
+    expect(element("button8").description).toBeUndefined();
+    expect(element("dropdown1").description).toBeUndefined();
+    expect(element("button9").description).toEqual({ text: "<img src=x onerror=alert(2)>", source: "Visible text" });
+    expect(element("button10").description).toBeUndefined();
+    expect(element("textbox6").description).toEqual({ text: "Account username", source: "Nearby text", context: "Account sign-in" });
+    expect(element("textbox7").description).toEqual({ text: "Confirm password", source: "Accessible name", context: "Account sign-in" });
+    expect(element("textbox8").description).toBeUndefined();
+    expect(element("textbox9").description).toBeUndefined();
+    expect(element("textbox10").description).toBeUndefined();
+    expect(element("textbox11").description).toBeUndefined();
+    expect(element("textbox2").flowTextEntry).toBeUndefined();
+    expect(element("textbox6").flowTextEntry).toBeUndefined();
+    expect(raw).not.toMatch(/fixture-entered-|sample-copy|adjacent-opaque-value|Selected violet variant|Suppress (?:this|hidden|editable|marked|native|live)/);
+
+    const table = page.getByRole("table", { name: "Discovered elements" });
+    const billing = table.getByRole("row").filter({ hasText: "Save · Billing details" });
+    await expect(table.getByRole("cell", { name: "Password Field label", exact: true })).toBeVisible();
+    const appearance = page.getByLabel("Appearance", { exact: true });
+    for (const theme of ["light", "dark"]) {
+      await appearance.selectOption(theme);
+      await expect(page.locator("html")).toHaveCSS("color-scheme", theme);
+      await expect(billing.getByRole("cell").filter({ hasText: "Save · Billing details" })).toBeVisible();
+    }
+    await page.setViewportSize({ width: 390, height: 900 });
+    const region = page.getByRole("region", { name: "Found elements" });
+    await region.focus();
+    await expect(region).toBeFocused();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await expect(table.getByText("<img src=x onerror=alert(1)>", { exact: false })).toBeVisible();
+    await expect(table.locator("img")).toHaveCount(0);
+    await expect(table.getByText("No label found").first()).toBeVisible();
+
+    const save = await request.post(reviewURL + "/api/discovery-elements/save", { data: {
+      url, scanId: scan.scanId, expectedRevision: 0, selected: [{ id: element("button2").id, name: "Billing approval" }],
+    } });
+    expect(save.ok(), await save.text()).toBe(true);
+    const saved = await save.json();
+    expect(saved.elements[0]).toMatchObject({
+      name: "Billing approval", id: element("button2").id, locator: element("button2").locator,
+      identityFingerprint: element("button2").identityFingerprint,
+    });
+    expect(saved.elements[0]).not.toHaveProperty("description");
+    const recalled = await request.post(reviewURL + "/api/discovery-elements/recall", { data: { url } });
+    expect(await recalled.json()).toEqual(saved);
+    await scanFromWorkspace(page);
+    await expect(billing).toContainText("Saved as Billing approval");
+    await expect(billing).toContainText("Save · Billing details");
+    expect(providerCalls).toBe(0);
+  } finally {
+    await close(review);
+    await close(fixture);
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test("the login fixture displays its visible field labels without submitting the form @sanity", async ({ page, browser }) => {
+  const root = await mkdtemp(join(tmpdir(), "element-description-login-"));
+  const fixture = createDiscoveryAuthFixture();
+  const review = await createReviewServer(root, browser, async () => { throw Error("Unexpected model call"); });
+  try {
+    const url = await listen(fixture.server) + "/login";
+    await page.goto(await listen(review));
+    await page.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByLabel("Page URL", { exact: true }).fill(url);
+    const { elements } = await (await scanFromWorkspace(page)).json();
+    expect(elements).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "textbox1", description: { text: "Email", source: "Field label" } }),
+      expect.objectContaining({ name: "textbox2", description: { text: "Password", source: "Field label" } }),
+    ]));
+    const table = page.getByRole("table", { name: "Discovered elements" });
+    await expect(table.getByRole("cell", { name: "Email Field label", exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "Password Field label", exact: true })).toBeVisible();
+    expect(fixture.counters.loginSubmissions).toBe(0);
+  } finally {
+    await close(review);
+    await close(fixture.server);
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test("capability lab descriptions use local item captions and native button captions @sanity", async ({ browser, request }) => {
+  const root = await mkdtemp(join(tmpdir(), "element-description-capability-"));
+  const lab = createCapabilityServer();
+  const review = await createReviewServer(root, browser, async () => { throw Error("Unexpected model call"); });
+  try {
+    const origin = await listen(lab), reviewURL = await listen(review);
+    async function scan(path: string) {
+      const response = await request.post(reviewURL + "/api/discovery-elements/scan", { data: { url: origin + path } });
+      expect(response.ok(), await response.text()).toBe(true);
+      return (await response.json()).elements as { description?: { text: string; source: string; context?: string; ambiguous?: boolean } }[];
+    }
+    const scope = await scan("/");
+    for (const [text, contexts] of [
+      ["Archive", ["Project Alpha", "Project Beta"]], ["Complete project", ["Project Alpha", "Project Beta"]],
+      ["Inspect", ["Order Alpha", "Order Beta"]], ["Activate", ["Group Alpha", "Group Beta"]],
+    ] as const) {
+      const descriptions = scope.filter(element => element.description?.text === text).map(element => element.description);
+      expect.soft(descriptions.map(description => description?.context), text).toEqual(contexts);
+      expect.soft(descriptions.every(description => !description?.ambiguous), text).toBe(true);
+    }
+    for (const text of ["Duplicate action", "Remove item"]) {
+      const descriptions = scope.filter(element => element.description?.text === text).map(element => element.description);
+      expect.soft(descriptions, text).toHaveLength(2);
+      expect.soft(descriptions.every(description => description?.ambiguous === true), text).toBe(true);
+    }
+    const native = await scan("/native");
+    expect.soft(native.map(element => element.description?.text)).toEqual(expect.arrayContaining([
+      "Submit native form", "Reset native form", "Native input button",
+    ]));
+  } finally {
+    await close(review);
+    await close(lab);
     await rm(root, { force: true, recursive: true });
   }
 });

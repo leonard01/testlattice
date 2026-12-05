@@ -38,6 +38,19 @@ test.describe("Discovery full UI lifecycle", () => {
   test.describe("bundled Discovery fixture", () => {
     const fixture = () => createDiscoveryElementsFixture(undefined, false, () => true);
 
+    test("element-identification · select the intended Save button and replay its distinct effect", async ({ page, browser }) => {
+      const app = fixture();
+      try {
+        await exerciseDiscoveryLifecycle(page, browser, {
+          id: "element-identification", url: `${await listenOnLoopback(app)}/element-identification`,
+          controls: { "#billing-save": "Save billing details" },
+          steps: [click("#billing-save"), text("Billing saved")],
+          state: { output: "Billing saved" },
+          effects: [{ selector: "#billing-save", event: "click", value: "Save" }],
+        });
+      } finally { await closeFixture(app); }
+    });
+
     test("scan-pagination · save controls from separate result pages and click in order", async ({ page, browser }) => {
       const app = fixture();
       const second = "button:nth-of-type(2)";

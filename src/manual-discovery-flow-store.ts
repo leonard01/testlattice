@@ -197,7 +197,7 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
     return elements.withPageWrite(url, async () => {
       const current = await read(url);
       if (current.revision !== expectedRevision)
-        throw new DiscoveryElementStoreError(409, "Saved flows changed. Load saved flows before trying again.");
+        throw new DiscoveryElementStoreError(409, "Saved flows changed. Apply the page again before trying again.");
       const flows = await change(current.flows);
       if (flows.length > maxFlows) throw new DiscoveryElementStoreError(409, "This page has reached the saved flow limit.");
       try {
@@ -209,7 +209,7 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
         return visibleCollection(next);
       } catch (error) {
         if (error instanceof DiscoveryElementStoreError) throw error;
-        throw new DiscoveryElementStoreError(500, "Could not save changes to the flows. Load saved flows before trying again.");
+        throw new DiscoveryElementStoreError(500, "Could not save changes to the flows. Apply the page again before trying again.");
       }
     });
   }
@@ -226,7 +226,7 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
     Promise<ResolvedManualFlow | CredentialFlowSnapshot> {
     const [saved, available] = await Promise.all([read(url), elements.recall({ url })]);
     if (saved.revision !== expectedRevision || available.revision !== expectedElementRevision)
-      throw new DiscoveryElementStoreError(409, "Saved flows or elements changed. Load saved flows before verifying again.");
+      throw new DiscoveryElementStoreError(409, "Saved flows or elements changed. Apply the page and reselect the flow before verifying again.");
     const flow = saved.flows.find(item => item.id === id && visibleFlow(item));
     if (!flow) throw new DiscoveryElementStoreError(409, "This flow is no longer saved for the page.");
     const snapshot = { url, flowId: id, title: flow.name, flowRevision: saved.revision, elementRevision: available.revision };

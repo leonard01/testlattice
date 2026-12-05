@@ -109,7 +109,7 @@ test.describe("Run trends", () => {
 
       await page.goto(app.url);
       await page.getByRole("button", { name: "Test Execution History", exact: true }).click();
-      await page.getByRole("button", { name: "Run trends", exact: true }).click();
+      await page.getByRole("button", { name: "Show graphs", exact: true }).click();
       const trends = page.getByRole("region", { name: "Run trends" });
       const chart = trends.locator("#history-trend-chart");
       const through = trends.getByLabel("Through");
@@ -271,7 +271,7 @@ test("Delete All History requires confirmation, removes reports globally but kee
     await page.goto(app.url);
     await page.locator("#nav-diagnostics").click();
     await expect(page.locator("#history-suite-list .history-entry")).toHaveCount(10);
-    await page.getByRole("button", { name: "Run trends", exact: true }).click();
+    await page.getByRole("button", { name: "Show graphs", exact: true }).click();
     await page.getByLabel("Through").fill("2026-11-21");
     await expect(page.locator('#history-trend-chart button[data-date="2026-11-21"]')).toHaveAttribute("data-count", "16");
     page.once("dialog", (dialog) => dialog.dismiss());

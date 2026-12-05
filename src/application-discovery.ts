@@ -16,6 +16,12 @@ export const discoveryElementActions = {
   number: ["Set value"], color: ["Select color"], disclosure: ["Expand", "Collapse"], switch: ["Toggle"],
 } satisfies Record<string, string[]>;
 type ElementType = keyof typeof discoveryElementActions;
+type ElementDescription = {
+  text: string;
+  source: "Field label" | "Accessible name" | "Nearby text" | "Visible text" | "Placeholder" | "Title" | "Alternative text" | "Element ID" | "Element name";
+  context?: string;
+  ambiguous?: true;
+};
 type ElementObservation = {
   type: ElementType;
   visible: boolean;
@@ -27,6 +33,7 @@ type ElementObservation = {
   flowUsernameInput?: true;
   flowFieldFingerprint?: string;
   identityFingerprint?: string;
+  description?: ElementDescription;
   locator: { strategy: "css"; selector: string; matches: 1 };
 };
 
@@ -35,9 +42,14 @@ export async function scanPageElements(url: string, browser?: Browser) {
   const observations: ElementObservation[] = [];
   const report = await discoverApplication(url, browser, undefined, observations);
   const counts = new Map<ElementType, number>();
-  const elements = observations.map(observation => {
+  const keys = observations.map(({ type, description }) => description && JSON.stringify([type, description.text, description.context]));
+  const descriptions = new Map<string, number>();
+  for (const key of keys) if (key) descriptions.set(key, (descriptions.get(key) ?? 0) + 1);
+  const elements = observations.map((observation, index) => {
     const number = (counts.get(observation.type) ?? 0) + 1;
     counts.set(observation.type, number);
+    const key = keys[index];
+    if (key && observation.description && (descriptions.get(key) ?? 0) > 1) observation.description.ambiguous = true;
     return { ...observation, id: randomUUID(), name: observation.type + number, actions: discoveryElementActions[observation.type] };
   });
   return { status: report.status, elements, limitations: report.limitations, observedAt: report.observedAt,
@@ -215,6 +227,151 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           return purposes.length ? "username" : "text";
         }
         const clip=(s:string|null|undefined)=> (s??"").trim().replace(/\s+/g," ").slice(0,180);
+        const sensitiveDescription = /\b(?:secret|token|otp|cvv|ssn|private|api[\s_-]*key|(?:credit|debit)[\s_-]*card|(?:one[\s_-]*time|verification|security)[\s_-]*code|social[\s_-]*security)\b/i;
+        const passwordTerm = /\bpass(?:word|code|phrase)\b/i;
+        const loginPrompt = /^(?:(?:enter|type|your|account|confirm|current|new|work|registered|sign[- ]in) )*(?:user[ -]?name|user id|e-?mail(?: address)?|login(?: id)?|password|passphrase)(?: or e-?mail(?: address)?)?(?: \((?:required|optional)\))?\s*[:*]?$/i;
+        const sensitiveAutocomplete = new RegExp(sensitiveFlowAutocomplete);
+        const excludedCaption = [
+          "input,select,textarea,output,[contenteditable]",
+          "[role~=textbox],[role~=searchbox],[role~=combobox],[role~=listbox],[role~=option],[role~=spinbutton],[role~=slider]",
+          "[role~=status],[aria-live],script,style,template,[aria-hidden=true],[data-sensitive],[data-private]",
+        ].join(",");
+        const contextContainer = "section,article,fieldset,form,li,tr,[role=group],[role=region],[role=row],[role=listitem]";
+        const itemContainer = "li,tr,[role=group],[role=row],[role=listitem]";
+
+        function displayText(raw: string | null | undefined, loginCaption = false) {
+          if (!raw || raw.length > 512 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(raw)) return;
+          const text = raw.replace(/\s+/g, " ").trim();
+          if (!text || sensitiveDescription.test(text) || (!loginCaption && passwordTerm.test(text)) ||
+              (loginCaption && /[:=]\s*\S/.test(text.replace(/\s*\((?:required|optional)\)$/i, ""))) ||
+              /https?:\/\/|[\w.+%-]+@[\w.-]+\.[A-Za-z]{2,}|\b\d{6,}\b|(?:\d[ -]?){9}|\b[A-Za-z0-9_-]{32,}\b/i.test(text)) return;
+          const characters = Array.from(text);
+          return characters.length > 120 ? characters.slice(0, 119).join("").trimEnd() + "…" : text;
+        }
+
+        function captionVisible(element: Element) {
+          const style = getComputedStyle(element);
+          return style.display !== "none" && !["hidden", "collapse"].includes(style.visibility);
+        }
+
+        function observedCaption(element: Element | null, loginCaption = false) {
+          if (!element || element.closest(excludedCaption) || !element.getClientRects().length || !captionVisible(element)) return;
+          let text = "", visited = 0;
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+            acceptNode(child) {
+              if (++visited > 40) return NodeFilter.FILTER_ACCEPT;
+              if (!(child instanceof Element)) return NodeFilter.FILTER_ACCEPT;
+              if (child.matches(excludedCaption) || !captionVisible(child)) return NodeFilter.FILTER_REJECT;
+              return NodeFilter.FILTER_SKIP;
+            },
+          });
+          for (let child = walker.nextNode(); child; child = walker.nextNode()) {
+            if (visited > 40 || !(child instanceof Text) || text.length + child.length > 512) return;
+            text += child.data;
+          }
+          return displayText(text, loginCaption);
+        }
+
+        function accessibleDescription(element: Element, loginCaption = false) {
+          const references = element.getAttribute("aria-labelledby");
+          if (references && references.length <= 256) {
+            const labels = references.trim().split(/\s+/).slice(0, 4)
+              .map(id => observedCaption(document.getElementById(id), loginCaption)).filter(Boolean);
+            const label = displayText(labels.join(" "), loginCaption);
+            if (label) return label;
+          }
+          if (!loginCaption) return displayText(element.getAttribute("aria-label"));
+        }
+
+        function nearbyLoginCaption(element: HTMLElement) {
+          if (!element.parentElement || element.parentElement.closest(excludedCaption) || !captionVisible(element.parentElement)) return;
+          let sibling = element.previousSibling;
+          for (let offset = 0; sibling && offset < 4; offset++, sibling = sibling.previousSibling) {
+            if (sibling.nodeType === Node.COMMENT_NODE) continue;
+            let caption: string | undefined;
+            if (sibling instanceof Text) {
+              if (sibling.length > 512) return;
+              if (!sibling.data.trim()) continue;
+              caption = displayText(sibling.data, true);
+            } else if (sibling instanceof Element && !sibling.childElementCount && sibling.matches("span,p,label,strong,b,small") &&
+                !sibling.matches(selector) && !(sibling instanceof HTMLLabelElement && sibling.control && sibling.control !== element)) {
+              caption = observedCaption(sibling, true);
+            }
+            return caption && loginPrompt.test(caption) ? caption : undefined;
+          }
+        }
+
+        function descriptionContext(element: Element, loginCaption = false) {
+          let parent = element.parentElement;
+          for (let depth = 0; parent && depth < 6; depth++, parent = parent.parentElement) {
+            if (!parent.matches(contextContainer) || !captionVisible(parent)) continue;
+            const label = accessibleDescription(parent, loginCaption);
+            if (label) return label;
+            for (let i = 0; i < Math.min(parent.children.length, 12); i++) {
+              const child = parent.children[i];
+              if (!child.matches("legend,h1,h2,h3,h4,h5,h6,th[scope=row]")) continue;
+              const caption = observedCaption(child, loginCaption);
+              if (caption) return caption;
+            }
+            if (!loginCaption && parent.matches(itemContainer)) {
+              // Use a single plain caption from the same item. Ignore other
+              // controls and cells surrounding them, including the target.
+              const captions = new Set<string>();
+              for (let i = 0; i < Math.min(parent.childNodes.length, 16); i++) {
+                const child = parent.childNodes[i];
+                const caption = child instanceof Text ? displayText(child.data) :
+                  child instanceof Element && child !== element && !child.childElementCount &&
+                    child.matches("span,td,p") && !child.matches(selector) ? observedCaption(child) : undefined;
+                if (caption) captions.add(caption);
+              }
+              if (captions.size === 1) return [...captions][0];
+            }
+          }
+        }
+
+        function observedDescription(element: HTMLElement, type: ElementType, purpose?: ElementObservation["flowFieldEvidence"]): ElementDescription | undefined {
+          if (element.closest("[data-sensitive],[data-private],[aria-hidden=true]") || element.matches("input[type=hidden]")) return;
+          const name = element.getAttribute("name") ?? "";
+          const loginCaption = purpose === "username" || purpose === "password" ||
+            purpose === "text" && /^user[-_]?name$/i.test(name);
+          if (!loginCaption && (element.matches("input[type=password]") ||
+              (element.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).some(token => sensitiveAutocomplete.test(token)))) return;
+          const sensitiveIdentifier = (value: string) => {
+            const text = value.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ");
+            return sensitiveDescription.test(text) || (!loginCaption && passwordTerm.test(text));
+          };
+          if (sensitiveIdentifier(element.id) || sensitiveIdentifier(name)) return;
+          const labels = (element as HTMLInputElement).labels;
+          const fieldLabel = labels && displayText(Array.from({ length: Math.min(labels.length, 4) },
+            (_, index) => observedCaption(labels[index], loginCaption)).filter(Boolean).join(" "), loginCaption);
+          const choices: [ElementDescription["source"], string | undefined | null][] = [
+            ["Field label", fieldLabel],
+            ["Accessible name", accessibleDescription(element, loginCaption)],
+          ];
+          if (loginCaption) {
+            choices.push(["Nearby text", nearbyLoginCaption(element)]);
+          } else {
+            const stableIdentifier = (value: string) => /^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(value) ? displayText(value) : undefined;
+            const nativeButton = element instanceof HTMLInputElement && ["button", "submit", "reset"].includes(element.type);
+            // These non-editable input types render the authored value as a caption.
+            const visibleText = nativeButton ? displayText(element.getAttribute("value")) :
+              ["button", "link", "disclosure"].includes(type) && !element.isContentEditable ? observedCaption(element) : undefined;
+            choices.push(
+              ["Visible text", visibleText],
+              ["Placeholder", displayText(element.getAttribute("placeholder"))],
+              ["Title", displayText(element.getAttribute("title"))],
+              ["Alternative text", displayText(element.getAttribute("alt"))],
+              ["Element ID", stableIdentifier(element.id)],
+              ["Element name", stableIdentifier(name)],
+            );
+          }
+          const selected = choices.find(([, text]) => text);
+          if (!selected?.[1]) return;
+          const [source, text] = selected;
+          const context = descriptionContext(element, loginCaption);
+          return { text, source, ...(context && context !== text ? { context } : {}) };
+        }
+
         function identityText(element: Element | null) {
           const omitted = "input,select,textarea,output,[contenteditable],script,style";
           if (!element || element.matches(omitted)) return "";
@@ -294,10 +451,13 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
                     else {
                       const style = getComputedStyle(node);
                       const purpose = type === "textbox" ? fieldEvidence(node) : undefined;
+                      const visible = node.getClientRects().length > 0 && !["hidden", "collapse"].includes(style.visibility);
+                      const description = visible ? observedDescription(node, type, purpose) : undefined;
                       const observation: ElementObservation = { type, locator,
                         ...(type === "textbox" && allowsFlowTextEntry(node) ? { flowTextEntry: true } : {}),
                         ...(purpose && { flowFieldEvidence: purpose }),
-                        visible: node.getClientRects().length > 0 && !["hidden", "collapse"].includes(style.visibility),
+                        ...(description && { description }),
+                        visible,
                         disabled: node.matches(":disabled") || !!node.closest('[aria-disabled="true"],[inert]'),
                         readOnly: node.matches('[aria-readonly="true"],input[readonly],textarea[readonly]'),
                       };

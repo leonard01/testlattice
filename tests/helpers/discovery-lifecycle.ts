@@ -158,7 +158,7 @@ export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, s
     }
     await button("Flows").click();
     await field("Flow page URL").fill(url);
-    await submit("Load saved flows", "manual-discovery-flows/recall");
+    await submit("Create/Edit Flows", "manual-discovery-flows/recall");
     await button("New Flow").click();
     await page.locator("#manual-flow-name").fill(id);
     for (const [index, step] of steps.entries()) {

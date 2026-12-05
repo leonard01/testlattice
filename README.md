@@ -2,11 +2,11 @@
 
 **Discover elements. Build reusable flows. Run approved tests. Investigate results.**
 
-TestLattice v0.3.0 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an optional alternative.
+TestLattice v0.3.1 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
 
 **No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
 
-[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#030--testlattice-discovery-and-reporting)
+[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#031--discovery-labels-and-authoring-improvements)
 
 > TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
 
@@ -18,10 +18,10 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What you can do in v0.3.0 |
+| Area | What you can do in v0.3.1 |
 | --- | --- |
-| **Discovery — Elements** | Scan one rendered page, select and name supported controls, save and recall them, rescan and review changed targets. |
-| **Discovery — Flows** | Construct and reorder supported interactions and explicit text assertions using saved elements. Save reusable page-specific flows. |
+| **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
+| **Discovery — Flows** | Open a scanned page or enter its URL. Build reusable page-specific flows and keep one working draft while moving between workspaces. |
 | **Flow verification** | Execute a saved flow directly from Discovery, inspect step outcomes, correct the flow and verify again. |
 | **New Test** | Create a test from one saved flow (the default), review its resolved steps, approve and save it without AI. |
 | **Run Tests** | Select an approved test from its website catalog and execute it in Playwright Chromium. Ordinary supported tests can also run in sequential suites. |
@@ -72,7 +72,7 @@ Open [TestLattice — http://127.0.0.1:3100/](http://127.0.0.1:3100/). Keep the 
 | [Prototype controls](http://127.0.0.1:3201/prototype-controls) | Sliders, dates, times, colours, disclosures, switches and sample attachment. |
 | [Headings](http://127.0.0.1:3201/headings) and [Results areas](http://127.0.0.1:3201/text-areas) | Scoped text checks and failure cases. |
 | [Capability laboratory](http://127.0.0.1:3202/) | A broader range of controls, including intentionally unsupported cases. |
-| [Authentication fixture](http://127.0.0.1:3200/login) | Retained for development; dedicated Discovery authentication is disabled in v0.3.0. |
+| [Authentication fixture](http://127.0.0.1:3200/login) | Provides a controlled example for scanning visible field labels. Dedicated Discovery authentication is disabled. |
 
 Press **Ctrl+C** in the terminal to stop the demo servers. Use `npm start` to start only the review UI.
 
@@ -92,7 +92,7 @@ Start the demo servers using the instructions above. Open the [task list](http:/
 1. Open **Discovery → Elements**.
 2. Enter `http://127.0.0.1:3000/` in **Page URL**.
 3. Click **Scan page**.
-4. In **Found elements**, select the textbox and button corresponding to **Task** and **Add** on the fixture. Current generated names include textbox1 and button1.
+4. In **Found elements**, use **On the page** to identify the **Task** field and **Add** button. Select those rows.
 5. Name the textbox `Task input` and the button `Add task`.
 6. Click **Save selected elements**. Confirm if prompted. Both controls should appear under **Saved elements**.
 
@@ -101,7 +101,7 @@ If a control is already saved, use its existing saved name. When repeating the t
 ### 2. Build a reusable flow
 
 1. Open **Discovery → Flows**.
-2. Set **Flow page URL** to `http://127.0.0.1:3000/` and click **Load saved flows**.
+2. Choose `http://127.0.0.1:3000/` in **Scanned pages for flows**. You can also enter it in **Flow page URL** and click **Create/Edit Flows**.
 3. Click **New Flow** and name it `Add task and verify`.
 4. Use **Add step** to create these steps in order:
 
@@ -169,7 +169,7 @@ Create a separate flow using the same controls and values, but change the final 
 | --- | --- |
 | **Use saved flow** (default) | Your own deterministic flow created from discovered controls. No AI. |
 | **Prewritten demonstration · no AI** | Load a fixed bundled task-list example without creating a flow or entering instructions. |
-| **GroqCloud · hosted AI (free tier)** | Generate proposed steps from natural-language instructions. Requires a provider key and human review. |
+| **GroqCloud · AI generation (experimental, free tier)** | Generate proposed steps from natural-language instructions. Requires a provider key and human review. |
 
 For the prewritten example, open **New Test**, enter a unique test name and the task-list URL, choose **Prewritten demonstration · no AI**, then click **Generate draft**. Review, approve, save and run. This is a fixed example, not an AI-generated result.
 
@@ -192,13 +192,14 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 
 ## Limitations and known gaps
 
-- **Single-page Discovery testing:** flows and flow-derived tests in v0.3.0 are limited to one exact saved page URL. Buttons or links that navigate to a different path, even on the same site, are unsupported. Scan accessible subpages separately; full multi-page flow composition is planned.
-- **Initial DOM only:** the bounded scanner may find existing hidden or disabled controls but cannot discover elements inserted after an interaction if absent initially. Generic names require manual identification. Query/fragment URL save and recall are restricted.
+- **Single-page Discovery testing.** Flows and flow-derived tests run on one exact saved page URL. Scan accessible subpages separately. Full multi-page flow composition is planned.
+- **Initial DOM only.** The bounded scanner may find existing hidden or disabled controls. Controls inserted after an interaction are outside the initial scan. Use observed captions where available to assign names. Query and fragment URLs have save and recall restrictions.
 - **Supported interactions only:** custom widgets, frames, shadow DOM and complex browser interactions are not comprehensively supported. Credential and sensitive forms are restricted. Dedicated authentication and advanced application memory are disabled.
 - **Human-controlled expectations:** AI-generated drafts require review. No guarantee of live-model quality. A passing test does not establish requirement completeness or backend correctness. Screenshots/traces are available on some execution paths, not all.
 - **Local Chromium POC:** no API, mobile or load testing, manual interaction recorder or full component composer yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
+- **History retention.** Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
-See the full [v0.3.0 release notes](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+See the [v0.3.1 release notes](CHANGELOG.md#031--discovery-labels-and-authoring-improvements) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
 
 ## What's next
 
@@ -206,9 +207,9 @@ Small, independently validated releases are planned:
 
 | Version | Planned capability |
 | --- | --- |
-| v0.3.1 | Human-readable labels and context for discovered elements |
-| v0.3.2 | Dynamic Discovery: scan after selected interactions |
-| v0.3.3 | Reviewed page transitions and destination scanning |
+| v0.3.2 | Text assertions and search scope refinement |
+| v0.3.3 | Dynamic Discovery after selected interactions |
+| v0.3.4 | Reviewed page transitions and destination scanning |
 | v0.4.0 | Multiple saved flows and shared-session multi-page tests |
 | Later | Evidence playback, manual test recording, components, parameters, graphical construction, dynamic assertions and optional intelligence |
 
@@ -237,7 +238,7 @@ npm run test:smoke
 npm test
 ```
 
-The deterministic v0.3.0 release checks passed 424 unit tests, 15 smoke tests and 431 browser and runner tests. These are deterministic checks, not a measurement of live AI generation reliability. The browser suite uses isolated local fixtures and independent application-effect checks.
+The v0.3.1 release candidate passed 424 unit tests, 20 smoke tests, and 442 browser and runner tests. These tests use controlled fixtures and exercise application behavior without live AI.
 
 Local regression concurrency can be selected with `npm run test:low-spec`, `npm run test:parallel` or `npm run test:performance`. Run history is retained under `regression-history/`.
 
