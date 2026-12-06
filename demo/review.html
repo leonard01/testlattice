@@ -400,9 +400,46 @@
     .element-table-scroll .catalog-table { min-width:42rem; }
     .manual-flow-picker, .manual-flow-page-row { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
     :is(.manual-flow-picker,.manual-flow-page-row) > div { flex:1 1 210px; min-width:0; }
+    .manual-flow-step-scroll { container-type:inline-size; }
     .manual-flow-table th:nth-child(2), .manual-flow-table th:nth-child(3) { min-width: 9rem; }
     .manual-flow-table th:nth-child(4) { min-width: 12rem; }
     .manual-flow-step-controls { display:flex; flex-wrap:wrap; gap:6px; }
+    .catalog-table.manual-flow-table td.manual-flow-assertion-cell { padding:0; white-space:normal; }
+    /* Keep assertion controls within the visible scrollport while neighbouring action rows remain scrollable. */
+    .manual-flow-assertion { position:sticky; inset-inline-start:0; inline-size:100cqi; padding:14px;
+      display:grid; gap:12px; border:1px solid var(--ui-border); border-radius:var(--ui-radius);
+      background:var(--ui-surface); overflow-wrap:anywhere; }
+    .manual-flow-assertion h3, .manual-flow-refinement h4 { margin:0; }
+    .manual-flow-assertion-fields { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1.35fr) minmax(0,1fr); gap:12px; }
+    .manual-flow-assertion .manual-flow-field-label { font-size:1rem; }
+    .manual-flow-assertion-summary { margin:0 0 8px; font-weight:650; }
+    .manual-flow-replay { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+    .manual-flow-replay p { flex:1 1 16rem; margin:0; }
+    .manual-flow-assertion button { max-inline-size:100%; white-space:normal; }
+    .manual-flow-assertion-observation:empty { display:none; }
+    .manual-flow-assertion > .manual-flow-step-controls { padding-top:10px; border-top:1px solid var(--ui-border); }
+    .manual-flow-refinement { padding:12px; border:1px solid var(--ui-border); border-radius:var(--ui-radius); background:var(--ui-raised); }
+    .manual-flow-refinement > p { margin:6px 0 12px; }
+    .manual-flow-refinement ul { margin:0; padding:0; list-style:none; }
+    .manual-flow-refinement-list { max-block-size:20rem; overflow-y:auto; padding:2px; margin-bottom:10px; }
+    .manual-flow-refinement-list:empty { padding:0; margin:0; }
+    .manual-flow-match { padding:8px 0; border-bottom:1px solid var(--ui-border); }
+    .manual-flow-match-heading { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+    .manual-flow-match-heading strong { flex:1 1 12rem; }
+    .manual-flow-area-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(6rem,.45fr) minmax(4.5rem,.3fr) 8.5rem;
+      align-items:center; gap:4px 10px; padding:6px 0; }
+    .manual-flow-area-row button { grid-column:4; justify-self:end; }
+    .manual-flow-area-row + .manual-flow-area-row { border-top:1px solid var(--ui-border); }
+    :is(.manual-flow-match-heading,.manual-flow-area-row) button { padding:7px 10px; min-height:36px; }
+    @container (max-width:620px) {
+      .manual-flow-assertion-fields { grid-template-columns:minmax(0,1fr); }
+      .manual-flow-area-row { grid-template-columns:minmax(0,1fr) auto; }
+      .manual-flow-area-kind { grid-area:2 / 1; }
+      .manual-flow-area-count { grid-area:1 / 2; justify-self:end; }
+      .manual-flow-area-row button { grid-area:2 / 2; }
+      .manual-flow-area-row, .manual-flow-match-heading { padding:8px 0; }
+      :is(.manual-flow-match-heading,.manual-flow-area-row) button { min-height:40px; }
+    }
     .manual-flow-field-label { display:block; margin:0 0 5px; }
     .manual-flow-field-help { margin:5px 0 0; white-space:normal; }
     .manual-flow-search-scope { font-size:1rem; font-weight:700; }
@@ -739,11 +776,20 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             </div>
             <p class="muted" id="manual-flow-help">Use synthetic, non-secret text values. Test runs check whether the saved interactions complete.</p>
             <p class="muted" id="manual-flow-element-help"></p>
-            <div class="catalog-table-wrap">
+            <div class="catalog-table-wrap manual-flow-step-scroll">
               <table class="catalog-table manual-flow-table" aria-label="Flow steps">
                 <thead><tr><th scope="col">Step</th><th scope="col">Saved element</th><th scope="col">Interaction</th><th scope="col">Value</th><th scope="col">Manage</th></tr></thead>
                 <tbody id="manual-flow-steps"></tbody>
               </table>
+            </div>
+            <div id="manual-flow-refinement-home">
+              <div id="manual-flow-refinement" class="manual-flow-refinement" role="region" aria-labelledby="manual-flow-refinement-heading" hidden>
+                <h3 id="manual-flow-refinement-heading" tabindex="-1">Fresh authoring observation</h3>
+                <p id="manual-flow-refinement-status" role="status"></p>
+                <div id="manual-flow-refinement-matches" class="manual-flow-refinement-list"></div>
+                <div id="manual-flow-refinement-areas" class="manual-flow-refinement-list"></div>
+                <button type="button" id="manual-flow-refinement-close" class="secondary">Close observation</button>
+              </div>
             </div>
             <div class="actions">
               <button type="button" id="manual-flow-add" class="secondary">Add step</button>
@@ -1402,6 +1448,13 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     let editorLoading = false;
     let hasResults = false;
     let resultContext = null;
+    let openDiscoveryAssertion;
+    function recordedFlowText(evidence) {
+      if (!evidence) return "No matching-text evidence recorded.";
+      if (evidence.partial) return `Partial capture · ${evidence.count} exact ${evidence.count === 1 ? "match" : "matches"} recorded.`;
+      return evidence.count ? `${evidence.count} exact ${evidence.count === 1 ? "match" : "matches"} within this scope.` :
+        "No matching visible text within this scope.";
+    }
     let persistedEditorState = null;
     function editorFingerprint() {
       return JSON.stringify({
@@ -3603,7 +3656,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         ["Verdict", verdict],
         ...(step ? [
           ["Expected", step.expected],
-          ["Observed", step.observedIsDiagnostic || step.observed === undefined ? "No observed value recorded" : step.observed],
+          ["Search scope", step.flowText?.scope],
+          ["Observed", step.flowText ? recordedFlowText(step.flowText.evidence) :
+            step.observedIsDiagnostic || step.observed === undefined ? "No observed value recorded" : step.observed],
         ] : []),
         ["Diagnostic", diagnostic || "No diagnostic recorded"],
       ]) {
@@ -4007,7 +4062,18 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           if (e.nearby) card.append(make("p", "Nearby text: " + e.nearby, "muted"));
         }
         if (step.error) card.append(make("pre", step.error));
-        if (savedFlow) { container.append(card); continue; }
+        if (savedFlow) {
+          if (step.flowText || step.actionKind === "assert-text" && /^Find text\b/.test(step.description)) {
+            card.append(make("p", "Search scope: " + (step.flowText?.scope ?? "Not recorded")),
+              make("p", "Observed: " + recordedFlowText(step.flowText?.evidence)));
+            const review = make("button", "Review assertion", "secondary");
+            review.type = "button";
+            review.onclick = () => void openDiscoveryAssertion?.(report.discoveryFlow, step.id);
+            card.append(review);
+          }
+          container.append(card);
+          continue;
+        }
         if (step.status === "execution-error" || step.status === "assertion-failed") {
           const editStep = make("button", "Edit failing step", "secondary");
           editStep.type = "button";
@@ -6840,14 +6906,19 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const runPanel = $("manual-flow-run"), verdict = $("manual-flow-verdict"), counts = $("manual-flow-run-counts");
       const setupError = $("manual-flow-setup-error"), runSteps = $("manual-flow-run-steps");
       const observationPanel = $("manual-flow-text-observation"), textSearch = $("manual-flow-text-search");
+      const refinementPanel = $("manual-flow-refinement"), refinementStatus = $("manual-flow-refinement-status");
+      const refinementHome = $("manual-flow-refinement-home");
+      const refinementMatches = $("manual-flow-refinement-matches"), refinementAreas = $("manual-flow-refinement-areas");
+      const refinementClose = $("manual-flow-refinement-close");
       const environment = $("manual-flow-environment"), account = $("manual-flow-account");
       const accountStatus = $("manual-flow-account-status"), submit = $("manual-flow-submit");
       $("manual-flow-return").onclick = () => showFlows.click();
-      const post = (action, body) => requestJSON("/api/manual-discovery-flows/" + action, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      const post = (action, body, signal) => requestJSON("/api/manual-discovery-flows/" + action, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
       });
       const newStep = () => ({ id: crypto.randomUUID(), elementId: "", action: "" });
       let loaded, draft, original, textObservation, busy = false, verifying = false, verificationEpoch = 0, recallEpoch = 0;
+      let refinementStepId, refinementRequest;
       let accounts = [];
       const dirty = () => !!draft && JSON.stringify(draft) !== original;
       const currentAddress = (value = url.value) => {
@@ -6864,6 +6935,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const scopedTextElement = "scoped-text";
       const areaScope = region => "Saved area · " + (region.alias.trim() || "Unnamed area");
       const textScope = step => step.region ? areaScope(step.region) : step.target === "heading" ? "Visible headings" : "Whole page";
+      const assertionSummary = step => step.value?.trim()
+        ? `Verify ${JSON.stringify(step.value.trim())} is visible ${step.region ? "in " + step.region.alias : step.target === "heading" ? "in a heading" : "on the whole page"}.`
+        : `Observation only · ${textScope(step)}`;
       const areaKindLabels = { list: "List", region: "Region", status: "Status message" };
       const actionFor = step => isTextCheck(step) ? { id: step.action, needsValue: true }
         : choicesFor(findElement(step.elementId)).find(action => action.id === step.action);
@@ -6940,9 +7014,126 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           ? "Save this flow before verifying." : dirty() ? "Save your changes before verifying." : "";
         verifyHelp.textContent = reason || (draft.steps.some(step => step.action === "find-text" && !step.value.trim())
           ? "Verification pauses at the first Find text step with a blank value." : "");
-        verify.disabled = !!reason || busy || verifying;
+        verify.disabled = !!reason || busy || verifying || !!refinementRequest;
+        for (const button of steps.querySelectorAll("[data-refine-assertion]")) button.disabled = !matches || busy || verifying || !!refinementRequest;
+      }
+      function clearRefinement() {
+        refinementRequest?.abort();
+        refinementStepId = undefined;
+        refinementPanel.hidden = true;
+        if (refinementPanel.parentElement !== refinementHome) refinementHome.append(refinementPanel);
+        refinementMatches.replaceChildren();
+        refinementAreas.replaceChildren();
+      }
+      refinementClose.onclick = () => {
+        const button = $("manual-flow-refine-" + refinementStepId);
+        const input = $("manual-flow-value-" + refinementStepId);
+        clearRefinement();
+        (button?.disabled ? input : button)?.focus();
+      };
+      function applyRefinement(step, { text, area }) {
+        clearVerification();
+        if (text !== undefined) step.value = text;
+        if (area) {
+          step.region = structuredClone(area);
+          delete step.target;
+        }
+        render();
+        $("manual-flow-value-" + step.id).focus();
+      }
+      function observationButton(label, apply, accessibleName) {
+        const button = make("button", label, "secondary");
+        button.type = "button";
+        if (accessibleName) button.setAttribute("aria-label", accessibleName);
+        button.onclick = apply;
+        return button;
+      }
+      function showRefinement(step, observation) {
+        const normalize = text => text.replace(/\s+/g, " ").trim();
+        const expected = normalize(step.value);
+        const matches = observation.entries.filter(item => !expected || item.text === expected);
+        const note = observation.truncated ? "Text capture was partial. Counts cover the text captured." :
+          matches.length ? expected ? `${matches[0].count} exact ${matches[0].count === 1 ? "match" : "matches"} observed.` : "Choose observed text to complete this assertion." :
+            "No matching visible text found in this observation.";
+        refinementStatus.textContent = note + (observation.areasTruncated ? " The area list is partial." : "");
+        function areaRow(region, label, apply, accessibleLabel, count) {
+          const { alias, locator } = region;
+          const name = alias + (locator.by === "id" && alias !== locator.value ? ` · ID ${locator.value}` : "");
+          const kind = areaKindLabels[locator.kind];
+          const row = make("li", null, "manual-flow-area-row");
+          row.append(make("span", name), make("span", kind, "muted manual-flow-area-kind"));
+          if (count !== undefined) row.append(make("span", `${count} ${count === 1 ? "match" : "matches"}`, "muted manual-flow-area-count"));
+          row.append(observationButton(label, apply, `${accessibleLabel} · ${name} · ${kind}`));
+          return row;
+        }
+        if (matches.length) {
+          const list = make("ul");
+          for (const entry of matches) {
+            const row = make("li", null, "manual-flow-match");
+            const heading = make("div", null, "manual-flow-match-heading");
+            heading.append(make("strong", entry.text), make("span", `${entry.count} observed`, "muted"),
+              observationButton("Use text only", () => applyRefinement(step, { text: entry.text }), `Use text only · ${entry.text}`));
+            row.append(heading);
+            if (entry.areas?.length) {
+              const areas = make("ul");
+              for (const { region, count } of entry.areas)
+                areas.append(areaRow(region, "Use text + area", () => applyRefinement(step, { text: entry.text, area: region }),
+                  `Use text + area · ${entry.text}`, count));
+              row.append(areas);
+            } else if (!step.target) row.append(make("p", "No reliably identifiable area for this text.", "muted"));
+            list.append(row);
+          }
+          refinementMatches.append(make("h4", "Observed text"), list);
+        }
+        if (step.target === "heading") return;
+        if (!observation.areas?.length) {
+          refinementAreas.append(make("p", observation.areasTruncated ? "No reliable area could be listed within the observation limits." :
+            "No reliably identifiable supported area was observed.", "muted"));
+          return;
+        }
+        const list = make("ul");
+        for (const region of observation.areas)
+          list.append(areaRow(region, "Choose area", () => applyRefinement(step, { area: region }), "Choose area"));
+        const areas = make("details");
+        areas.open = !matches.length;
+        areas.append(make("summary", "Choose a search area"), list);
+        refinementAreas.append(areas);
+      }
+      async function refineAssertion(step, index) {
+        if (refinementRequest || busy || verifying || currentAddress() !== loaded?.url) return;
+        clearRefinement();
+        const controller = new AbortController();
+        refinementRequest = controller;
+        refinementStepId = step.id;
+        const payload = { url: loaded.url, id: draft.id, expectedRevision: loaded.revision, expectedElementRevision: loaded.elementRevision,
+          stepId: step.id, steps: draft.steps.slice(0, index + 1) };
+        $("manual-flow-assertion-observation-" + step.id).append(refinementPanel);
+        refinementPanel.hidden = false;
+        refinementClose.textContent = "Cancel inspection";
+        refinementStatus.textContent = index ? "Running preceding steps…" : "Opening the flow page…";
+        $("manual-flow-refinement-heading").focus();
+        updateControls();
+        try {
+          const result = await post("refine", payload, controller.signal);
+          if (controller.signal.aborted || refinementStepId !== step.id) return;
+          if (result.url !== payload.url || result.flowId !== (payload.id ?? payload.stepId) || result.flowRevision !== payload.expectedRevision ||
+              result.elementRevision !== payload.expectedElementRevision) throw new Error("The observation no longer matches this flow. Run the preceding steps again.");
+          if (result.status !== "observed" || result.textObservation?.afterStepId !== step.id) {
+            const failed = result.steps.findIndex(item => item.status === "failed");
+            refinementStatus.textContent = result.setupError || (failed >= 0 ? `Step ${failed + 1}: ${result.steps[failed].reason}` : "Text observation could not be completed.");
+            return;
+          }
+          showRefinement(step, result.textObservation);
+        } catch (error) {
+          if (!controller.signal.aborted) refinementStatus.textContent = error.message || "Text observation is unavailable.";
+        } finally {
+          refinementRequest = undefined;
+          refinementClose.textContent = "Close observation";
+          updateControls();
+        }
       }
       function clearVerification() {
+        clearRefinement();
         verificationEpoch++;
         runPanel.hidden = true;
         verdict.textContent = counts.textContent = setupError.textContent = "";
@@ -7061,7 +7252,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           const number = index + 1;
           const textCheck = isTextCheck(step);
           const row = make("tr"), element = make("select"), interaction = make("select");
-          const elementCell = make("td"), actionCell = make("td"), valueCell = make("td"), controls = make("td");
+          const fieldTag = textCheck ? "div" : "td";
+          const elementCell = make(fieldTag), actionCell = make(fieldTag), valueCell = make(fieldTag);
+          const assertionActions = textCheck ? make("div") : null;
           row.dataset.stepId = step.id;
           element.id = "manual-flow-element-" + step.id;
           interaction.id = "manual-flow-action-" + step.id;
@@ -7151,6 +7344,25 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               help.id = "manual-flow-expected-help-" + step.id;
               value.setAttribute("aria-describedby", "manual-flow-help " + help.id);
               valueCell.append(help);
+              const summary = make("p", assertionSummary(step), "manual-flow-assertion-summary");
+              summary.id = "manual-flow-assertion-summary-" + step.id;
+              const replayHelp = make("p", index ? "Replays preceding steps in a fresh browser session and can repeat their side effects." :
+                "Opens the saved page in a fresh browser session.", "muted manual-flow-field-help");
+              replayHelp.id = "manual-flow-refine-help-" + step.id;
+              const refine = observationButton("Run preceding steps and find text", () => void refineAssertion(step, index));
+              refine.id = "manual-flow-refine-" + step.id;
+              refine.dataset.refineAssertion = "true";
+              refine.setAttribute("aria-controls", "manual-flow-refinement");
+              refine.setAttribute("aria-describedby", replayHelp.id);
+              value.oninput = () => {
+                step.value = value.value;
+                clearVerification();
+                summary.textContent = assertionSummary(step);
+                updateControls();
+              };
+              const replay = make("div", null, "manual-flow-replay");
+              replay.append(refine, replayHelp);
+              assertionActions.append(summary, replay);
             }
           }
           if (step.action === "username" || step.action === "password") {
@@ -7175,7 +7387,6 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             return element.id;
           }
           const controlGroup = make("div", null, "manual-flow-step-controls");
-          controls.append(controlGroup);
           controlGroup.append(
             control("Insert above", () => {
               const item = newStep();
@@ -7206,6 +7417,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             alias.oninput = () => {
               step.region.alias = alias.value;
               element.selectedOptions[0].textContent = areaScope(step.region);
+              const summary = $("manual-flow-assertion-summary-" + step.id);
+              if (summary) summary.textContent = assertionSummary(step);
               clearVerification();
               updateControls();
             };
@@ -7218,13 +7431,39 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             details.append(make("summary", "Area settings"), displayNameLabel, alias, locator);
             elementCell.append(details);
           }
+          if (textCheck) {
+            const interactionLabel = make("label", "Interaction", "manual-flow-field-label");
+            interactionLabel.htmlFor = interaction.id;
+            actionCell.append(interactionLabel);
+          }
           actionCell.append(interaction);
           if (isLegacyTextCheck(step) && draft.steps[index - 1]?.id !== step.afterStepId)
             actionCell.append(make("p", "Choose Find text to check here, or return this legacy check to its original position.", "muted"));
+          if (textCheck) {
+            const cell = make("td", null, "manual-flow-assertion-cell");
+            cell.colSpan = 5;
+            const editor = make("section", null, "manual-flow-assertion");
+            const title = make("h3", `Step ${number} · ${isLegacyTextCheck(step) ? "Legacy text check" : "Find text"}`);
+            title.id = "manual-flow-assertion-title-" + step.id;
+            editor.setAttribute("aria-labelledby", title.id);
+            const fields = make("div", null, "manual-flow-assertion-fields");
+            fields.append(valueCell, elementCell, actionCell);
+            const observation = make("div", null, "manual-flow-assertion-observation");
+            observation.id = "manual-flow-assertion-observation-" + step.id;
+            editor.append(title, fields);
+            if (!isLegacyTextCheck(step)) editor.append(assertionActions, observation);
+            editor.append(controlGroup);
+            cell.append(editor);
+            row.append(cell);
+            return row;
+          }
+          const controls = make("td");
+          controls.append(controlGroup);
           row.append(make("th", String(number)), elementCell, actionCell, valueCell, controls);
           row.firstElementChild.scope = "row";
           return row;
         }));
+        if (refinementStepId) $("manual-flow-assertion-observation-" + refinementStepId)?.append(refinementPanel);
         updateControls();
       }
       async function loadHistory() {
@@ -7279,6 +7518,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           syncHistory();
           adopt();
           status.textContent = loaded.flows.length ? "Choose a saved flow or start a new flow." : "No saved flows for this page.";
+          return true;
         } catch (error) {
           if (epoch === recallEpoch) status.textContent = error.message || "Saved flows could not be loaded.";
         }
@@ -7293,8 +7533,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         showElements.setAttribute("aria-current", "true");
         showFlows.removeAttribute("aria-current");
       };
-      showFlows.onclick = () => {
-        if (!panel.hidden) return;
+      function showFlowWorkspace() {
         clearManualCredentialFields();
         $("manual-credentials").hidden = true;
         $("show-manual-credentials").removeAttribute("aria-current");
@@ -7303,6 +7542,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         showFlows.setAttribute("aria-current", "true");
         showElements.removeAttribute("aria-current");
         void loadHistory();
+      }
+      showFlows.onclick = () => {
+        if (!panel.hidden) return;
+        showFlowWorkspace();
         if (loaded && draft && !busy && !verifying) void change(async () => {
           const fresh = await post("recall", { url: loaded.url });
           if (fresh.url !== loaded.url) throw new Error("Saved controls did not match the loaded page.");
@@ -7310,6 +7553,38 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           loaded.elementRevision = fresh.elementRevision;
           await loadFlowAccounts();
         });
+      };
+      function focusAssertion(stepId) {
+        const workingStep = draft?.steps.find(item => item.id === stepId && item.action === "find-text");
+        if (!workingStep) return false;
+        $("manual-flow-value-" + stepId)?.focus();
+        return true;
+      }
+      openDiscoveryAssertion = async (source, stepId) => {
+        if (busy || verifying) return;
+        showWorkspace("discovery");
+        if (panel.hidden) showFlowWorkspace();
+        if (!source?.url || !source?.flowId) {
+          status.textContent = "This run has no recorded flow location. Choose the page and saved flow to review its assertion.";
+          url.focus();
+          return;
+        }
+        if (!await loadPage(source.url)) return;
+        const flow = loaded.flows.find(item => item.id === source.flowId && !item.account);
+        if (!flow) {
+          status.textContent = "The flow used by this run is unavailable. Choose a saved flow to continue.";
+          (selection.disabled ? url : selection).focus();
+          return;
+        }
+        adopt(flow);
+        const changed = loaded.revision !== source.flowRevision || loaded.elementRevision !== source.elementRevision;
+        const note = changed ? `This run used flow collection revision ${source.flowRevision} and element revision ${source.elementRevision}. You are reviewing the current saved flow.` :
+          "You are reviewing the saved flow used by this run.";
+        if (focusAssertion(stepId)) status.textContent = note;
+        else {
+          status.textContent = note + " The original assertion could not be located. Review the current steps.";
+          name.focus();
+        }
       };
       $("show-manual-credentials").onclick = () => {
         clearVerification();
@@ -7428,8 +7703,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             const row = make("li", `${step.action} — ${step.element} · ${labels[step.status]}${step.reason ? ": " + step.reason : ""}`);
             row.dataset.stepId = step.id;
             const definition = draft.steps.find(item => item.id === step.id);
-            if (definition?.action === "find-text")
+            if (definition?.action === "find-text") {
               row.append(make("p", "Search scope · " + textScope(definition), "manual-flow-search-scope manual-flow-result-scope"));
+              if (step.expected) row.append(make("p", "Expected: " + step.expected));
+              if (step.status !== "observed") row.append(make("p", "Observed: " + recordedFlowText(step.flowText?.evidence)));
+              row.append(observationButton("Review assertion", () => focusAssertion(step.id)));
+            }
             return row;
           }));
           textObservation = result.textObservation;

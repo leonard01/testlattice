@@ -2,11 +2,11 @@
 
 **Discover elements. Build reusable flows. Run approved tests. Investigate results.**
 
-TestLattice v0.3.1 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
+TestLattice v0.3.2 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
 
 **No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
 
-[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#031--discovery-labels-and-authoring-improvements)
+[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#032--find-text-and-search-scope)
 
 > TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
 
@@ -18,10 +18,10 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What you can do in v0.3.1 |
+| Area | What you can do in v0.3.2 |
 | --- | --- |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
-| **Discovery — Flows** | Open a scanned page or enter its URL. Build reusable page-specific flows and keep one working draft while moving between workspaces. |
+| **Discovery — Flows** | Construct and save reusable page-specific flows. Replay the steps preceding a **Find text** assertion to review visible matches and select a search scope. Keep one working draft while visiting other workspaces. |
 | **Flow verification** | Execute a saved flow directly from Discovery, inspect step outcomes, correct the flow and verify again. |
 | **New Test** | Create a test from one saved flow (the default), review its resolved steps, approve and save it without AI. |
 | **Run Tests** | Select an approved test from its website catalog and execute it in Playwright Chromium. Ordinary supported tests can also run in sequential suites. |
@@ -155,13 +155,20 @@ A passing result means the approved sequence and its explicit assertion passed. 
 1. Open **Reports → Test Execution History**.
 2. Find `Task list - add task` and click **Open results**.
 3. Confirm that the run ID, verdict and steps match your completed execution.
-4. Explore **Run trends**. Repeat the test to add another real run to History.
+4. Click **Show graphs** to explore run trends. Repeat the test to add another real run to History.
 
 You have now completed the Discovery-to-Results journey without an AI call.
 
 ### Try a deliberate failure
 
 Create a separate flow using the same controls and values, but change the final expected text to `2 tasks, 0 completed`. Save it with a different name and verify. Expect the first two steps to pass and the assertion to fail. Create a separate approved test from this flow, run it and examine its failing assertion in Results and History. Leave the original passing test unchanged.
+
+### Refine a text assertion
+
+1. With `npm run start:demo` running, scan `http://127.0.0.1:3201/text-areas` in **Discovery → Elements**. Save the **Task** field and **Add task** button with recognisable names.
+2. In **Flows**, open the scanned page and create a flow that enters `Review report` in the task field and clicks **Add task**. Add **Visible page text → Find text** and enter `Review report` in **Expected text**.
+3. Click **Run preceding steps and find text**. This opens a fresh browser session and can repeat the side effects of the preceding steps. In the resulting **Tasks** row, click **Use text + area**.
+4. Confirm **Search scope** shows **Saved area · Tasks**. Click **Save flow**, then **Verify with test run**. Expect one exact match within that scope. **Review assertion** returns focus to the editor.
 
 ## Other test creation methods
 
@@ -199,7 +206,7 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 - **Local Chromium POC:** no API, mobile or load testing, manual interaction recorder or full component composer yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
 - **History retention.** Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
-See the [v0.3.1 release notes](CHANGELOG.md#031--discovery-labels-and-authoring-improvements) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+See the [v0.3.2 release notes](CHANGELOG.md#032--find-text-and-search-scope) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
 
 ## What's next
 
@@ -207,7 +214,6 @@ Small, independently validated releases are planned:
 
 | Version | Planned capability |
 | --- | --- |
-| v0.3.2 | Text assertions and search scope refinement |
 | v0.3.3 | Dynamic Discovery after selected interactions |
 | v0.3.4 | Reviewed page transitions and destination scanning |
 | v0.4.0 | Multiple saved flows and shared-session multi-page tests |

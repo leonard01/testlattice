@@ -589,7 +589,7 @@
       "page": "/text-areas",
       "steps": 3,
       "outcome": "passed",
-      "oracle": "Tasks area and status contain the observed sample"
+      "oracle": "Explicit prefix replay shows the text in Tasks and Notifications. The combined Tasks choice passes verification and approved replay with matching fixture effects."
     },
     {
       "id": "scoped-area-mismatch",
@@ -597,7 +597,7 @@
       "page": "/text-areas",
       "steps": 5,
       "outcome": "assertion-failed",
-      "oracle": "Expected text appears in status while the Tasks area contains a different item"
+      "oracle": "The expected text is only in Notifications. Independently choosing Tasks keeps the expectation and yields a scoped failure in verification and approved replay."
     },
     {
       "id": "target-identity",

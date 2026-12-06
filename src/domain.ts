@@ -26,6 +26,7 @@ export interface StepResult {
   /** Quick comparison repair must preserve explicit equality requirements. */
   exactTextRequired?: boolean;
   assertionScope?: "search-results";
+  flowText?: { scope?: string; evidence?: { count: number; partial: boolean } };
   /** Diagnostic explanation, not observed application text. */
   observedIsDiagnostic?: boolean;
   error?: string;
@@ -51,6 +52,7 @@ export interface RunReport {
   testId: string | null;
   title: string | null;
   executionKind?: "saved-flow";
+  discoveryFlow?: { url: string; flowId: string; flowRevision: number; elementRevision: number };
   status: RunStatus;
   startedAt: string;
   durationMs: number;

@@ -91,6 +91,8 @@ type FlowTextCapture = {
   regions?: ReadonlyMap<string, TextRegionLocator>;
   headingSteps?: ReadonlySet<string>;
   inspectStepId?: string;
+  refineStepId?: string;
+  signal?: AbortSignal;
   onResult?: (stepId: string, observation: DiscoveryTextObservation) => void;
 };
 
@@ -131,7 +133,10 @@ async function executeTest(
     context: BrowserContext | undefined,
     page: Page | undefined;
   let tracing = false;
+  const signal = textCapture?.signal;
+  const cancel = () => { void context?.close().catch(() => {}); };
   try {
+    signal?.throwIfAborted();
     const definition = discovery ? parseDiscoveryRunDefinition(input) : parseTestDefinition(input);
     // Ordinary tests can include reviewed credentials. Discovery accepts
     // literal fixture values and checks public-control eligibility separately.
@@ -166,6 +171,8 @@ async function executeTest(
     browser =
       suppliedBrowser ?? (await chromium.launch({ headless: !options.headed }));
     context = await browser.newContext({ serviceWorkers: "block", ...(discovery && { acceptDownloads: false }) });
+    signal?.addEventListener("abort", cancel, { once: true });
+    signal?.throwIfAborted();
     context.setDefaultTimeout(timeout);
     context.setDefaultNavigationTimeout(timeout);
     await installBrowserRequestPolicy(context, base.origin);
@@ -198,6 +205,7 @@ async function executeTest(
     const initialRegionText = new Map<string, Awaited<ReturnType<typeof captureVisibleFlowText>>>();
     let observationComplete = false;
     for (const [index, step] of definition.steps.entries()) {
+      signal?.throwIfAborted();
       const result: StepResult = {
         id: step.id,
         description: step.description,
@@ -242,16 +250,19 @@ async function executeTest(
         } else if (flowPage && action.kind === "assert-text") {
           checkingAssertion = true;
           const independent = textCapture?.findSteps?.has(step.id);
-          const region = textCapture?.regions?.get(step.id);
+          const authoring = textCapture?.refineStepId === step.id;
+          const region = authoring ? undefined : textCapture?.regions?.get(step.id);
           const headingsOnly = textCapture?.headingSteps?.has(step.id);
           const before = headingsOnly ? undefined : region ? initialRegionText.get(JSON.stringify(region)) :
             independent ? visibleTextAtStart : visibleTextBeforeAction;
           if (!independent && !before) throw new DiscoveryRunFailure("action");
           await flowPage.check();
           const { observation, matched, areaError } = await observeFlowText(page, before, timeout, action.expected || undefined,
-            independent ? "visible" : "new", { region, headingsOnly, includeLocations: !!(independent && textCapture?.onResult && !region && !headingsOnly) });
+            independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!(independent && textCapture?.onResult && !region && !headingsOnly) });
           await flowPage.check();
           if (areaError) throw new DiscoveryRunFailure(areaError === "ambiguous" ? "textRegionAmbiguous" : "textRegionMissing");
+          if (independent && observation.expectation && !authoring)
+            result.flowText = { evidence: { count: observation.expectation.after, partial: observation.truncated } };
           if (textCapture?.inspectStepId === step.id) {
             textCapture.onResult?.(step.id, observation);
             observationComplete = true;
@@ -646,6 +657,7 @@ async function executeTest(
     report.status = "execution-error";
     report.error = discovery ? flowRunMessage.setup : message(error);
   } finally {
+    signal?.removeEventListener("abort", cancel);
     if (outputDir && report.status !== "passed" && page) {
       try {
         await page.screenshot({

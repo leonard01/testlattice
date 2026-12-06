@@ -2,6 +2,14 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.2] — Find text and search scope
+
+- **Find text** has a full-width editor with **Expected text**, **Search scope**, and an assertion summary. On narrow screens, the fields and observation controls stack.
+- **Run preceding steps and find text** opens a fresh browser session and replays the steps before the selected assertion. The observation groups exact visible-text matches and shows counts within supported areas. You can apply the text, scope, or both, then save the flow explicitly.
+- Verification and approved test results show the scope that ran and the evidence it recorded. **Review assertion** opens the corresponding step in the current flow editor. Historical results retain their original scope and evidence.
+
+Discovery flows use one exact page URL. Search scope supports whole-page visible text, native headings and supported identifiable areas. Try text refinement with the bundled demo. [Walkthrough](README.md#refine-a-text-assertion)
+
 ## [0.3.1] — Discovery labels and authoring improvements
 
 - **Found elements** shows observed labels, captions, and nearby context in **On the page**. Repeated descriptions are flagged. Descriptions are temporary and omit entered values.

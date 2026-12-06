@@ -240,7 +240,7 @@ function failureShareDetails(report: RunReport, diagnosis: ReturnType<typeof dia
   const step = firstFailure(report);
   const comparable = step?.status === "assertion-failed" &&
     (step.actionKind === "assert-text" || step.actionKind === "assert-count" || step.actionKind === "assert-visible");
-  const sensitive = [report.title, step?.description, step?.expected, step?.observed]
+  const sensitive = [report.title, step?.description, step?.expected, step?.observed, step?.flowText?.scope]
     .some(containsPrivateReportText);
   const rawError = step?.error ?? report.error;
   const diagnostic = report.executionKind === "saved-flow"
@@ -253,6 +253,8 @@ function failureShareDetails(report: RunReport, diagnosis: ReturnType<typeof dia
     stepDescription: comparable && !sensitive ? shareReportText(step.description) : undefined,
     expected: comparable && !sensitive ? shareReportText(step.expected) : undefined,
     observed: comparable && !sensitive && !step.observedIsDiagnostic ? shareReportText(step.observed) : undefined,
+    scope: comparable && !sensitive ? shareReportText(step.flowText?.scope) : undefined,
+    exactMatches: comparable && !sensitive ? step.flowText?.evidence : undefined,
     diagnostic,
   };
 }
@@ -1022,6 +1024,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             failure: includeFailure && details ? {
               index: failed ? report.steps.indexOf(failed) : -1,
               expected: details.expected, observed: details.observed, diagnostic: details.diagnostic,
+              scope: details.scope, exactMatches: details.exactMatches,
             } : undefined,
           });
           res.writeHead(200, {
@@ -1053,7 +1056,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const credentialAction = /^\/api\/discovery-credentials\/(status|save|remove)$/.exec(path)?.[1] as "status" | "save" | "remove" | undefined;
       const authAction = /^\/api\/discovery-auth\/(prepare|run|retain|list|quarantine|suggest)$/.exec(path)?.[1] as keyof typeof authOperations | undefined;
       const elementAction = /^\/api\/discovery-elements\/(scan|history|recall|save|rename|remove|classify|reviewEvidence|reviewTarget)$/.exec(path)?.[1];
-      const manualFlowAction = /^\/api\/manual-discovery-flows\/(recall|save|remove|verify|observe)$/.exec(path)?.[1] as "recall" | "save" | "remove" | "verify" | "observe" | undefined;
+      const manualFlowAction = /^\/api\/manual-discovery-flows\/(recall|save|remove|verify|observe|refine)$/.exec(path)?.[1] as "recall" | "save" | "remove" | "verify" | "observe" | "refine" | undefined;
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|draft|approve)$/.exec(path)?.[1];
       if (req.method !== "POST" || (!credentialAction && !authAction && !elementAction && !manualFlowAction && !accountAction && !flowTestAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
@@ -1126,13 +1129,22 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       if (manualFlowAction) {
         try {
-          if (manualFlowAction === "verify" || manualFlowAction === "observe") {
+          if (manualFlowAction === "verify" || manualFlowAction === "observe" || manualFlowAction === "refine") {
             if (flowVerificationRunning) throw new DiscoveryElementStoreError(409, "A flow verification is already running.");
             flowVerificationRunning = true;
             try {
               if (manualFlowAction === "observe") {
                 const { flow, afterStepId } = await manualFlows.prepareObservation(body);
-                json(res, 200, await verifyManualDiscoveryFlow(flow, suppliedBrowser, afterStepId));
+                json(res, 200, await verifyManualDiscoveryFlow(flow, suppliedBrowser, { afterStepId }));
+              } else if (manualFlowAction === "refine") {
+                const controller = new AbortController();
+                const cancel = () => controller.abort();
+                res.once("close", cancel);
+                try {
+                  const { flow, stepId } = await manualFlows.prepareRefinement(body);
+                  const result = await verifyManualDiscoveryFlow(flow, suppliedBrowser, { refineStepId: stepId, signal: controller.signal });
+                  if (!controller.signal.aborted) json(res, 200, result);
+                } finally { res.off("close", cancel); }
               } else json(res, 200, await manualFlows.verify(body,
                 snapshot => verifyManualDiscoveryFlow(snapshot, suppliedBrowser),
                 (snapshot, _account, credentials) => runManualCredentialFlow(snapshot, credentials),
@@ -1143,7 +1155,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         catch (error) {
           if (error instanceof DiscoveryElementStoreError || error instanceof DiscoveryFlowStorageError) json(res, error.status, { error: error.message });
           else if (error instanceof DiscoveryCredentialVaultError) json(res, 409, { error: error.message });
-          else json(res, 500, { error: manualFlowAction === "verify" || manualFlowAction === "observe" ? "Flow verification is unavailable." : "Saved flows are unavailable." });
+          else json(res, 500, { error: manualFlowAction === "verify" || manualFlowAction === "observe" || manualFlowAction === "refine" ? "Flow verification is unavailable." : "Saved flows are unavailable." });
         }
         return;
       }

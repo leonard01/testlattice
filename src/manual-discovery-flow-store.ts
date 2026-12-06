@@ -68,6 +68,7 @@ const saveInput = writeInput.extend({ id: uuid.optional(), name: z.string().trim
 const saveCredentialInput = saveInput.extend({ steps: credentialSteps, account, login: login.optional() });
 const removeInput = writeInput.extend({ id: uuid, confirmed: z.literal(true) });
 const verifyInput = writeInput.extend({ id: uuid, expectedElementRevision: revision });
+const refineInput = verifyInput.partial({ id: true }).extend({ stepId: uuid, steps });
 type Collection = z.infer<typeof collection>;
 type Flow = z.infer<typeof flow>;
 type Action = z.infer<typeof step>["action"] | z.infer<typeof credentialStep>["action"];
@@ -301,6 +302,28 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
       const index = flow.steps.findIndex(item => item.step.id === afterStepId && "element" in item);
       if (index < 0) throw new DiscoveryElementStoreError(400, "Choose an interaction in a saved flow.");
       return { flow: { ...flow, steps: flow.steps.slice(0, index + 1) }, afterStepId };
+    },
+
+    async prepareRefinement(input: unknown): Promise<{ flow: ResolvedManualFlow; stepId: string }> {
+      const parsed = refineInput.safeParse(input);
+      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Complete the preceding steps and choose a Find text assertion to inspect.");
+      const { url: address, id, expectedRevision, expectedElementRevision, stepId, steps: prefix } = parsed.data;
+      const selected = prefix.at(-1);
+      if (selected?.action !== "find-text" || selected.id !== stepId ||
+          prefix.slice(0, -1).some(step => step.action === "find-text" && !step.value)) {
+        throw new DiscoveryElementStoreError(400, "Complete the preceding steps and choose a Find text assertion to inspect.");
+      }
+      const url = pageURL(address);
+      return elements.withPageWrite(url, async () => {
+        const [saved, available] = await Promise.all([read(url), elements.recall({ url })]);
+        if (saved.revision !== expectedRevision || available.revision !== expectedElementRevision)
+          throw new DiscoveryElementStoreError(409, "Saved flows or elements changed. Reopen this page before inspecting the assertion.");
+        const source = id ? saved.flows.find(item => item.id === id) : undefined;
+        if (id && (!source || "account" in source))
+          throw new DiscoveryElementStoreError(409, "The ordinary flow is no longer available for inspection.");
+        return { stepId, flow: { url, flowId: id ?? stepId, title: source?.name ?? "Working flow observation",
+          flowRevision: saved.revision, elementRevision: available.revision, steps: resolveOrdinarySteps(prefix, available.elements) } };
+      });
     },
 
     async verify<T>(input: unknown, ordinary: (snapshot: ResolvedManualFlow) => Promise<T>,

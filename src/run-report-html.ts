@@ -6,6 +6,8 @@ type FailureDetails = {
   index: number;
   expected?: string;
   observed?: string;
+  scope?: string;
+  exactMatches?: { count: number; partial: boolean };
   diagnostic?: string;
 };
 
@@ -40,7 +42,9 @@ export function renderRunReportHtml(report: RunReport, runId: string, startedAt:
   const start = [report.startedAt, startedAt].find(date => typeof date === "string" && Number.isFinite(Date.parse(date)));
   const details = failure ? ([
     failure.expected !== undefined && field("Expected", failure.expected),
-    (failure.observed !== undefined || failure.expected !== undefined) &&
+    failure.scope !== undefined && field("Search scope", failure.scope),
+    failure.exactMatches && field("Observed", `${failure.exactMatches.count} exact ${failure.exactMatches.count === 1 ? "match" : "matches"} recorded${failure.exactMatches.partial ? " (partial capture)" : ""}`),
+    !failure.exactMatches && (failure.observed !== undefined || failure.expected !== undefined) &&
       field("Observed", failure.observed ?? "No shareable observed value"),
     failure.diagnostic !== undefined && field("Diagnostic", failure.diagnostic),
   ].filter(Boolean).join("")) : "";

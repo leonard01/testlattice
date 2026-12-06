@@ -25,7 +25,8 @@ type Variant = "original" | "missing" | "disabled" | "password" | "credential-fo
 type NativeVariant = "original" | "duplicate-option" | "multiple-select" | "disabled-radio" | "tight-range";
 type FlowStepInput = { id: string; action: string; elementId?: string; afterStepId?: string; value?: string; region?: SavedTextRegion };
 
-async function fixture(browser: Browser, request: APIRequestContext, { nativeControls = false, visibleText = false, regionalText = false, headingText = false, navigationLink = false } = {}) {
+async function fixture(browser: Browser, request: APIRequestContext, { nativeControls = false, visibleText = false, regionalText = false,
+  headingText = false, navigationLink = false, privateAreas = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), "manual-flow-verification-"));
   const events: string[] = [], visits: string[] = [];
   let variant: Variant = "original", providerCalls = 0, redirectedRequests = 0;
@@ -98,6 +99,9 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
         <div contenteditable="true">Editable value</div>
         <form><input type="password"><output>Synthetic protected form text</output></form>` : ""}
       ${regionalText ? '<h2 id="tasks-title">Tasks</h2><div id="task-area"></div><div role="status" id="notification" aria-label="Notifications"></div>' : ""}
+      ${privateAreas ? `<section aria-label="Suppressed section" data-private><p>Do not capture this sample</p></section>
+        <section aria-label="Hidden section" hidden><p>Not visible</p></section>
+        <table id="unsupported-table"><tr><td>Ordinary table text</td></tr></table>` : ""}
       ${headingText ? `<h1>Task list</h1><h3>Project task details</h3>
         <h2 id="details" hidden>Task <strong>details</strong></h2>
         <h4 style="opacity:0">Transparent heading</h4>
@@ -294,13 +298,199 @@ test("find exact visible native heading text in a flow and an approved saved tes
         await expect(page.locator("#run-summary")).toContainText("PASSED");
       } else {
         await expect(page.locator("#run-failure")).toContainText("Task details");
-        await expect(page.locator("#run-failure")).toContainText("No observed value recorded");
+        await expect(page.locator("#run-failure")).toContainText("Visible headings");
+        await expect(page.locator("#run-failure")).toContainText("No matching visible text within this scope.");
         await expect(page.locator("#run-failure")).toContainText("did not match any visible heading");
         await expect(page.locator("#run-steps .run-step[data-status=passed]")).toContainText("Click");
         await expect(page.locator("#run-artifacts a")).toHaveCount(1);
       }
     }
     expect(f.counts().providerCalls).toBe(0);
+  } finally { await f.close(); }
+});
+
+test("text refinement replays the working prefix and returns reliable areas without saving", async ({ browser, request }) => {
+  const f = await fixture(browser, request, { regionalText: true, privateAreas: true });
+  try {
+    const value = "Review report";
+    const prefix = [f.step("textbox1", "fill", value), f.step("button1", "click")];
+    const check = { id: randomUUID(), action: "find-text", value: "  Review   report " };
+    const recall = async () => (await f.post("manual-discovery-flows/recall", { url: f.url })).json();
+    const before = await recall();
+    const payload = { url: f.url, expectedRevision: 0, expectedElementRevision: before.elementRevision, stepId: check.id };
+    const refine = (steps: FlowStepInput[]) => f.post("manual-discovery-flows/refine", { ...payload, steps });
+    expect((await refine([...prefix, check, f.step("checkbox1", "check")])).status()).toBe(400);
+    expect(f.events).toEqual([]);
+    const response = await refine([...prefix, check]);
+    expect(response.status()).toBe(200);
+    const result = await response.json();
+    expect(result.status, JSON.stringify(result)).toBe("observed");
+    expect(result.textObservation.entries).toContainEqual(expect.objectContaining({ text: value, count: 2, areas: expect.arrayContaining([
+      { region: { alias: "Tasks", locator: { by: "label", kind: "list", value: "Tasks" } }, count: 1 },
+      { region: { alias: "Notifications", locator: { by: "label", kind: "status", value: "Notifications" } }, count: 1 },
+    ]) }));
+    expect(JSON.stringify(result.textObservation)).not.toMatch(/Suppressed section|Do not capture|Hidden section|unsupported-table/);
+    expect(f.events).toEqual(["input:" + value, "added:" + value]);
+    f.variant("duplicate-area");
+    const noMatch = await (await refine([...prefix, { ...check, value: "Absent text" }])).json();
+    expect(noMatch.status).toBe("observed");
+    expect(noMatch.textObservation.areas).toEqual(expect.arrayContaining([expect.objectContaining({ alias: "Notifications" })]));
+    expect(noMatch.textObservation.areas).not.toEqual(expect.arrayContaining([expect.objectContaining({ alias: "Tasks" })]));
+    expect(noMatch.textObservation.entries).not.toEqual(expect.arrayContaining([expect.objectContaining({ text: "Absent text" })]));
+    f.variant("missing");
+    const failed = await (await refine([...prefix, check])).json();
+    expect(failed.status).toBe("failed");
+    expect(failed.steps[1].status).toBe("failed");
+    expect(failed.textObservation).toBeUndefined();
+    expect(f.events).toEqual(["input:" + value]);
+    expect(await recall()).toEqual(before);
+    expect(f.counts()).toEqual({ providerCalls: 0, redirectedRequests: 0 });
+  } finally { await f.close(); }
+});
+
+test("cancelling assertion refinement closes the fresh browser context", async ({ browser, request }) => {
+  const f = await fixture(browser, request, { regionalText: true });
+  try {
+    const check = { id: randomUUID(), action: "find-text", value: "Expected text" };
+    const entered = f.pauseNextPage();
+    const closed = f.awaitContextClose();
+    const cancellation = new AbortController();
+    const inspection = fetch(f.reviewURL + "/api/manual-discovery-flows/refine", { method: "POST",
+      headers: { "Content-Type": "application/json" }, signal: cancellation.signal,
+      body: JSON.stringify({ url: f.url, expectedRevision: 0, expectedElementRevision: 1,
+        stepId: check.id, steps: [f.step("textbox1", "fill", "Should not be entered"), check] }),
+    }).catch((error: Error) => error);
+    await entered;
+    cancellation.abort();
+    expect(await inspection).toMatchObject({ name: "AbortError" });
+    await closed;
+    f.resumePage();
+    expect(f.events).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test("Find text offers explicit text and area choices for an unsaved working assertion @sanity", async ({ page, browser, request }) => {
+  const f = await fixture(browser, request, { regionalText: true });
+  try {
+    const value = "Tasks";
+    const check = { id: randomUUID(), action: "find-text", value,
+      region: { alias: "Notifications", locator: { by: "label", kind: "status", value: "Notifications" } } } as const;
+    const stored = await f.save([check]);
+    const saveRequests: string[] = [];
+    page.on("request", req => { if (req.url().endsWith("/manual-discovery-flows/save")) saveRequests.push(req.url()); });
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
+    await button("Create/Edit Flows").click();
+    await page.getByLabel("Saved flow", { exact: true }).selectOption(stored.flows[0].id);
+    const run = button("Run preceding steps and find text");
+    const panel = page.getByRole("region", { name: "Fresh authoring observation" });
+    const expected = page.getByLabel("Step 1 expected text", { exact: true });
+    const scope = page.getByRole("combobox", { name: "Step 1 search scope", exact: true });
+    await expect(button("Search whole page")).toHaveCount(0);
+    await expect(panel).toBeHidden();
+    const inspect = async () => {
+      const [response] = await Promise.all([
+        page.waitForResponse(event => event.url().endsWith("/manual-discovery-flows/refine")), run.click(),
+      ]);
+      expect(response.ok()).toBe(true);
+    };
+    await inspect();
+    await panel.getByRole("button", { name: "Use text only · Tasks", exact: true }).click();
+    await expect(page.getByText('Verify "Tasks" is visible in Notifications.')).toBeVisible();
+    await expected.fill("Missing task");
+    await inspect();
+    await expect(panel.getByRole("status")).toHaveText("No matching visible text found in this observation.");
+    await panel.getByRole("button", { name: "Choose area · task-area · Region", exact: true }).click();
+    await expect(expected).toHaveValue("Missing task");
+    await expect(page.getByText('Verify "Missing task" is visible in task-area.')).toBeVisible();
+    await scope.selectOption({ label: "Whole page" });
+    await expect(expected).toHaveValue("Missing task");
+    await expect(page.getByText('Verify "Missing task" is visible on the whole page.')).toBeVisible();
+    expect(saveRequests).toEqual([]);
+    expect(f.events).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test("Find text keeps its editor and observation within the narrow flow viewport @sanity", async ({ page, browser, request }) => {
+  const f = await fixture(browser, request, { regionalText: true });
+  try {
+    const value = "Review report";
+    const saved = await f.save([
+      f.step("textbox1", "fill", value), f.step("button1", "click"),
+      { id: randomUUID(), action: "find-text", value },
+      { id: randomUUID(), action: "find-text", value: "Other expectation" },
+    ]);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.setViewportSize({ width: 390, height: 840 });
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
+    await button("Create/Edit Flows").click();
+    const contextsBeforeEditing = f.contexts();
+    await page.getByLabel("Saved flow", { exact: true }).selectOption(saved.flows[0].id);
+    const edited = page.getByRole("region", { name: "Step 3 · Find text", exact: true });
+    const other = page.getByRole("region", { name: "Step 4 · Find text", exact: true });
+    const expected = edited.getByLabel("Step 3 expected text", { exact: true });
+    const scope = edited.getByLabel("Step 3 search scope", { exact: true });
+    const replay = edited.getByRole("button", { name: "Run preceding steps and find text", exact: true });
+    const panel = edited.getByRole("region", { name: "Fresh authoring observation", exact: true });
+    await expect(edited).toBeVisible();
+    await expect(panel).toBeHidden();
+    const scroll = page.locator(".manual-flow-step-scroll");
+    const scrollOffset = await scroll.evaluate(element => {
+      element.scrollLeft = element.scrollWidth;
+      return element.scrollLeft;
+    });
+    expect(scrollOffset).toBeGreaterThan(0);
+    const bounds = await scroll.boundingBox();
+    expect(bounds).not.toBeNull();
+    for (const control of [expected, scope, replay]) {
+      const rect = await control.boundingBox();
+      expect(rect?.x).toBeGreaterThanOrEqual(bounds!.x);
+      expect(rect!.x + rect!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+    }
+    expect(f.contexts()).toBe(contextsBeforeEditing);
+    await expected.focus();
+    await page.keyboard.press("Tab");
+    await expect(scope).toBeFocused();
+    await replay.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByRole("heading", { name: "Fresh authoring observation" })).toBeFocused();
+    await expect(panel.getByRole("status")).toHaveText("2 exact matches observed.");
+    await expect(panel.getByText(value, { exact: true })).toHaveCount(1);
+    await expect(other.getByRole("region", { name: "Fresh authoring observation" })).toHaveCount(0);
+    const choice = panel.getByRole("button", { name: `Use text + area · ${value} · Tasks · List`, exact: true });
+    const choiceBounds = await choice.boundingBox();
+    expect(choiceBounds?.x).toBeGreaterThanOrEqual(bounds!.x);
+    expect(choiceBounds!.x + choiceBounds!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+    await choice.focus();
+    await page.keyboard.press("Enter");
+    await expect(expected).toBeFocused();
+    await expect(scope.locator("option:checked")).toHaveText("Saved area · Tasks");
+    await expect(panel).toBeHidden();
+    const contextsAfterEditing = f.contexts();
+    await page.getByLabel("Appearance", { exact: true }).selectOption("light");
+    await expect(expected).toHaveValue(value);
+    await expect(scope.locator("option:checked")).toHaveText("Saved area · Tasks");
+    await expect(other.getByLabel("Step 4 expected text", { exact: true })).toHaveValue("Other expectation");
+    expect(f.contexts()).toBe(contextsAfterEditing);
+    const entered = f.pauseNextPage();
+    const closed = f.awaitContextClose();
+    await replay.click();
+    await entered;
+    await panel.getByRole("button", { name: "Cancel inspection", exact: true }).click();
+    await closed;
+    f.resumePage();
+    await expect(panel).toBeHidden();
+    await expect(expected).toBeFocused();
+    await expect(scope.locator("option:checked")).toHaveText("Saved area · Tasks");
+    await expect(button("Verify with test run")).toBeDisabled();
+    expect(f.events).toEqual([`input:${value}`, `added:${value}`]);
+    expect(f.counts()).toEqual({ providerCalls: 0, redirectedRequests: 0 });
   } finally { await f.close(); }
 });
 
@@ -424,12 +614,70 @@ test("choose a dynamically rendered results area and reject the same text in a t
         const result = await request.get(f.reviewURL + "/api/runs/" + job.id).then(response => response.json());
         return result.report?.status;
       }).toBe(verdict);
+      const completed = await request.get(f.reviewURL + "/api/runs/" + job.id).then(response => response.json());
+      expect(completed.report.discoveryFlow).toMatchObject({ url: f.url, flowId: scoped.flows[0].id, flowRevision: scoped.revision });
+      expect(completed.report.steps[2]).toMatchObject({ expected: "Review report", flowText: {
+        scope: "Task list", evidence: { count: variant === "original" ? 1 : 0, partial: false },
+      } });
+      expect(completed.report).not.toHaveProperty("textObservation");
     }
     const alternative = await f.save([steps[0], steps[1], { ...check, value: "Review report",
       region: { alias: "Toast by ID", locator: { by: "id", kind: "status", value: "notification" } } }],
       { name: "Toast ID check", expectedRevision: scoped.revision });
     expect(await (await f.post("manual-discovery-flows/verify", { ...selection, id: alternative.flows[1].id,
       expectedRevision: alternative.revision })).json()).toMatchObject({ status: "passed" });
+    expect(f.counts().providerCalls).toBe(0);
+  } finally { await f.close(); }
+});
+
+test("History preserves the executed scope and opens the current assertion without replay", async ({ page, browser, request }) => {
+  const f = await fixture(browser, request, { regionalText: true });
+  try {
+    const check = { id: randomUUID(), action: "find-text", value: "Review report",
+      region: { alias: "Task list", locator: { by: "label", kind: "list", value: "Tasks" } } } as const;
+    const steps = [f.step("textbox1", "fill", check.value), f.step("button1", "click"), check, f.step("checkbox1", "check")];
+    const stored = await f.save(steps, { name: "Task list outcome" });
+    const source = { url: f.url, id: stored.flows[0].id, expectedRevision: stored.revision, expectedElementRevision: 1 };
+    const title = "List outcome history";
+    const generated = await f.post("saved-flow-tests/draft", { ...source, testName: title });
+    expect(generated.ok()).toBe(true);
+    const staged = await generated.json();
+    const approval = await f.post("saved-flow-tests/approve", { draftId: staged.draftId, testName: title,
+      approvedStepIds: ["initial-navigation", ...steps.map(step => step.id)] });
+    expect(approval.ok()).toBe(true);
+    f.variant("toast-only");
+    const closed = f.awaitContextClose();
+    const started = await f.post("run", { id: (await approval.json()).id, baseURL: f.url });
+    expect(started.status()).toBe(202);
+    const { id: failedRun } = await started.json();
+    await closed;
+    const savedResult = () => request.get(f.reviewURL + "/api/runs/" + failedRun).then(response => response.json());
+    await expect.poll(async () => (await savedResult()).report?.status).toBe("assertion-failed");
+    expect(f.events).toEqual(["input:Review report", "added:Review report"]);
+    const original = (await savedResult()).report;
+    expect(original.steps[3].status).toBe("skipped");
+    await f.save([steps[0], steps[1], { ...check, value: "Edited expectation" }, steps[3]],
+      { id: source.id, name: "Task list outcome", expectedRevision: stored.revision });
+    f.variant("toast-only");
+    await page.goto(f.reviewURL);
+    await page.getByRole("button", { name: "Test Execution History", exact: true }).click();
+    const entry = page.locator(".history-entry").filter({ hasText: title }).filter({ has: page.getByRole("cell", { name: "FAILED", exact: true }) });
+    const [historical] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/api/runs/" + failedRun)),
+      entry.getByRole("button", { name: "Open results" }).click(),
+    ]);
+    expect(historical.ok()).toBe(true);
+    const runStep = page.locator("#run-steps details").nth(2);
+    await expect(runStep).toContainText("Search scope: Task list");
+    await expect(runStep).toContainText("Observed: No matching visible text within this scope.");
+    await runStep.getByRole("button", { name: "Review assertion" }).click();
+    const expectedText = page.getByLabel("Step 3 expected text", { exact: true });
+    await expect(expectedText).toBeFocused();
+    await expect(expectedText).toHaveValue("Edited expectation");
+    await expect(page.locator("#manual-flow-status")).toContainText("You are reviewing the current saved flow");
+    expect((await savedResult()).report).toEqual(original);
+    expect(f.events).toEqual([]);
+    expect(f.visits).toEqual([]);
     expect(f.counts().providerCalls).toBe(0);
   } finally { await f.close(); }
 });
@@ -596,9 +844,11 @@ test("an approved legacy linked check still requires a new occurrence on replay"
 
     for (const [variant, verdict] of [["original", "passed"], ["deferred", "assertion-failed"]] as const) {
       f.variant(variant);
+      const closed = f.awaitContextClose();
       const started = await f.post("run", { id, baseURL: f.url });
       expect(started.status()).toBe(202);
       const job = await started.json();
+      await closed;
       await expect.poll(async () => {
         const result = await request.get(f.reviewURL + "/api/runs/" + job.id).then(response => response.json());
         return result.report && [result.report.status, result.report.steps[2].id, result.report.steps[2].expected];
