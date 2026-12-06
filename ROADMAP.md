@@ -73,6 +73,16 @@ The following work has **no assigned release number**. Items will be scoped sepa
 
 Profiles, isolated workers, CLI/CI and scheduling form a proposed dependency sequence, not committed release assignments. A small approved-flow CLI can also be useful independently of authentication, parameters or multi-page composition.
 
+## Live-site validation and growing regression coverage
+
+An ongoing QA workstream will test supported journeys on different independently implemented live websites, then retain proven site/function combinations as regression cases. Begin with suitable public automation demos and supported same-page workflows; expand to navigation, composition and authentication as those capabilities become available.
+
+Each candidate must work through the actual TestLattice lifecycle: discover controls, save a flow, verify it, approve and execute a test, then inspect Results and History. Check the intended effects independently, repeat the reviewed journey in fresh sessions, and preserve its expectations and evidence before promoting it to regression. A successful journey demonstrates that specific scenario, rather than universal support for the whole site.
+
+Coverage should vary forms, dynamic controls, repeated items, scoped assertions and journey complexity. Keep the proven set while exploring new sites. This track uses deterministic execution without AI and complements the controlled bundled regression suite.
+
+External runs will report product defects, site changes, unavailable environments and unsupported cases distinctly. Blocked cases do not count as passes, and diagnostic reruns retain the original result. Confirmed product defects should also gain a controlled fixture regression where practical. The first deliverable is a small, explicitly run external regression pack; recurring campaigns can be configured separately after the pilot is stable. This is planned QA work, with no new live-site results claimed here.
+
 ## Longer-term direction
 
 These milestone numbers remain provisional.
