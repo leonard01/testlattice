@@ -210,16 +210,22 @@ See the [v0.3.2 release notes](CHANGELOG.md#032--find-text-and-search-scope) and
 
 ## What's next
 
-Small, independently validated releases are planned:
+Small, independently validated releases expand the complete test lifecycle:
 
-| Version | Planned capability |
+| Stage | Planned capability |
 | --- | --- |
-| v0.3.3 | Dynamic Discovery after selected interactions |
-| v0.3.4 | Reviewed page transitions and destination scanning |
-| v0.4.0 | Multiple saved flows and shared-session multi-page tests |
-| Later | Evidence playback, manual test recording, components, parameters, graphical construction, dynamic assertions and optional intelligence |
+| v0.3.3 | Discover controls revealed by same-page interactions and present clearer verification results; currently under validation |
+| v0.3.4 | Reviewed terminal navigation and destination scanning |
+| v0.3.5 | Safe editing of existing tests while preserving earlier versions and results |
+| Later v0.3.x — number unassigned | Optional experimental preview: compose existing flows using a basic test builder |
+| v0.4.0 | Dependable multi-page tests in one browser session, a basic graphical builder, and flow/step results |
+| Around stable composition — number unassigned | Reviewed deterministic sign-in using configured accounts and secure credential references |
+| Early v0.4.x — numbers unassigned | Manual interaction recording, with graphical authoring and execution/results improvements in separate increments |
+| Later increments | Screenshot playback, richer components, static parameters, named suites and suite automation; dynamic execution, optional intelligence and REST API testing follow the longer-term plan |
 
-These are future features, not current capabilities. See the [roadmap](ROADMAP.md) for planned development.
+Authentication is paused in the current product. The first composition milestone can ship independently of sign-in. Recording is an early priority and does not depend on full screenshot playback or an expanded graphical editor.
+
+These are future capabilities. The [roadmap](ROADMAP.md) explains the release sequence, authentication scope, execution/results work and capabilities awaiting a release assignment. Published functionality is recorded in the [changelog](CHANGELOG.md).
 
 ## CLI and automation
 
