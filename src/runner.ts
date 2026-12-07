@@ -4,6 +4,7 @@ import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   chromium,
+  errors,
   type Browser,
   type BrowserContext,
   type ElementHandle,
@@ -21,11 +22,10 @@ import type { RunReport, TestAction, StepResult } from "./domain.js";
 import { makeControlObservation, resolvedIntentLocator, type ControlObservation } from "./control-memory.js";
 import { captureExecutionDiscovery, type ApplicationDiscovery } from "./application-discovery.js";
 import { makeExecutionTransition, type ExecutionTransition } from "./execution-transition-memory.js";
-import { attachFlowDemoFile, DiscoveryRunFailure, fillNativeFlowValue, flowRunMessage, pinFlowTarget, restrictFlowPage, selectFlowOption, setFlowDisclosure, validateFlowNumber } from "./discovery-flow-run-policy.js";
+import { attachFlowDemoFile, DiscoveryRunFailure, discoveryStepTimeout, fillNativeFlowValue, flowRunMessage, pinFlowTarget, restrictFlowPage, selectFlowOption, setFlowDisclosure, validateFlowNumber, type FlowTarget } from "./discovery-flow-run-policy.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
 import { captureVisibleFlowText, observeFlowText, type DiscoveryTextObservation } from "./discovery-visible-text.js";
 import type { TextRegionLocator } from "./discovery-text-region.js";
-import type { SavedDiscoveryElement } from "./discovery-element-store.js";
 
 export interface RunOptions {
   baseURL: string;
@@ -84,8 +84,9 @@ export async function runTest(
   return executeTest(input, options, suppliedBrowser);
 }
 
-type FlowTargets = ReadonlyMap<string, Pick<SavedDiscoveryElement, "type" | "identityFingerprint">>;
+type FlowTargets = ReadonlyMap<string, FlowTarget>;
 type FlowTextCapture = {
+  readinessWaits?: ReadonlyMap<string, number>;
   afterStepId?: string;
   findSteps?: ReadonlySet<string>;
   regions?: ReadonlyMap<string, TextRegionLocator>;
@@ -94,6 +95,7 @@ type FlowTextCapture = {
   refineStepId?: string;
   signal?: AbortSignal;
   onResult?: (stepId: string, observation: DiscoveryTextObservation) => void;
+  elementObservation?: { before: (page: Page) => Promise<void>; after: (page: Page) => Promise<void> };
 };
 
 /** Restricted, in-memory entry point for saved Discovery flows. */
@@ -221,10 +223,25 @@ async function executeTest(
       report.steps.push(result);
       if (report.status !== "passed" || observationComplete) continue;
       const stepStarted = performance.now();
+      const flowTarget = discovery?.get(step.id);
+      const readinessWaitMs = textCapture?.readinessWaits?.get(step.id);
+      const targetTimeoutMs = flowTarget ? flowTarget.timeoutMs ?? readinessWaitMs ?? options.timeoutMs : undefined;
       let checkingAssertion = false;
       let pinned: ElementHandle | undefined;
       try {
         const action = step.action;
+        const elementObservation = flowPage && index > 0 && index === definition.steps.length - 1 ? textCapture?.elementObservation : undefined;
+        if (elementObservation) {
+          await flowPage?.check();
+          await elementObservation.before(page);
+          await flowPage?.check();
+        }
+        const deadline = performance.now() + (targetTimeoutMs ?? timeout);
+        const remainingTimeout = targetTimeoutMs === undefined ? undefined : () => {
+          const remaining = Math.ceil(deadline - performance.now());
+          if (remaining <= 0) throw discoveryStepTimeout(targetTimeoutMs);
+          return remaining;
+        };
         if (action.kind === "assert-text") {
           result.expected = action.expected;
           result.exactTextRequired = requiresExactText(definition, step);
@@ -257,8 +274,9 @@ async function executeTest(
             independent ? visibleTextAtStart : visibleTextBeforeAction;
           if (!independent && !before) throw new DiscoveryRunFailure("action");
           await flowPage.check();
+          const readiness = action.expected.trim() && readinessWaitMs !== undefined ? { timeoutMs: readinessWaitMs, signal } : undefined;
           const { observation, matched, areaError } = await observeFlowText(page, before, timeout, action.expected || undefined,
-            independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!(independent && textCapture?.onResult && !region && !headingsOnly) });
+            independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!(independent && textCapture?.onResult && !region && !headingsOnly) }, readiness);
           await flowPage.check();
           if (areaError) throw new DiscoveryRunFailure(areaError === "ambiguous" ? "textRegionAmbiguous" : "textRegionMissing");
           if (independent && observation.expectation && !authoring)
@@ -351,7 +369,9 @@ async function executeTest(
           }
           if (flowPage) {
             await flowPage.check();
-            pinned = await pinFlowTarget(target, discovery!.get(step.id)!, action.kind, base.href);
+            const attachmentWaitMs = index > 1 ? Math.min(timeout, 1000) : 0;
+            const wait = targetTimeoutMs === undefined ? undefined : { deadline, timeoutMs: targetTimeoutMs, checkPage: flowPage.check, signal };
+            pinned = await pinFlowTarget(target, flowTarget!, action.kind, base.href, attachmentWaitMs, wait);
             await flowPage.check();
             const next = definition.steps[index + 1];
             if (textCapture?.afterStepId === step.id || next?.action.kind === "assert-text" && !textCapture?.findSteps?.has(next.id)) {
@@ -382,7 +402,7 @@ async function executeTest(
                 controlObservation = candidate;
             } catch { /* Learning must never change execution. */ }
           }
-          if (pinned && discovery?.get(step.id)?.type === "file") await attachFlowDemoFile(pinned);
+          if (pinned && flowTarget?.type === "file") await attachFlowDemoFile(pinned, remainingTimeout);
           else if (action.kind === "click") {
             let before:ApplicationDiscovery|undefined,observedName:string|undefined;
             if(options.onVerifiedTransition&&transitionAttempts<4){
@@ -400,7 +420,7 @@ async function executeTest(
                 }
               }catch{/* Optional observation never changes the action. */}
             }
-            await (pinned ?? target).click();
+            await (pinned ?? target).click({ timeout: remainingTimeout?.() });
             if(before?.status==="observed"&&observedName){
               try{
                 const after=await captureExecutionDiscovery(page,base.origin,observedDocumentStatus(page.url()));
@@ -411,19 +431,19 @@ async function executeTest(
           }
           else if (action.kind === "hover") await target.hover();
           else if (action.kind === "fill") {
-            const type = discovery?.get(step.id)?.type;
-            if (pinned && type && isFlowNativeValueType(type)) await fillNativeFlowValue(pinned, type, action.value);
+            const type = flowTarget?.type;
+            if (pinned && type && isFlowNativeValueType(type)) await fillNativeFlowValue(pinned, type, action.value, remainingTimeout);
             else {
               if (pinned && type === "number") await validateFlowNumber(pinned, action.value);
-              await (pinned ?? target).fill(action.value);
+              await (pinned ?? target).fill(action.value, { timeout: remainingTimeout?.() });
             }
           }
-          else if (pinned && discovery?.get(step.id)?.type === "disclosure" && (action.kind === "check" || action.kind === "uncheck"))
-            await setFlowDisclosure(pinned, action.kind === "check");
-          else if (action.kind === "check") await (pinned ?? target).check();
-          else if (action.kind === "uncheck") await (pinned ?? target).uncheck();
+          else if (pinned && flowTarget?.type === "disclosure" && (action.kind === "check" || action.kind === "uncheck"))
+            await setFlowDisclosure(pinned, action.kind === "check", remainingTimeout);
+          else if (action.kind === "check") await (pinned ?? target).check({ timeout: remainingTimeout?.() });
+          else if (action.kind === "uncheck") await (pinned ?? target).uncheck({ timeout: remainingTimeout?.() });
           else if (action.kind === "select-option") {
-            if (pinned) await selectFlowOption(pinned, action.value);
+            if (pinned) await selectFlowOption(pinned, action.value, remainingTimeout);
             else await target.selectOption(action.value);
           }
           else if (action.kind === "press") await target.press(action.key);
@@ -522,6 +542,10 @@ async function executeTest(
           await flowPage.check();
           textCapture.onResult?.(step.id, observation);
         }
+        if (elementObservation) {
+          await elementObservation.after(page);
+          await flowPage?.check();
+        }
         result.status = "passed";
       } catch (error) {
         if (discovery) {
@@ -530,6 +554,7 @@ async function executeTest(
              error.reason === "visibleHeadingMissing" || error.reason === "textRegionMissing" || error.reason === "textRegionAmbiguous");
           result.status = report.status = failedTextCheck && !flowPage?.blocked() ? "assertion-failed" : "execution-error";
           result.error = flowPage?.blocked() ? flowRunMessage.navigation : error instanceof DiscoveryRunFailure ? error.message
+            : targetTimeoutMs !== undefined && error instanceof errors.TimeoutError ? discoveryStepTimeout(targetTimeoutMs).message
             : step.action.kind === "navigate" ? flowRunMessage.setup : flowRunMessage.action;
           continue;
         }

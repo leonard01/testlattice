@@ -41,6 +41,11 @@ type ElementObservation = {
 export async function scanPageElements(url: string, browser?: Browser) {
   const observations: ElementObservation[] = [];
   const report = await discoverApplication(url, browser, undefined, observations);
+  return presentElementScan(observations, report, report.pageFingerprint === report.requestedPageFingerprint);
+}
+
+function presentElementScan(observations: ElementObservation[],
+  report: Pick<ApplicationDiscovery, "status" | "limitations" | "observedAt">, requestedPageMatched: boolean) {
   const counts = new Map<ElementType, number>();
   const keys = observations.map(({ type, description }) => description && JSON.stringify([type, description.text, description.context]));
   const descriptions = new Map<string, number>();
@@ -52,8 +57,7 @@ export async function scanPageElements(url: string, browser?: Browser) {
     if (key && observation.description && (descriptions.get(key) ?? 0) > 1) observation.description.ambiguous = true;
     return { ...observation, id: randomUUID(), name: observation.type + number, actions: discoveryElementActions[observation.type] };
   });
-  return { status: report.status, elements, limitations: report.limitations, observedAt: report.observedAt,
-    requestedPageMatched: report.pageFingerprint === report.requestedPageFingerprint };
+  return { status: report.status, elements, limitations: report.limitations, observedAt: report.observedAt, requestedPageMatched };
 }
 
 /** Transient, explicitly requested review material. Never part of a saved report. */
@@ -521,16 +525,42 @@ export async function readPinnedDiscoveryIdentity(page: Page, target: ElementHan
     return flowIdentityFingerprint(url, observed.evidence);
 }
 
+type DocumentInventory = Extract<Awaited<ReturnType<typeof inspectDiscoveryDocument>>, { kind: "inventory" }>;
+
+function elementInventory(snapshot: DocumentInventory, url: string) {
+  return snapshot.elementResults.map((element, index) => {
+    const evidence = snapshot.identityEvidence[index];
+    return evidence ? { ...element, identityFingerprint: flowIdentityFingerprint(url, evidence) } : element;
+  });
+}
+
+function inventoryLimitations(snapshot: DocumentInventory) {
+  const limitations: string[] = [];
+  if (snapshot.truncated) limitations.push("Inventory limit reached; additional elements may exist.");
+  if (snapshot.locatorLimited) limitations.push("Some controls exceeded the locator bounds.");
+  if (snapshot.frames) limitations.push("Child frames are not traversed.");
+  if (snapshot.shadows) limitations.push("Open shadow roots are detected but not traversed; closed roots are not observable.");
+  return limitations;
+}
+
+/** Observe a live, already restricted flow page without navigation or interaction. */
+export async function scanLivePageElements(page: Page, expectedURL: string) {
+  const snapshot = await inspectDiscoveryDocument(page, true);
+  if (snapshot.kind !== "inventory" || snapshot.url !== expectedURL || page.url() !== expectedURL)
+    throw Error("Page changed during discovery.");
+  const limitations = inventoryLimitations(snapshot);
+  return presentElementScan(elementInventory(snapshot, expectedURL), {
+    status: limitations.length ? "partial" : "observed", limitations, observedAt: new Date().toISOString(),
+  }, true);
+}
+
 /** Shared bounded structural inventory; no DOM interaction or model call. */
 async function inventoryPage(page:Page,report:ApplicationDiscovery,expectedURL:string,reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[]):Promise<void>{
       const snapshot=await inspectDiscoveryDocument(page, elements!==undefined);
       if(snapshot.kind!=="inventory")throw Error("Page inventory unavailable.");
       if(snapshot.url!==expectedURL||page.url()!==expectedURL)throw Error("Page changed during discovery.");
       report.scannedNodes=snapshot.count;report.frameCount=snapshot.frames;report.openShadowRootCount=snapshot.shadows;
-      elements?.push(...snapshot.elementResults.map((element, index) => {
-        const evidence = snapshot.identityEvidence[index];
-        return evidence ? { ...element, identityFingerprint: flowIdentityFingerprint(expectedURL, evidence) } : element;
-      }));
+      if (elements) elements.push(...elementInventory(snapshot, expectedURL));
       report.controls=snapshot.controls.map(({name,href,...control},index)=>{
         let link:DiscoveredControl["link"];
         if(href){
@@ -552,10 +582,7 @@ async function inventoryPage(page:Page,report:ApplicationDiscovery,expectedURL:s
           reviewCandidates.push({controlIndex:index,name:c.name,kind:c.kind});
         }
       }
-      if(snapshot.truncated)report.limitations.push("Inventory limit reached; additional elements may exist.");
-      if(snapshot.locatorLimited)report.limitations.push("Some controls exceeded the locator bounds.");
-      if(snapshot.frames)report.limitations.push("Child frames are not traversed.");
-      if(snapshot.shadows)report.limitations.push("Open shadow roots are detected but not traversed; closed roots are not observable.");
+      report.limitations.push(...inventoryLimitations(snapshot));
       if(report.blockedRequests)report.limitations.push("Some browser requests were blocked by the discovery policy.");
       if(report.pageErrors)report.limitations.push("Page JavaScript errors were observed.");
       report.stateFingerprint=hash(JSON.stringify(report.controls));

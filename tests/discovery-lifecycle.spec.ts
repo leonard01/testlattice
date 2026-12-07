@@ -38,6 +38,40 @@ test.describe("Discovery full UI lifecycle", () => {
   test.describe("bundled Discovery fixture", () => {
     const fixture = () => createDiscoveryElementsFixture(undefined, false, () => true);
 
+    test("dynamic-elements · discover a delayed field and replay the explicitly authored interaction @sanity", async ({ page, browser }) => {
+      const app = fixture();
+      try {
+        await exerciseDiscoveryLifecycle(page, browser, {
+          id: "dynamic-elements", url: `${await listenOnLoopback(app)}/dynamic-elements`,
+          controls: { "#show-extra": "Reveal fields", "#later-action": "Continue editing",
+            "#existing-detail": "Saved detail", "#original-target": "Review draft" },
+          steps: [click("#show-extra"), click("#later-action"), fill("#late-note", "Same-page evidence")],
+          state: { "#extra-status": "Extra fields ready", "#late-note": "Same-page evidence", "#later-status": "Later action ran" },
+          effects: [{ selector: "#show-extra", event: "click", value: "Reveal fields" },
+            { selector: "#later-action", event: "click", value: "Continue editing" }, valueEffect("#late-note", "Same-page evidence")],
+          discovery: { after: 1, target: "#late-note", label: "Additional note", alias: "Discovered note",
+            state: { "#extra-status": "Extra fields ready", "#late-note": "", "#later-status": "Waiting for later action" } }, restartBeforeHistory: true,
+        });
+      } finally { await closeFixture(app); }
+    });
+
+    test("delayed discovery · use a five-second Rescan and replay with explicit readiness evidence", async ({ page, browser }) => {
+      const app = fixture();
+      try {
+        await exerciseDiscoveryLifecycle(page, browser, {
+          id: "delayed-discovery", url: `${await listenOnLoopback(app)}/delayed-discovery`,
+          controls: { "#show-extra": "Reveal fields", "#later-action": "Continue editing",
+            "#existing-detail": "Saved detail", "#original-target": "Review draft" },
+          steps: [click("#show-extra"), click("#later-action"), text("Extra fields ready"), fill("#late-note", "Delayed note evidence")],
+          state: { "#extra-status": "Extra fields ready", "#late-note": "Delayed note evidence", "#later-status": "Later action ran" },
+          effects: [{ selector: "#show-extra", event: "click", value: "Reveal fields" },
+            { selector: "#later-action", event: "click", value: "Continue editing" }, valueEffect("#late-note", "Delayed note evidence")],
+          discovery: { after: 1, target: "#late-note", label: "Additional note", alias: "Late note", windowMs: 5000,
+            state: { "#extra-status": "Extra fields ready", "#late-note": "", "#later-status": "Waiting for later action" } }, restartBeforeHistory: true,
+        });
+      } finally { await closeFixture(app); }
+    });
+
     test("element-identification · select the intended Save button and replay its distinct effect", async ({ page, browser }) => {
       const app = fixture();
       try {

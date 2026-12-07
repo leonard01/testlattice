@@ -20,13 +20,13 @@ async function close(server: Server) {
   await new Promise<void>(resolve => server.close(() => resolve()));
 }
 
-type Variant = "original" | "missing" | "disabled" | "password" | "credential-form" | "navigation" | "history" | "popup" | "redirect" | "external" | "unavailable" | "deferred" | "toast-only" | "missing-area" | "duplicate-area" | "non-heading";
+type Variant = "original" | "missing" | "delayed-replacement" | "disabled" | "password" | "credential-form" | "navigation" | "history" | "popup" | "redirect" | "external" | "unavailable" | "deferred" | "toast-only" | "missing-area" | "duplicate-area" | "partial-area" | "non-heading" | "with-frame" | "timed-absent" | "timed-late" | "timed-never" | "timed-replacement" | "timed-duplicate";
 
 type NativeVariant = "original" | "duplicate-option" | "multiple-select" | "disabled-radio" | "tight-range";
-type FlowStepInput = { id: string; action: string; elementId?: string; afterStepId?: string; value?: string; region?: SavedTextRegion };
+type FlowStepInput = { id: string; action: string; elementId?: string; afterStepId?: string; value?: string; region?: SavedTextRegion; timeoutMs?: number; waitForNextMs?: number };
 
 async function fixture(browser: Browser, request: APIRequestContext, { nativeControls = false, visibleText = false, regionalText = false,
-  headingText = false, navigationLink = false, privateAreas = false } = {}) {
+  headingText = false, navigationLink = false, privateAreas = false, slowTarget = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), "manual-flow-verification-"));
   const events: string[] = [], visits: string[] = [];
   let variant: Variant = "original", providerCalls = 0, redirectedRequests = 0;
@@ -68,18 +68,21 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
       variant === "history" ? "history.pushState({}, '', '#away')" :
       variant === "popup" ? "window.open('/outside')" :
       variant === "deferred" ? "document.querySelectorAll('[data-deferred]').forEach(e => { e.disabled = false; e.readOnly = false; }); record('enabled')" :
-      headingText ? "showDetails()" :
+      slowTarget ? "scheduleField()" : headingText ? "showDetails()" :
       visibleText || regionalText ? "addVisibleText(document.getElementById('field').value)" : "record('middle:' + document.getElementById('field').value)";
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.end(`<!doctype html><main>
       <form onsubmit="return false"><input id="field" type="${variant === "password" ? "password" : "text"}"
-        oninput="record('input:' + this.value)">
+        ${slowTarget ? "disabled readonly" : ""}
+        oninput="record('input:' + this.value)${variant === "delayed-replacement" ? "; setTimeout(replaceMiddle, 120)" : ""}">
         ${variant === "credential-form" ? '<input type="text" autocomplete="one-time-code">' : ""}
       </form>
-      <section>${variant === "missing" ? "<p>Removed</p>" : `<button ${variant === "disabled" ? "disabled" : ""} onclick="${action}">Middle</button>`}</section>
+      <section>${variant === "missing" || variant === "delayed-replacement" ? "<p>Removed</p>" : `<button ${variant === "disabled" ? "disabled" : ""} onclick="${action}">Middle</button>`}</section>
       <input id="complete-task" type="checkbox" onchange="record('check:' + this.checked)">
       <aside><button onclick="record('alternative:' + document.getElementById('field').value)">Alternative</button></aside>
       ${navigationLink ? `<a href="/outside" onclick="record('navigation link clicked')">Open another page</a>` : ""}
+      ${variant === "with-frame" ? '<iframe srcdoc="<button>Uninspected frame control</button>"></iframe>' : ""}
+      ${slowTarget ? '<output id="delayed-status" role="status" aria-label="Readiness">Preparing</output>' : ""}
       ${nativeControls ? `<section>
         <select id="delivery" ${nativeVariant === "multiple-select" ? "multiple" : ""} onchange="record('delivery:' + this.value)">
           <option value="regular">Standard</option><option value="quick">Express</option>
@@ -114,6 +117,44 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
         <input id="deferred-check" data-deferred type="checkbox" disabled onchange="record('newcheck:' + this.checked)">
       </div>` : ""}
       </main><script>
+        ${slowTarget ? `
+        const field = document.getElementById('field');
+        const form = field.form;
+        const variant = ${JSON.stringify(variant)};
+        if (variant === 'timed-absent') field.remove();
+        function scheduleField() {
+          record('scheduled');
+          if (variant === 'timed-never') return;
+          if (variant === 'timed-replacement') {
+            setTimeout(() => {
+              const replacement = field.cloneNode();
+              replacement.disabled = replacement.readOnly = false;
+              field.replaceWith(replacement);
+              record('replaced');
+            }, 500);
+            return;
+          }
+          if (variant === 'timed-duplicate') {
+            setTimeout(() => {
+              form.append(field.cloneNode());
+              record('duplicated');
+            }, 500);
+            return;
+          }
+          setTimeout(() => {
+            field.disabled = field.readOnly = false;
+            if (!field.isConnected) form.append(field);
+            document.getElementById('delayed-status').textContent = 'Delayed control ready';
+            record('ready');
+          }, variant === 'timed-late' ? 6000 : 2600);
+        }
+        ` : ""}
+        function replaceMiddle() {
+          const replacement = document.createElement('button');
+          replacement.textContent = 'Different action';
+          replacement.onclick = () => record('replacement clicked');
+          document.querySelector('main > section').replaceChildren(replacement);
+        }
         function showDetails() {
           setTimeout(() => {
             for (const id of ${JSON.stringify(variant === "non-heading" ? ["paragraph", "toast"] : ["details"])})
@@ -130,6 +171,11 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
             if (${variant !== "missing-area"}) {
               const list = document.createElement('ul');
               list.setAttribute('aria-labelledby', 'tasks-title');
+              if (${variant === "partial-area"}) for (let index = 0; index < 270; index++) {
+                const sample = document.createElement('li');
+                sample.textContent = 'Existing item ' + index;
+                list.append(sample);
+              }
               if (${variant !== "toast-only"}) list.append(item);
               document.getElementById('task-area').append(list);
               if (${variant === "duplicate-area"}) document.getElementById('task-area').append(list.cloneNode(true));
@@ -189,6 +235,278 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
     },
   };
 }
+
+test("an explicit step timeout is reviewed and pinned through verification and approved execution", async ({ page, browser, request }) => {
+  test.setTimeout(90_000);
+  const f = await fixture(browser, request, { slowTarget: true });
+  try {
+    const click = f.step("button1", "click");
+    const fill = f.step("textbox1", "fill", "Timed note");
+    const saved = await f.save([click, fill]);
+    const flow = saved.flows[0];
+    const selection = { url: f.url, id: flow.id, expectedRevision: saved.revision, expectedElementRevision: 1 };
+    const verify = () => f.post("manual-discovery-flows/verify", selection).then(response => response.json());
+    f.variant("timed-never");
+    const baseline = await verify();
+    expect(baseline.steps[1]).toMatchObject({ status: "failed" });
+    expect(f.events).toEqual(["scheduled"]);
+
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
+    await button("Create/Edit Flows").click();
+    await page.getByLabel("Saved flow", { exact: true }).selectOption(flow.id);
+    const help = button("About Rescan after step 1");
+    await expect(help.locator("..").getByRole("button", { name: "Rescan after step 1", exact: true })).toBeVisible();
+    await help.press("Enter");
+    await expect(help).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("dialog", { name: "Run step 1 and scan for elements" })).toBeHidden();
+    expect(f.events).toEqual(["scheduled"]);
+    await help.press("Enter");
+    await expect(button("Timing for step 2")).toBeVisible();
+    const stepRows = page.getByRole("table", { name: "Flow steps" }).locator("tbody tr");
+    await expect(stepRows).toHaveCount(2);
+    await button("Timing for step 2").click();
+    await expect(stepRows).toHaveCount(3);
+    const timeout = page.getByLabel("Step 2 timeout", { exact: true });
+    await expect(timeout).toHaveValue("");
+    await expect(timeout).toBeFocused();
+    await timeout.selectOption("5000");
+    await expect(page.getByText("5 s timeout", { exact: true })).toBeVisible();
+    await timeout.press("Escape");
+    await expect(button("Timing for step 2")).toBeFocused();
+    await expect(stepRows).toHaveCount(2);
+    const [written] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/save")), button("Save flow").click(),
+    ]);
+    expect(written.ok()).toBe(true);
+    const timed = await written.json();
+    expect(timed.flows[0].steps[1]).toMatchObject({ timeoutMs: 5000 });
+    selection.expectedRevision = timed.revision;
+    f.variant("original");
+    expect((await verify()).steps[1]).toMatchObject({ status: "passed" });
+    expect(f.events).toEqual(["scheduled", "ready", "input:Timed note"]);
+
+    const testName = "Approved timed interaction";
+    await button("New Test").click();
+    await page.locator("#test-name").fill(testName);
+    await page.locator("#base-url").fill(f.url);
+    await page.getByLabel("Saved flow to reuse").selectOption(flow.id);
+    const [draftResponse] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/saved-flow-tests/draft")), button("Generate draft").click(),
+    ]);
+    const draft = await draftResponse.json();
+    expect(draft.flowSource.steps[1]).toMatchObject({ id: fill.id, timeoutMs: 5000 });
+    await expect(page.locator("#step-list").getByText("5 s timeout", { exact: true })).toBeVisible();
+    await button("Approve all steps").click();
+    const [savedTest] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/saved-flow-tests/approve")), button("Save Test").click(),
+    ]);
+    expect(savedTest.ok()).toBe(true);
+    const approved = await savedTest.json();
+
+    const edited = await f.save([click, { ...fill, timeoutMs: 1000 }], { id: flow.id, expectedRevision: timed.revision });
+    selection.expectedRevision = edited.revision;
+    f.variant("original");
+    expect((await verify()).steps[1]).toMatchObject({ status: "failed", reason: expect.stringMatching(/still disabled after 1 second/) });
+    expect(f.events).toEqual(["scheduled"]);
+
+    await f.restart();
+    f.variant("timed-absent");
+    const closed = f.awaitContextClose();
+    const response = await f.post("run", { id: approved.id, baseURL: f.url, timeoutMs: 1000 });
+    expect(response.ok()).toBe(true);
+    const job = await response.json();
+    await closed;
+    const resultURL = f.reviewURL + "/api/runs/" + job.id;
+    await expect.poll(async () => (await request.get(resultURL).then(result => result.json())).report?.status).toBe("passed");
+    expect(f.events).toEqual(["scheduled", "ready", "input:Timed note"]);
+  } finally { await f.close(); }
+});
+
+test("Wait for next step is reviewed and pinned in an approved test", async ({ page, browser, request }) => {
+  test.setTimeout(90_000);
+  const f = await fixture(browser, request, { slowTarget: true });
+  try {
+    const click = f.step("button1", "click");
+    const fill = f.step("textbox1", "fill", "Reviewed next-step wait");
+    const baseline = await f.save([click, fill]);
+    const flowId = baseline.flows[0].id;
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
+    await button("Create/Edit Flows").click();
+    await page.getByLabel("Saved flow", { exact: true }).selectOption(flowId);
+    const toggle = button("Wait for next step after step 1");
+    const help = button("About Wait for next step after step 1");
+    await expect(help.locator("..").getByRole("button", { name: "Wait for next step after step 1", exact: true })).toBeVisible();
+    await help.press("Enter");
+    await expect(help).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByText(/Continue as soon as it is ready/)).toBeVisible();
+    await help.press("Enter");
+    expect(f.events).toEqual([]);
+    await toggle.click();
+    const wait = page.getByLabel("Maximum wait after step 1", { exact: true });
+    await expect(wait).toBeFocused();
+    await wait.selectOption("5000");
+    await wait.press("Escape");
+    await expect(toggle).toBeFocused();
+    const [written] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/save")), button("Save flow").click(),
+    ]);
+    expect(written.ok()).toBe(true);
+    const saved = await written.json();
+    expect(saved.flows[0].steps).toEqual([{ ...click, waitForNextMs: 5000 }, fill]);
+    const [verified] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/verify")), button("Verify with test run").click(),
+    ]);
+    expect((await verified.json()).status).toBe("passed");
+    expect(f.events).toEqual(["scheduled", "ready", "input:Reviewed next-step wait"]);
+
+    const testName = "Approved next-step wait";
+    await button("New Test").click();
+    await page.locator("#test-name").fill(testName);
+    await page.locator("#base-url").fill(f.url);
+    await page.getByLabel("Saved flow to reuse").selectOption(flowId);
+    const [draftResponse] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/saved-flow-tests/draft")), button("Generate draft").click(),
+    ]);
+    const draft = await draftResponse.json();
+    expect(draft.flowSource.steps[0]).toMatchObject({ id: click.id, waitForNextMs: 5000 });
+    await expect(page.locator("#step-list").getByText("Up to 5 s for next step", { exact: true })).toBeVisible();
+    await button("Approve all steps").click();
+    const [approvedResponse] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/saved-flow-tests/approve")), button("Save Test").click(),
+    ]);
+    expect(approvedResponse.ok()).toBe(true);
+    const approved = await approvedResponse.json();
+    await f.save([{ ...click, waitForNextMs: 1000 }, fill], { id: flowId, expectedRevision: saved.revision });
+
+    f.variant("timed-absent");
+    const closed = f.awaitContextClose();
+    const run = await f.post("run", { id: approved.id, baseURL: f.url, timeoutMs: 1000 });
+    expect(run.ok()).toBe(true);
+    const job = await run.json();
+    await closed;
+    await expect.poll(async () => (await request.get(`${f.reviewURL}/api/runs/${job.id}`).then(r => r.json())).report?.status).toBe("passed");
+    expect(f.events).toEqual(["scheduled", "ready", "input:Reviewed next-step wait"]);
+  } finally { await f.close(); }
+});
+
+test("Wait for next step stops on readiness and respects the exact text and its budget", async ({ browser, request }) => {
+  const f = await fixture(browser, request, { slowTarget: true });
+  try {
+    const click = f.step("button1", "click");
+    const check = { id: randomUUID(), action: "find-text", value: "Delayed control ready",
+      region: { alias: "Readiness", locator: { by: "id", kind: "status", value: "delayed-status" } } } as const;
+    const readyButton = f.step("button2", "click");
+    expect((await f.post("manual-discovery-flows/save", { url: f.url, name: "Invalid wait", expectedRevision: 0,
+      steps: [{ ...click, waitForNextMs: 16000 }, check] })).status()).toBe(400);
+    let saved = await f.save([{ ...click, waitForNextMs: 1000 }, check]);
+    const id = saved.flows[0].id;
+    const verify = () => f.post("manual-discovery-flows/verify", { url: f.url, id,
+      expectedRevision: saved.revision, expectedElementRevision: 1 }).then(response => response.json());
+    expect((await verify()).steps[1]).toMatchObject({ status: "failed", expected: check.value,
+      flowText: { scope: "Readiness", evidence: { count: 0 } } });
+    expect(f.events).toEqual(["scheduled"]);
+    f.variant("original");
+    saved = await f.save([{ ...click, waitForNextMs: 5000 }, check], { id, expectedRevision: saved.revision });
+    expect((await verify()).steps[1]).toMatchObject({ status: "passed", expected: check.value,
+      flowText: { scope: "Readiness", evidence: { count: 1 } } });
+    expect(f.events).toEqual(["scheduled", "ready"]);
+    f.variant("original");
+    saved = await f.save([{ ...click, waitForNextMs: 15000 }, readyButton], { id, expectedRevision: saved.revision });
+    expect((await verify()).status).toBe("passed");
+    expect(f.events).toEqual(["scheduled", "alternative:"]);
+    f.variant("original");
+    const fill = f.step("textbox1", "fill", "Must remain untouched");
+    saved = await f.save([{ ...click, waitForNextMs: 5000 }, { ...fill, timeoutMs: 1000 }], { id, expectedRevision: saved.revision });
+    expect((await verify()).steps[1]).toMatchObject({ status: "failed", reason: expect.stringMatching(/still disabled after 1 second/) });
+    expect(f.events).toEqual(["scheduled"]);
+  } finally { await f.close(); }
+});
+
+test("Run Tests timeout waits for a delayed default-timed step in an approved flow", async ({ page, browser, request }) => {
+  test.setTimeout(90_000);
+  const f = await fixture(browser, request, { slowTarget: true });
+  try {
+    const click = f.step("button1", "click");
+    const fill = f.step("textbox1", "fill", "Delayed run note");
+    const saved = await f.save([click, fill]);
+    const testName = "Approved flow with default step timing";
+    const generated = await f.post("saved-flow-tests/draft", { url: f.url, id: saved.flows[0].id,
+      expectedRevision: saved.revision, expectedElementRevision: 1, testName });
+    expect(generated.ok()).toBe(true);
+    const draft = await generated.json();
+    const approval = await f.post("saved-flow-tests/approve", { draftId: draft.draftId, testName,
+      approvedStepIds: draft.definition.steps.map(({ id }: { id: string }) => id) });
+    expect(approval.ok()).toBe(true);
+    const { id } = await approval.json();
+    await page.goto(f.reviewURL);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const outcomes = [];
+    const cases = [[5000, "timed-absent", true], [5000, "timed-late", false],
+      [10000, "timed-late", true], [15000, "original", true]] as const;
+    for (const [timeout, variant] of cases) {
+      f.variant(variant);
+      await button("Run Tests").click();
+      const run = page.getByRole("region", { name: "Run Tests", exact: true });
+      await run.getByLabel("Test suite (website URL)", { exact: true }).selectOption(new URL(f.url).origin);
+      await run.getByLabel("Test", { exact: true }).selectOption(id);
+      await expect(run.getByText("Saved element steps set to Default use this timeout.", { exact: false })).toBeVisible();
+      await run.getByLabel("Step timeout (also used for batch runs)", { exact: true }).selectOption(String(timeout));
+      const [started] = await Promise.all([
+        page.waitForResponse(response => response.url().endsWith("/api/run")), button("Run selected test").click(),
+      ]);
+      expect(started.ok()).toBe(true);
+      expect(started.request().postDataJSON()).toMatchObject({ id, timeoutMs: timeout });
+      const job = await started.json();
+      const url = `${f.reviewURL}/api/runs/${job.id}`;
+      const result = await page.waitForResponse(async response => response.url() === url && (await response.json()).state === "finished").then(response => response.json());
+      const { status, error } = result.report.steps[1];
+      outcomes.push({ timeout, status, error, effects: [...f.events] });
+    }
+    expect(outcomes).toEqual(cases.map(([timeout, , passed]) => ({ timeout,
+      status: passed ? "passed" : "execution-error",
+      error: passed ? undefined : "The saved target was still disabled after 5 seconds.",
+      effects: passed ? ["scheduled", "ready", "input:Delayed run note"] : ["scheduled"],
+    })));
+  } finally { await f.close(); }
+});
+
+test("a timed interaction rejects duplicates and same-position replacements before input", async ({ browser, request }) => {
+  const f = await fixture(browser, request, { slowTarget: true });
+  try {
+    const click = f.step("button1", "click");
+    const fill = { ...f.step("textbox1", "fill", "Must not be entered"), timeoutMs: 5000 };
+    for (const timeoutMs of [0, 2000, 5001, 16000, "5000", null]) {
+      const invalid = await f.post("manual-discovery-flows/save", { url: f.url, name: "Invalid timeout", expectedRevision: 0,
+        steps: [click, { ...fill, timeoutMs }] });
+      expect(invalid.status()).toBe(400);
+    }
+    const assertion = { id: randomUUID(), action: "find-text", value: "Expected", timeoutMs: 5000 };
+    expect((await f.post("manual-discovery-flows/save", { url: f.url, name: "Assertion timeout", expectedRevision: 0,
+      steps: [assertion] })).status()).toBe(400);
+    const saved = await f.save([click, fill]);
+    for (const [variant, effect] of [["timed-replacement", "replaced"], ["timed-duplicate", "duplicated"]] as const) {
+      await test.step(variant, async () => {
+        f.variant(variant);
+        const response = await f.post("manual-discovery-flows/verify", {
+          url: f.url, id: saved.flows[0].id, expectedRevision: saved.revision, expectedElementRevision: 1,
+        });
+        expect(response.ok()).toBe(true);
+        // The duplicate can be detected by the identity check even if the structural selector still matches one position.
+        const reason = variant === "timed-duplicate" ? /identity could not be confirmed|matched more than one element/ : /identity could not be confirmed/;
+        expect((await response.json()).steps[1]).toMatchObject({ status: "failed", reason: expect.stringMatching(reason) });
+        expect(f.events).toEqual(["scheduled", effect]);
+      });
+    }
+  } finally { await f.close(); }
+});
 
 test("find exact visible native heading text in a flow and an approved saved test @sanity", async ({ page, browser, request }) => {
   test.setTimeout(90_000);
@@ -359,6 +677,200 @@ test("cancelling assertion refinement closes the fresh browser context", async (
       headers: { "Content-Type": "application/json" }, signal: cancellation.signal,
       body: JSON.stringify({ url: f.url, expectedRevision: 0, expectedElementRevision: 1,
         stepId: check.id, steps: [f.step("textbox1", "fill", "Should not be entered"), check] }),
+    }).catch((error: Error) => error);
+    await entered;
+    cancellation.abort();
+    expect(await inspection).toMatchObject({ name: "AbortError" });
+    await closed;
+    f.resumePage();
+    expect(f.events).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test("post-step discovery requires confirmation, refuses failed prefixes and reports incomplete coverage", async ({ browser, request }) => {
+  const f = await fixture(browser, request, { regionalText: true });
+  try {
+    const click = f.step("button1", "click");
+    const prefix = { url: f.url, expectedRevision: 0, expectedElementRevision: 1, stepId: click.id, steps: [click], confirmed: true };
+    const discover = (payload = prefix) => f.post("manual-discovery-flows/discover", payload);
+    const initialContexts = f.contexts();
+    expect((await discover({ ...prefix, confirmed: false })).status()).toBe(400);
+    expect((await discover({ ...prefix, steps: [click, f.step("button2", "click")] })).status()).toBe(400);
+    expect((await discover({ ...prefix, expectedElementRevision: 0 })).status()).toBe(409);
+    expect(f.contexts()).toBe(initialContexts);
+    for (const [variant, error] of [["missing", /target was not found/], ["navigation", /leave or reload/]] as const) {
+      f.variant(variant);
+      const result = await (await discover()).json();
+      expect(result).toMatchObject({ status: "failed", error: expect.stringMatching(error), elements: [] });
+      expect(result).not.toHaveProperty("scanId");
+      expect(f.visits).toEqual(["/flow"]);
+      expect(f.events).toEqual([]);
+    }
+    f.variant("with-frame");
+    const partial = await (await discover()).json();
+    expect(partial).toMatchObject({ status: "partial", limitations: expect.arrayContaining(["Child frames are not traversed."]) });
+    expect(JSON.stringify(partial.elements)).not.toContain("Uninspected frame control");
+    expect(partial).not.toHaveProperty("scanId");
+    expect(f.counts()).toEqual({ providerCalls: 0, redirectedRequests: 0 });
+  } finally { await f.close(); }
+});
+
+test("a catalog change during Rescan prevents stale results from becoming saveable", async ({ browser, request }) => {
+  const f = await fixture(browser, request);
+  try {
+    const click = f.step("button1", "click");
+    const reachedPage = f.pauseNextPage();
+    const observing = f.post("manual-discovery-flows/discover", {
+      url: f.url, expectedRevision: 0, expectedElementRevision: 1, stepId: click.id, steps: [click], confirmed: true, windowMs: 5000,
+    });
+    await reachedPage;
+    let refreshed;
+    try {
+      const rename = await f.post("discovery-elements/rename", { url: f.url, expectedRevision: 1,
+        id: f.step("textbox1", "fill").elementId, name: "Renamed while replaying" });
+      expect(rename.ok()).toBe(true);
+      refreshed = await rename.json();
+    } finally { f.resumePage(); }
+    const outdated = await observing;
+    expect(outdated.status()).toBe(409);
+    const conflict = await outdated.json();
+    expect(conflict.category).toBe("discovery-snapshot-stale");
+    expect(conflict).not.toHaveProperty("scanId");
+    expect(f.events).toEqual(["middle:"]);
+    expect(await (await f.post("discovery-elements/recall", { url: f.url })).json()).toEqual(refreshed);
+    expect(f.counts()).toEqual({ providerCalls: 0, redirectedRequests: 0 });
+  } finally { await f.close(); }
+});
+
+test("Rescan rejects invalid windows and observes for the 15-second limit without replaying the prefix", async ({ browser, request }) => {
+  test.setTimeout(45_000);
+  const f = await fixture(browser, request);
+  try {
+    const click = f.step("button1", "click");
+    const prefix = { url: f.url, expectedRevision: 0, expectedElementRevision: 1, stepId: click.id, steps: [click], confirmed: true };
+    const contexts = f.contexts();
+    for (const windowMs of [0, -1000, 1500, 16_000, "5000", null]) {
+      const response = await f.post("manual-discovery-flows/discover", { ...prefix, windowMs });
+      expect(response.status()).toBe(400);
+      expect(await response.json()).toMatchObject({ error: expect.stringContaining("1 to 15 whole seconds") });
+    }
+    expect(f.events).toEqual([]);
+    expect(f.contexts()).toBe(contexts);
+    const response = await f.post("manual-discovery-flows/discover", { ...prefix, windowMs: 15_000 });
+    expect(response.ok()).toBe(true);
+    const observed = await response.json();
+    expect(observed).toMatchObject({ stable: true, status: "observed", windowMs: 15000 });
+    expect(observed.observedForMs).toBeGreaterThanOrEqual(14_900);
+    expect(observed.observedForMs).toBeLessThan(16_000);
+    expect(f.events).toEqual(["middle:"]);
+    expect(f.visits).toEqual(["/flow"]);
+    expect(f.contexts()).toBe(contexts + 1);
+  } finally { await f.close(); }
+});
+
+test("the Rescan preview fits both themes and cancellation during observation releases the browser", async ({ page, browser, request }) => {
+  const f = await fixture(browser, request);
+  try {
+    const stored = await f.save([f.step("button1", "click")]);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
+    await button("Create/Edit Flows").click();
+    await page.getByLabel("Saved flow", { exact: true }).selectOption(stored.flows[0].id);
+    const rescan = button("Rescan after all steps");
+    const preview = page.getByRole("dialog", { name: "Run step 1 and scan for elements" });
+    const window = preview.getByLabel("Rescan observation window", { exact: true });
+    for (const theme of ["light", "dark"]) {
+      await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
+      await rescan.click();
+      await expect(window).toHaveValue("1000");
+      await expect(window.locator("option")).toHaveText(["1 second (default)", "3 seconds", "5 seconds", "10 seconds", "15 seconds"]);
+      expect(await preview.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+      await window.selectOption("15000");
+      await button("Cancel").click();
+      await expect(rescan).toBeFocused();
+    }
+    expect(f.events).toEqual([]);
+    const closed = f.awaitContextClose();
+    await rescan.click();
+    await window.selectOption("15000");
+    await button("Run and scan").click();
+    await expect.poll(() => f.events).toEqual(["middle:"]);
+    await expect(page.getByText(/then observing the page for 15 s/)).toBeVisible();
+    await button("Cancel discovery").click();
+    await closed;
+    await expect(rescan).toBeFocused();
+    await expect(page.getByRole("region", { name: /^Rescan after step/ })).toBeHidden();
+    await rescan.click();
+    const [fresh] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/discover")), button("Run and scan").click(),
+    ]);
+    expect(await fresh.json()).toMatchObject({ status: "observed", windowMs: 1000 });
+    expect(f.events).toEqual(["middle:", "middle:"]);
+    expect(f.visits).toEqual(["/flow", "/flow"]);
+  } finally { await f.close(); }
+});
+
+test("Rescan preserves a working copy when the selected saved flow changed elsewhere", async ({ page, browser, request }) => {
+  const f = await fixture(browser, request);
+  try {
+    const fill = f.step("textbox1", "fill", "Original value");
+    const saved = await f.save([fill]);
+    const selectedFlow = saved.flows[0];
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
+    await button("Create/Edit Flows").click();
+    await page.getByLabel("Saved flow", { exact: true }).selectOption(selectedFlow.id);
+    const workingValue = page.getByLabel("Step 1 value", { exact: true });
+    await workingValue.fill("Working draft value");
+    const concurrent = await f.save([{ ...fill, value: "Changed elsewhere" }], { id: selectedFlow.id, expectedRevision: saved.revision });
+    const contexts = f.contexts();
+    await button("Rescan after all steps").click();
+    const [conflict] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/discover")), button("Run and scan").click(),
+    ]);
+    expect(conflict.status()).toBe(409);
+    expect(await conflict.json()).toMatchObject({ category: "discovery-snapshot-stale" });
+    await button("Refresh saved items").click();
+    const copy = button("Keep draft as new flow");
+    await expect(copy).toBeVisible();
+    await expect(workingValue).toHaveValue("Working draft value");
+    await copy.click();
+    await expect(button("Rescan after all steps")).toBeFocused();
+    await expect(page.getByLabel("Saved flow", { exact: true })).toHaveValue("");
+    await expect(page.locator("#manual-flow-name")).toHaveValue("Synthetic flow (copy)");
+    await expect(workingValue).toHaveValue("Working draft value");
+    expect(f.contexts()).toBe(contexts);
+    expect(f.events).toEqual([]);
+    const [response] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/save")), button("Save flow").click(),
+    ]);
+    expect(response.ok()).toBe(true);
+    const written = await response.json();
+    expect(written.flows).toHaveLength(2);
+    expect(written.flows[0]).toEqual(concurrent.flows[0]);
+    expect(written.flows[1]).toMatchObject({ name: "Synthetic flow (copy)", steps: [{ ...fill, value: "Working draft value" }] });
+    expect(written.flows[1].id).not.toBe(selectedFlow.id);
+  } finally { await f.close(); }
+});
+
+test("cancelling post-step discovery closes its browser context before prefix effects", async ({ browser, request }) => {
+  const f = await fixture(browser, request);
+  try {
+    const click = f.step("button1", "click");
+    const entered = f.pauseNextPage();
+    const closed = f.awaitContextClose();
+    const cancellation = new AbortController();
+    const inspection = fetch(f.reviewURL + "/api/manual-discovery-flows/discover", {
+      method: "POST", signal: cancellation.signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: f.url, expectedRevision: 0, expectedElementRevision: 1,
+        stepId: click.id, steps: [click], confirmed: true }),
     }).catch((error: Error) => error);
     await entered;
     cancellation.abort();
@@ -570,7 +1082,6 @@ test("choose a dynamically rendered results area and reject the same text in a t
     const region = { alias: "Task list", locator: { by: "label", kind: "list", value: "Tasks" } };
     expect(scoped.flows[0].steps[2]).toEqual({ ...check, value: "Review report", region });
     const scopedSelection = { ...selection, expectedRevision: scoped.revision };
-    const verify = async () => (await f.post("manual-discovery-flows/verify", scopedSelection)).json();
     await Promise.all([
       page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/recall")),
       button("Create/Edit Flows").click(),
@@ -590,10 +1101,17 @@ test("choose a dynamically rendered results area and reject the same text in a t
     expect(f.events).toContain("added:Review report");
     for (const [variant, reason] of [["missing-area", "not found"], ["duplicate-area", "More than one area"]] as const) {
       f.variant(variant);
-      const failed = await verify();
+      const failed = await verifyFlow();
       expect(failed.steps[2].reason).toContain(reason);
       expect(failed).not.toHaveProperty("textObservation");
+      const detail = page.locator("#manual-flow-run-steps li[data-first-failure] details");
+      await expect(detail).toHaveAttribute("open", "");
+      await expect(detail.getByText("Observed: No matching-text evidence recorded.", { exact: true })).toBeVisible();
     }
+    f.variant("partial-area");
+    const partial = await verifyFlow();
+    expect(partial.steps[2].flowText.evidence).toEqual({ count: 0, partial: true });
+    await expect(page.getByText("Observed: Partial capture · 0 exact matches recorded.", { exact: true })).toBeVisible();
 
     const draft = await f.post("saved-flow-tests/draft", { ...scopedSelection, testName: "List outcome test" });
     expect(draft.ok()).toBe(true);
@@ -682,6 +1200,70 @@ test("History preserves the executed scope and opens the current assertion witho
   } finally { await f.close(); }
 });
 
+test("long Find text expectations stay within the verification and observation panels in both themes @sanity", async ({ page, browser, request }) => {
+  const f = await fixture(browser, request, { visibleText: true });
+  try {
+    const expected = "Expected — 東京 🧪 " + "X".repeat(320);
+    const saved = await f.save([{ id: randomUUID(), action: "find-text", value: expected }]);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
+    await button("Create/Edit Flows").click();
+    await page.getByLabel("Saved flow", { exact: true }).selectOption(saved.flows[0].id);
+    async function verify() {
+      const [response] = await Promise.all([
+        page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/verify")),
+        button("Verify with test run").click(),
+      ]);
+      expect(response.ok()).toBe(true);
+      expect(await response.json()).toMatchObject({ status: "failed", passed: 0, failed: 1, notExecuted: 0,
+        steps: [{ flowText: { evidence: { count: 0, partial: false } } }] });
+    }
+    await verify();
+    const detail = page.locator("#manual-flow-run-steps details");
+    const expectation = page.locator("#manual-flow-text-expectation");
+    const input = page.getByLabel("Step 1 expected text", { exact: true });
+    await expect(expectation).toContainText(expected);
+    const contexts = f.contexts(), visits = [...f.visits];
+    for (const width of [1440, 390]) for (const theme of ["dark", "light"]) {
+      await page.setViewportSize({ width, height: 840 });
+      await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const bounds = await expectation.evaluate(element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return { panelRight: element.getBoundingClientRect().right, textRight: range.getBoundingClientRect().right,
+          clientWidth: element.clientWidth, scrollWidth: element.scrollWidth };
+      });
+      expect(bounds.scrollWidth).toBeLessThanOrEqual(bounds.clientWidth + 1);
+      expect(bounds.textRight).toBeLessThanOrEqual(bounds.panelRight + 1);
+      await expect(input).toHaveValue(expected);
+      await detail.locator("summary").press("Enter");
+      await expect(detail).not.toHaveAttribute("open", "");
+      await detail.locator("summary").press("Enter");
+      await expect(detail).toHaveAttribute("open", "");
+      await detail.getByRole("button", { name: "Review assertion", exact: true }).press("Enter");
+      await expect(input).toBeFocused();
+    }
+    expect(f.contexts()).toBe(contexts);
+    expect(f.visits).toEqual(visits);
+    await input.fill("Missing task");
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/save")), button("Save flow").click(),
+    ]);
+    await verify();
+    for (const theme of ["dark", "light"]) {
+      await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+      await expect(expectation).toContainText('Expected "Missing task"');
+    }
+    expect(f.events).toEqual([]);
+    expect(f.counts()).toEqual({ providerCalls: 0, redirectedRequests: 0 });
+  } finally { await f.close(); }
+});
+
 test("find text is a standalone step with searchable observation and correction @sanity", async ({ page, browser, request }) => {
   test.setTimeout(90_000);
   const f = await fixture(browser, request, { visibleText: true });
@@ -710,6 +1292,8 @@ test("find text is a standalone step with searchable observation and correction 
     const draftFlow = await saveAndVerify();
     await expect(page.locator("#manual-flow-verdict")).toContainText("Observation ready");
     await expect(page.locator("#manual-flow-run-counts")).toContainText("2 passed · 0 failed · 1 not executed");
+    const verificationSteps = page.locator("#manual-flow-run-steps > li");
+    await expect(verificationSteps.nth(2).getByText("Page text captured", { exact: true })).toBeVisible();
     const ineligible = await f.post("saved-flow-tests/draft", { url: f.url, id: flow.id, expectedRevision: draftFlow.revision,
       expectedElementRevision: 1, testName: "Unfinished observation" });
     expect(ineligible.status()).toBe(400);
@@ -736,6 +1320,9 @@ test("find text is a standalone step with searchable observation and correction 
     await saveAndVerify();
     await expect(page.locator("#manual-flow-verdict")).toContainText("Failed");
     await expect(page.locator("#manual-flow-run-counts")).toContainText("2 passed · 1 failed · 1 not executed");
+    await expect(verificationSteps.nth(2)).toHaveAttribute("data-first-failure", "true");
+    await expect(verificationSteps.nth(2).locator("details")).toHaveAttribute("open", "");
+    await expect(verificationSteps.nth(3).getByText("Not executed", { exact: true })).toBeVisible();
     await expect(page.locator("#manual-flow-text-expectation")).toContainText('Expected "Missing task"');
     await expect(page.locator("#manual-flow-text-expectation")).toContainText("Found 0 exact matches");
     await search.fill("milk");
@@ -745,6 +1332,19 @@ test("find text is a standalone step with searchable observation and correction 
     await expect(page.locator("#manual-flow-verdict")).toContainText("Passed");
     await expect(page.locator("#manual-flow-run-counts")).toContainText("4 passed · 0 failed · 0 not executed");
     await expect(search).toBeHidden();
+    const passedDetail = verificationSteps.nth(2).locator("details");
+    await expect(passedDetail).not.toHaveAttribute("open", "");
+    const completedVisits = [...f.visits];
+    await page.setViewportSize({ width: 390, height: 840 });
+    await page.getByLabel("Appearance", { exact: true }).selectOption("light");
+    await passedDetail.locator("summary").press("Enter");
+    await expect(passedDetail.getByText("Expected: Buy milk", { exact: true })).toBeVisible();
+    const resultBounds = await passedDetail.boundingBox();
+    expect(resultBounds!.x + resultBounds!.width).toBeLessThanOrEqual(390);
+    await passedDetail.getByRole("button", { name: "Review assertion", exact: true }).press("Enter");
+    await expect(expectation).toBeFocused();
+    expect(f.visits).toEqual(completedVisits);
+    await page.setViewportSize({ width: 1280, height: 720 });
 
     await button("New Test").click();
     await page.locator("#base-url").fill(f.url);
@@ -1051,7 +1651,9 @@ test("verify a saved Discovery flow in the editor and rerun a manually corrected
     await firstRun;
     await expect(summary).toContainText("Passed");
     await expect(page.locator("#manual-flow-run-counts")).toHaveText(/^2 passed · 0 failed · 0 not executed · [\d.]+ s$/);
-    await expect(resultRows).toHaveText(["Enter text — textbox1 · Passed", "Click — button1 · Passed"]);
+    await expect(resultRows.first().getByText("1. Enter text — textbox1", { exact: true })).toBeVisible();
+    await expect(resultRows.nth(1).getByText("2. Click — button1", { exact: true })).toBeVisible();
+    await expect(resultRows.getByText("Passed", { exact: true })).toHaveCount(2);
     await expect(resultRows.first()).toHaveAttribute("data-step-id", fill.id);
     expect(f.events).toEqual(["input:<Sample report>", "middle:<Sample report>"]);
 
@@ -1079,6 +1681,11 @@ test("verify a saved Discovery flow in the editor and rerun a manually corrected
     await expect(summary).toContainText("Passed");
     await expect(resultRows.nth(1)).toHaveAttribute("data-step-id", click.id);
     expect(f.events).toEqual(["input:Edited report", "alternative:Edited report"]);
+    f.variant("unavailable");
+    await Promise.all([waitForVerification(), verify.click()]);
+    await expect(page.locator("#manual-flow-setup-error")).toContainText("Page setup:");
+    await expect(resultRows.getByText("Not executed", { exact: true })).toHaveCount(2);
+    await expect(resultRows.getByText("Failed", { exact: true })).toHaveCount(0);
     await button("New Flow").click();
     await expect(summary).toBeHidden();
     expect(f.counts()).toEqual({ providerCalls: 0, redirectedRequests: 0 });
@@ -1155,12 +1762,13 @@ test("verification pins saved definitions and stops safely on failure or navigat
 
     const edited = await f.save([fill, click, check], { id: saved.flows[0].id, expectedRevision: 1 });
     const editedBytes = await readFile(path, "utf8");
-    for (const variant of ["missing", "disabled", "navigation", "history", "popup"] as const) {
+    for (const [variant, reason] of [["missing", /not found/], ["delayed-replacement", /identity could not be confirmed/],
+      ["disabled", /cannot be used/], ["navigation", /leave or reload/], ["history", /leave or reload/], ["popup", /leave or reload/]] as const) {
       f.variant(variant);
       const result = await run(verify({ expectedRevision: edited.revision }));
       expect(result, variant).toMatchObject({ status: "failed", passed: 1, failed: 1, notExecuted: 1 });
       expect(result.steps.map((step: { status: string }) => step.status)).toEqual(["passed", "failed", "not-executed"]);
-      expect(result.steps[1].reason).toMatch(variant === "missing" ? /not found/ : variant === "disabled" ? /cannot be used/ : /leave or reload/);
+      expect(result.steps[1].reason).toMatch(reason);
       expect(f.events).toEqual(["input:Synthetic value"]);
       expect(f.visits).toEqual(["/flow"]);
     }

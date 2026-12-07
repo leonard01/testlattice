@@ -38,7 +38,8 @@
       "scenarios": [
         "standalone-inputs",
         "native-editable",
-        "task-list"
+        "task-list",
+        "dynamic-elements"
       ]
     },
     {
@@ -397,6 +398,7 @@
         "heading-absent",
         "scoped-area",
         "scoped-area-mismatch",
+        "dynamic-elements",
         "target-identity",
         "target-identity-pair",
         "other-page"
@@ -582,6 +584,22 @@
       "steps": 2,
       "outcome": "assertion-failed",
       "oracle": "Matching status text exists while the heading is hidden"
+    },
+    {
+      "id": "dynamic-elements",
+      "fixture": "Discovery elements",
+      "page": "/dynamic-elements",
+      "steps": 3,
+      "outcome": "passed",
+      "oracle": "The confirmed insertion-point prefix exposes an already saved field and a delayed new field. Unchanged saved buttons are hidden from the results. The later button stays untouched during discovery. An explicitly reviewed changed target is saved separately from its original in the same write as the new field. Verification and approved replay independently confirm the delayed input effect without a readiness assertion."
+    },
+    {
+      "id": "delayed-discovery",
+      "fixture": "Discovery elements",
+      "page": "/delayed-discovery",
+      "steps": 4,
+      "outcome": "passed",
+      "oracle": "The one-second Rescan misses the delayed field and state change. The five-second Rescan observes both and independently records one prefix click. The explicitly saved field is used only after the fixture's readiness message in verification and approved execution. History retains the authored steps after restart."
     },
     {
       "id": "scoped-area",

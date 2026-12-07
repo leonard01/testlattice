@@ -37,8 +37,9 @@ test("scan one rendered page for editable sequential element names and transient
       <details><summary>Toggle</summary><p>Hidden paragraph</p></details>
       <button onclick="fetch('/clicked')">Repeated label</button><button disabled>Repeated label</button>
       <p role="button" hidden>Interactive semantics</p><a href="/linked">Follow</a>
-      <input id="private-email-marker" type="email" value="private-field-marker"><textarea readonly>Private textarea marker</textarea>
-      <select><option>Private option marker</option></select><input type="checkbox"><input type="radio">
+      <input id="private-email-marker" type="email" value="private-field-marker"><textarea hidden disabled readonly>Private textarea marker</textarea>
+      <label for="queue">Choose queue</label><select id="queue"><option>Private option marker</option></select>
+      <label>Include archived<input type="checkbox"></label><input type="radio">
       <input type="file"><input type="range"><input type="date"><input type="hidden">
       <script>document.body.append(document.createElement('button'));</script>`);
   });
@@ -74,7 +75,8 @@ test("scan one rendered page for editable sequential element names and transient
     await expect(page.locator(report.elements[1].locator.selector)).toHaveText("Repeated label");
     await expect(page.locator(report.elements[2].locator.selector)).toBeDisabled();
     await expect(page.locator(report.elements.at(-1).locator.selector)).toHaveText("");
-    expect(report.elements.find((element: { name: string }) => element.name === "textbox2")).toMatchObject({ readOnly: true });
+    const readOnly = report.elements.find((element: { name: string }) => element.name === "textbox2");
+    expect(readOnly).toMatchObject({ visible: false, disabled: true, readOnly: true });
     expect(report.elements.find((element: { name: string }) => element.name === "button3")).toMatchObject({ visible: false });
     expect(report.elements.find((element: { name: string }) => element.name === "dropdown1")).toMatchObject({ actions: ["Select option"] });
 
@@ -102,6 +104,30 @@ test("scan one rendered page for editable sequential element names and transient
     await expect(row).toContainText("Repeated label");
     await expect(row).toContainText("Repeated description");
     await expect(table.getByRole("columnheader", { name: "On the page" })).toBeVisible();
+    await expect(row.getByRole("cell", { name: "Visible Enabled", exact: true })).toBeVisible();
+    const readOnlyRow = table.getByRole("row").filter({ has: page.getByRole("textbox", { name: "Rename textbox2", exact: true }) });
+    await expect(readOnlyRow.getByRole("cell", { name: "Hidden Disabled Read-only", exact: true })).toBeVisible();
+    const appearance = page.getByLabel("Appearance", { exact: true });
+    for (const theme of ["light", "dark"]) {
+      await appearance.selectOption(theme);
+      const badges = readOnlyRow.locator(".discovery-state-badge");
+      await expect(badges).toHaveText(["Hidden", "Disabled", "Read-only"]);
+      const treatments = await badges.evaluateAll(nodes => nodes.map(badge => {
+        const style = getComputedStyle(badge);
+        const icon = badge.querySelector("[aria-hidden=true]")!;
+        return { background: style.backgroundColor, icon: getComputedStyle(icon, "::before").content, height: badge.getBoundingClientRect().height };
+      }));
+      expect(new Set(treatments.map(item => item.background)).size).toBe(3);
+      expect(treatments.every(item => item.icon !== "none" && item.height >= 26)).toBe(true);
+    }
+    for (const [alias, suggestion] of [["link1", "Follow"], ["dropdown1", "Choose queue"], ["checkbox1", "Include archived"]]) {
+      const field = table.getByRole("textbox", { name: "Rename " + alias, exact: true });
+      const control = table.getByRole("row").filter({ has: page.getByRole("textbox", { name: "Rename " + alias, exact: true }) });
+      await control.getByRole("button", { name: "Use suggested name", exact: true }).click();
+      await expect(field).toHaveValue(suggestion);
+    }
+    await expect(readOnlyRow.getByRole("button", { name: "Use suggested name", exact: true })).toHaveCount(0);
+    await expect(firstButton).toHaveValue("Primary control");
     await expect(table).toContainText("Disabled");
     await expect(table).toContainText("Read-only");
     await expect(table).toContainText("Hidden");
@@ -199,7 +225,7 @@ test("found descriptions separate observed labels from aliases and saved data @s
 
     const table = page.getByRole("table", { name: "Discovered elements" });
     const billing = table.getByRole("row").filter({ hasText: "Save · Billing details" });
-    await expect(table.getByRole("cell", { name: "Password Field label", exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: /^Password Field label/ })).toBeVisible();
     const appearance = page.getByLabel("Appearance", { exact: true });
     for (const theme of ["light", "dark"]) {
       await appearance.selectOption(theme);
@@ -213,11 +239,38 @@ test("found descriptions separate observed labels from aliases and saved data @s
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await expect(table.getByText("<img src=x onerror=alert(1)>", { exact: false })).toBeVisible();
     await expect(table.locator("img")).toHaveCount(0);
-    await expect(table.getByText("No label found").first()).toBeVisible();
+    await expect(table.getByText("No description available").first()).toBeVisible();
 
-    const save = await request.post(reviewURL + "/api/discovery-elements/save", { data: {
-      url, scanId: scan.scanId, expectedRevision: 0, selected: [{ id: element("button2").id, name: "Billing approval" }],
-    } });
+    for (const [alias, suggestion] of [["textbox1", "Task"], ["button3", "Preview order"], ["textbox4", "Reference number"],
+      ["button5", "<img src=x onerror=alert(1)>"], ["button6", element("button6").description.text]]) {
+      const field = table.getByRole("textbox", { name: "Rename " + alias, exact: true });
+      const control = table.getByRole("row").filter({ has: page.getByRole("textbox", { name: "Rename " + alias, exact: true }) });
+      await control.getByRole("button", { name: "Use suggested name", exact: true }).press("Enter");
+      await expect(field).toHaveValue(suggestion);
+      await expect(field).toBeFocused();
+    }
+    const billingName = billing.getByRole("textbox");
+    const caption = billing.getByRole("cell", { name: /^Save · Billing details/ });
+    const adoption = caption.getByRole("button", { name: "Use suggested name", exact: true });
+    for (const theme of ["light", "dark"]) {
+      await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
+      const textBounds = await caption.locator(".discovery-description-text").boundingBox();
+      const buttonBounds = await adoption.boundingBox();
+      expect(buttonBounds!.x).toBeGreaterThanOrEqual(textBounds!.x + textBounds!.width);
+      expect(buttonBounds!.y + buttonBounds!.height / 2).toBeCloseTo(textBounds!.y + textBounds!.height / 2, 0);
+    }
+    await billing.getByRole("checkbox").check();
+    await adoption.click();
+    await expect(billingName).toHaveValue("Save");
+    await expect(billing.getByRole("checkbox")).toBeChecked();
+    await expect(table.getByRole("row").filter({ hasText: "Save · Shipping details" }).getByRole("textbox")).toHaveValue("button1");
+    const unsaved = await request.post(reviewURL + "/api/discovery-elements/recall", { data: { url } });
+    expect(await unsaved.json()).toMatchObject({ revision: 0, elements: [] });
+    await billingName.fill("Billing approval");
+    const [save] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/api/discovery-elements/save")),
+      page.getByRole("button", { name: "Save selected elements", exact: true }).click(),
+    ]);
     expect(save.ok(), await save.text()).toBe(true);
     const saved = await save.json();
     expect(saved.elements[0]).toMatchObject({
@@ -253,8 +306,8 @@ test("the login fixture displays its visible field labels without submitting the
       expect.objectContaining({ name: "textbox2", description: { text: "Password", source: "Field label" } }),
     ]));
     const table = page.getByRole("table", { name: "Discovered elements" });
-    await expect(table.getByRole("cell", { name: "Email Field label", exact: true })).toBeVisible();
-    await expect(table.getByRole("cell", { name: "Password Field label", exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: /^Email Field label/ })).toBeVisible();
+    await expect(table.getByRole("cell", { name: /^Password Field label/ })).toBeVisible();
     expect(fixture.counters.loginSubmissions).toBe(0);
   } finally {
     await close(review);

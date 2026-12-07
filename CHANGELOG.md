@@ -2,6 +2,15 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.3] — Same-page Discovery and flow timing
+
+- Discovery scans distinguish observed visibility, disabled and read-only state. **Use suggested name** fills a saved alias from the captured control description for review.
+- **Rescan** replays a reviewed flow prefix in a fresh session and observes the same page for up to the selected window. Review newly observed controls, state changes and changed targets before saving. A changed target can be saved separately for use alongside the original.
+- **Wait for next step** checks for the following step’s target or exact expected text and continues when ready. Set a maximum wait from the preceding action or set a target timeout on an individual action. Approved tests retain the timing reviewed at approval.
+- **Verify with test run** lists outcomes in execution order and opens the first failure’s details. The flow editor groups replay help with its action and uses labelled icons for reordering and removing steps.
+
+Try the bundled delayed-control example with `npm run start:demo`. Dynamic Rescan is an experimental authoring workflow for one exact page URL. [Walkthrough](README.md#discover-controls-that-appear-after-a-step)
+
 ## [0.3.2] — Find text and search scope
 
 - **Find text** has a full-width editor with **Expected text**, **Search scope**, and an assertion summary. On narrow screens, the fields and observation controls stack.

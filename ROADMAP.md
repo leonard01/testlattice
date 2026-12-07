@@ -8,15 +8,12 @@ This roadmap describes direction, not delivery dates. Small releases introduce f
 
 ## Current published release
 
-**v0.3.2 is released.** It builds on deterministic Discovery, saved elements and single-page flows, reviewed test execution, reporting and History. It improves text assertions, search-scope refinement and the assertion editor.
-
-**v0.3.3 is under validation, not yet published.** See the [README](README.md) for the available workflow and the [changelog](CHANGELOG.md) for shipped functionality.
+**v0.3.3 is released.** It adds reviewed same-page Rescan, configurable waits for a following step, and clearer verification results. See the [README](README.md) for the walkthrough and the [changelog](CHANGELOG.md) for release details.
 
 ## Upcoming release sequence
 
 | Release | Status | Intended outcome |
 | --- | --- | --- |
-| **v0.3.3 — Dynamic Discovery and verification** | Under validation | Understand observed visible/hidden, enabled/disabled and read-only states. Explicitly replay a flow prefix, rescan the same live page, review and save newly available controls, and continue authoring. Verification shows the actual verdict, first failure, evidence and steps not executed. |
 | **v0.3.4 — Reviewed page transitions** | Planned | End a page-specific flow with an explicitly reviewed same-origin navigation, verify the destination, and discover its controls without losing the reached application state. Save a separate flow for that destination page. |
 | **v0.3.5 — Small Test Management increment** | Planned | Make existing tests easier to edit and resume through the existing editor. Review and approve a working revision while preserving the previous approved test and historical run evidence. Keep current website grouping. |
 | **Later v0.3.x — Composition preview** | Optional POC; number unassigned | Prove a complete build → review → save → execute journey using reusable whole flows. Two compatible flows on one page are the proposed first slice; exact preview scope still needs sizing. |

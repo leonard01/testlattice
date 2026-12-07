@@ -2,11 +2,11 @@
 
 **Discover elements. Build reusable flows. Run approved tests. Investigate results.**
 
-TestLattice v0.3.2 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
+TestLattice v0.3.3 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
 
 **No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
 
-[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#032--find-text-and-search-scope)
+[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#033--same-page-discovery-and-flow-timing)
 
 > TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
 
@@ -18,7 +18,7 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What you can do in v0.3.2 |
+| Area | What you can do in v0.3.3 |
 | --- | --- |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
 | **Discovery — Flows** | Construct and save reusable page-specific flows. Replay the steps preceding a **Find text** assertion to review visible matches and select a search scope. Keep one working draft while visiting other workspaces. |
@@ -170,6 +170,14 @@ Create a separate flow using the same controls and values, but change the final 
 3. Click **Run preceding steps and find text**. This opens a fresh browser session and can repeat the side effects of the preceding steps. In the resulting **Tasks** row, click **Use text + area**.
 4. Confirm **Search scope** shows **Saved area · Tasks**. Click **Save flow**, then **Verify with test run**. Expect one exact match within that scope. **Review assertion** returns focus to the editor.
 
+### Discover controls that appear after a step
+
+1. With `npm run start:demo` running, scan `http://127.0.0.1:3201/delayed-discovery` in **Discovery → Elements**. Save **Reveal fields** under that name.
+2. Open the same URL in **Discovery → Flows** and add **Reveal fields → Click**. Click **Rescan**, choose **5 seconds**, and review and run that prefix. Select **Additional note**, name it, confirm that you reviewed the control, and click **Save selected elements**.
+3. Add **Additional note → Enter text** with `Discovery example`. On **Reveal fields**, open **Wait for next step** and select **5 seconds**. Save and verify the flow. The next step runs when the field appears. You can reuse the verified flow in **New Test** through **Use saved flow**.
+
+Each Rescan opens a fresh session and replays the reviewed interactions. Use an authorised test page and review any side effects before confirming.
+
 ## Other test creation methods
 
 | Method | Purpose |
@@ -200,13 +208,13 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 ## Limitations and known gaps
 
 - **Single-page Discovery testing.** Flows and flow-derived tests run on one exact saved page URL. Scan accessible subpages separately. Full multi-page flow composition is planned.
-- **Initial DOM only.** The bounded scanner may find existing hidden or disabled controls. Controls inserted after an interaction are outside the initial scan. Use observed captions where available to assign names. Query and fragment URLs have save and recall restrictions.
+- **Bounded DOM observations.** Initial scans show existing controls. Use **Rescan** after a reviewed flow prefix to find changes on the same page. Query and fragment URLs have save and recall restrictions.
 - **Supported interactions only:** custom widgets, frames, shadow DOM and complex browser interactions are not comprehensively supported. Credential and sensitive forms are restricted. Dedicated authentication and advanced application memory are disabled.
 - **Human-controlled expectations:** AI-generated drafts require review. No guarantee of live-model quality. A passing test does not establish requirement completeness or backend correctness. Screenshots/traces are available on some execution paths, not all.
 - **Local Chromium POC:** no API, mobile or load testing, manual interaction recorder or full component composer yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
 - **History retention.** Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
-See the [v0.3.2 release notes](CHANGELOG.md#032--find-text-and-search-scope) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+See the [v0.3.3 release notes](CHANGELOG.md#033--same-page-discovery-and-flow-timing) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
 
 ## What's next
 
@@ -214,7 +222,6 @@ Small, independently validated releases expand the complete test lifecycle:
 
 | Stage | Planned capability |
 | --- | --- |
-| v0.3.3 | Discover controls revealed by same-page interactions and present clearer verification results; currently under validation |
 | v0.3.4 | Reviewed terminal navigation and destination scanning |
 | v0.3.5 | Safe editing of existing tests while preserving earlier versions and results |
 | Later v0.3.x — number unassigned | Optional experimental preview: compose existing flows using a basic test builder |

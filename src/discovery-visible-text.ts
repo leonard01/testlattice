@@ -187,23 +187,24 @@ function occurrences(lines: string[]) {
 }
 
 export async function observeFlowText(page: Page, before: Capture | undefined, timeout: number, expected?: string, mode: "new" | "visible" = "new",
-  scope?: TextCaptureScope) {
+  scope?: TextCaptureScope, readiness?: { timeoutMs: number; signal?: AbortSignal }) {
   const baseline = occurrences(before?.lines ?? []);
   const text = expected?.replace(/\s+/g, " ").trim();
   const initialCount = text === undefined ? 0 : baseline.get(text) ?? 0;
-  // Observation has its own bounded window inside the run's existing timeout.
-  const deadline = performance.now() + Math.min(1200, timeout);
+  // Only an authored wait for a specific expectation extends the usual capture window.
+  const deadline = performance.now() + (readiness?.timeoutMs ?? Math.min(1200, timeout));
   let capture: Capture;
   let observed: Map<string, number>;
   let actualCount: number;
   let matched = false;
   do {
+    readiness?.signal?.throwIfAborted();
     capture = await captureVisibleFlowText(page, scope);
     observed = occurrences(capture.lines);
     actualCount = text === undefined ? 0 : observed.get(text) ?? 0;
     matched = !capture.truncated && (mode === "visible" ? actualCount > 0 : !before?.truncated && actualCount > initialCount);
-    if ((mode === "new" && before?.truncated) || matched || performance.now() >= deadline) break;
-    await delay(Math.min(100, Math.max(0, deadline - performance.now())));
+    if ((mode === "new" && before?.truncated) || matched || (readiness && capture.areaError === "ambiguous") || performance.now() >= deadline) break;
+    await delay(Math.min(100, Math.max(0, deadline - performance.now())), undefined, { signal: readiness?.signal });
   } while (true);
   const areas = new Map<string, Map<string, { region: SavedTextRegion; count: number }>>();
   for (const [index, locations] of (capture.areaLists ?? capture.locations.map(region => region ? [region] : [])).entries()) {

@@ -52,6 +52,47 @@ export function createDiscoveryElementsFixture(variant: () => "original" | "appe
       <button type="button" onclick="document.getElementById('notification').textContent = 'Task details'">Notify only</button>
       <h2 id="details" hidden>Task <strong>details</strong></h2>
       <div id="notification" role="status"></div>`);
+    if (request.url === "/dynamic-elements" || request.url === "/delayed-discovery") {
+      const delayed = request.url === "/delayed-discovery";
+      return response.end(`<!doctype html><h1>Additional task fields</h1>
+      <button id="show-extra" type="button">Reveal fields</button>
+      <button id="later-action" type="button">Continue editing</button>
+      <label>Existing detail <input id="existing-detail" hidden disabled readonly></label>
+      <button id="original-target" type="button">Review draft</button>
+      <section id="extra-fields" aria-label="Additional fields"></section>
+      <output id="extra-status" role="status">Waiting for fields</output>
+      <output id="later-status">Waiting for later action</output>
+      <script>
+        function enableExistingField() {
+          const field = document.getElementById('existing-detail');
+          field.hidden = field.disabled = field.readOnly = false;
+        }
+        let preparing = false;
+        function revealControls() {
+          if (!preparing) return;
+          preparing = false;
+          enableExistingField();
+          const target = document.getElementById('extra-fields');
+          if (target.childElementCount) return;
+          const label = document.createElement('label');
+          const input = document.createElement('input');
+          input.id = 'late-note';
+          label.append('Additional note ', input);
+          target.append(label);
+          document.getElementById('extra-status').textContent = 'Extra fields ready';
+        }
+        document.getElementById('later-action').addEventListener('click', () => {
+          document.getElementById('later-status').textContent = 'Later action ran';
+          ${delayed ? "revealControls();" : ""}
+        });
+        document.getElementById('show-extra').addEventListener('click', () => {
+          ${delayed ? "" : "enableExistingField();"}
+          document.getElementById('original-target').textContent = 'Archive draft';
+          preparing = true;
+          setTimeout(revealControls, ${delayed ? 2600 : 300});
+        });
+      </script>`);
+    }
     if (request.url === "/text-areas") return response.end(`<!doctype html><h1>Task results</h1>
       <label>Task <input id="task"></label>
       <button type="button" onclick="showTask(true)">Add task</button>

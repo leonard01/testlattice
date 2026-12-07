@@ -132,6 +132,20 @@ test("corrupt flow storage cannot be overwritten or allow a referenced element t
   assert.equal(await readFile(join(root, "discovery-flows", "paused.json"), "utf8"), "historical fixture");
 });
 
+test("Rescan validates whole-second observation windows separately from the draft prefix", async t => {
+  const { flows, button } = await fixture(t);
+  const click = step(button, "click");
+  const prefix = { url, expectedRevision: 0, expectedElementRevision: 1, stepId: click.id, steps: [click], confirmed: true };
+  const baseline = await flows.prepareElementObservation(prefix);
+  assert.equal(baseline.windowMs, 1000);
+  for (const windowMs of [1000, 3000, 5000, 10_000, 15_000]) {
+    assert.deepEqual(await flows.prepareElementObservation({ ...prefix, windowMs }), { ...baseline, windowMs });
+  }
+  for (const windowMs of [0, 999, 1001, 15_001, 16_000, "5000", null]) {
+    await assert.rejects(flows.prepareElementObservation({ ...prefix, windowMs }), { status: 400 });
+  }
+});
+
 test("rediscovered supported controls retain authoring actions regardless of historical state", async t => {
   const { flows, elements, button, disabled, readOnly, unverified, dropdown } = await fixture(t);
   const original = await flows.save({ url, name: "Existing flow", expectedRevision: 0, steps: [step(button, "click")] });

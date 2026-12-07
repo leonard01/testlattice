@@ -68,9 +68,10 @@
     .appearance-control label { margin:0; }
     #appearance { width:auto; min-height:40px; padding:7px 9px; }
     #help-open { min-height:40px; white-space:nowrap; }
-    #help-dialog, #manual-flow-unsaved { width:min(620px,calc(100vw - 32px)); max-height:85vh; overflow:auto; border:1px solid var(--ui-border); border-radius:12px; padding:0; box-shadow:0 18px 50px #10253b55; background:var(--ui-surface); color:var(--ui-text); }
+    #help-dialog, #manual-flow-unsaved, #manual-element-observation-preview { width:min(620px,calc(100vw - 32px)); max-height:85vh; overflow:auto; border:1px solid var(--ui-border); border-radius:12px; padding:0; box-shadow:0 18px 50px #10253b55; background:var(--ui-surface); color:var(--ui-text); }
     #manual-flow-unsaved { width:min(28rem,calc(100vw - 32px)); padding:18px; }
-    #help-dialog::backdrop, #manual-flow-unsaved::backdrop { background:#10243ca8; }
+    #help-dialog::backdrop, #manual-flow-unsaved::backdrop, #manual-element-observation-preview::backdrop { background:#10243ca8; }
+    #manual-element-observation-preview form { padding:16px; overflow-wrap:anywhere; }
     .help-inner { padding:25px 27px; }
     .help-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
     .help-head h2 { font-size:21px; margin:0 0 10px; }
@@ -404,6 +405,39 @@
     .manual-flow-table th:nth-child(2), .manual-flow-table th:nth-child(3) { min-width: 9rem; }
     .manual-flow-table th:nth-child(4) { min-width: 12rem; }
     .manual-flow-step-controls { display:flex; flex-wrap:wrap; gap:6px; }
+    .manual-flow-add-options { display:flex; flex-wrap:wrap; align-items:start; gap:4px; }
+    .manual-flow-rescan { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+    .manual-flow-split-buttons { display:inline-flex; align-items:stretch; }
+    .manual-flow-split-buttons button:first-child { border-start-end-radius:0; border-end-end-radius:0; }
+    .manual-flow-split-buttons button:last-child { border-start-start-radius:0; border-end-start-radius:0; margin-inline-start:-1px; }
+    .manual-flow-split-buttons button:focus-visible { position:relative; z-index:1; }
+    .manual-flow-split-buttons button.manual-flow-split-help { min-inline-size:36px; padding-inline:8px; }
+    .manual-flow-rescan p { flex-basis:100%; max-inline-size:20rem; margin:0; padding:6px 8px;
+      border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-raised); white-space:normal; }
+    .manual-flow-step-controls button.manual-flow-icon-button { display:inline-grid; place-items:center; min-inline-size:40px; padding-inline:8px; }
+    .manual-flow-arrow { font-size:1.2em; line-height:1; }
+    .manual-flow-trash {
+      position:relative; inline-size:11px; block-size:10px; margin-top:4px; border:1.5px solid currentColor;
+      border-block-start:0; border-radius:0 0 2px 2px;
+    }
+    .manual-flow-trash::before, .manual-flow-trash::after { content:""; position:absolute; inset-inline-start:50%; transform:translateX(-50%); }
+    .manual-flow-trash::before { inline-size:15px; inset-block-start:-2px; border-block-start:1.5px solid currentColor; }
+    .manual-flow-trash::after { inline-size:6px; block-size:3px; inset-block-start:-4px; border:1.5px solid currentColor; border-block-end:0; border-radius:2px 2px 0 0; }
+    .manual-flow-timeout-control { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+    .manual-flow-timeout-label { display:inline-block; padding:3px 7px; border-radius:6px; background:var(--ui-accent-surface);
+      color:var(--ui-primary); font-size:.85rem; font-weight:650; white-space:nowrap; }
+    .manual-flow-timing-note { flex-basis:100%; max-inline-size:22rem; margin:2px 0; white-space:normal; }
+    .catalog-table.manual-flow-table td.manual-flow-timing-cell { padding:0; white-space:normal; }
+    .manual-flow-timing { position:sticky; inset-inline-start:0; inline-size:100cqi; padding:10px 14px;
+      border-inline-start:3px solid var(--ui-primary); background:var(--ui-raised); overflow-wrap:anywhere; }
+    .manual-flow-timing label { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+    .manual-flow-timing select { inline-size:auto; }
+    .manual-flow-timing p { margin:4px 0 0; }
+    @media (pointer:coarse) {
+      .manual-flow-split-buttons button.manual-flow-split-help, .manual-flow-step-controls button.manual-flow-icon-button {
+        min-inline-size:44px; min-block-size:44px;
+      }
+    }
     .catalog-table.manual-flow-table td.manual-flow-assertion-cell { padding:0; white-space:normal; }
     /* Keep assertion controls within the visible scrollport while neighbouring action rows remain scrollable. */
     .manual-flow-assertion { position:sticky; inset-inline-start:0; inline-size:100cqi; padding:14px;
@@ -446,6 +480,27 @@
     .manual-flow-area-settings { margin-top:8px; }
     .manual-flow-area-settings label { margin-top:8px; }
     .manual-flow-area-settings p, .manual-flow-result-scope { margin:4px 0; }
+    .manual-flow-verification { border:1px solid var(--ui-border); border-radius:var(--ui-radius); padding:14px; margin-top:14px; }
+    .manual-flow-verification h3 { margin:0 0 6px; }
+    .manual-flow-verification-summary { font-weight:650; margin:0 0 10px; }
+    .manual-flow-verification-issue { font-size:1rem; overflow-wrap:anywhere; color:var(--ui-text); border-inline-start:4px solid var(--ui-danger); }
+    .manual-flow-verification-issue:empty,.manual-flow-verification-summary:empty { display:none; }
+    .manual-flow-verification-steps { list-style:none; display:grid; gap:6px; padding:0; margin:0; }
+    .manual-flow-verification-step { border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-surface); }
+    .manual-flow-verification-step[data-first-failure="true"] { border-inline-start:4px solid var(--ui-danger); }
+    .manual-flow-verification-step[data-status="not-executed"] { background:var(--ui-raised); }
+    .manual-flow-verification-step summary { cursor:pointer; padding:8px 10px; }
+    .manual-flow-verification-step summary:focus-visible { outline:2px solid var(--ui-primary); outline-offset:2px; }
+    .manual-flow-verification-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; overflow-wrap:anywhere; }
+    .manual-flow-verification-row > strong { flex:1 1 12rem; }
+    .manual-flow-verification-step > .manual-flow-verification-row { padding:8px 10px; }
+    .manual-flow-verification-step summary > .manual-flow-verification-row { display:inline-flex; width:calc(100% - 1em); vertical-align:middle; }
+    .manual-flow-verification-status { font-size:0.875rem; font-weight:650; border-radius:6px; padding:2px 7px; background:var(--ui-raised); }
+    [data-status="passed"] .manual-flow-verification-status { color:var(--ui-success); background:var(--ui-success-surface); }
+    [data-status="failed"] .manual-flow-verification-status { color:var(--ui-danger); background:var(--ui-danger-surface); }
+    .manual-flow-verification-detail { border-top:1px solid var(--ui-border); padding:8px 10px; overflow-wrap:anywhere; }
+    .manual-flow-verification-detail p { margin:4px 0 8px; }
+    #manual-flow-text-expectation { overflow-wrap:anywhere; }
     .catalog-table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; }
     .catalog-table th { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--ui-muted); background:var(--ui-raised); }
     .catalog-table th,.catalog-table td { padding:10px 9px; border-bottom:1px solid var(--ui-border); vertical-align:middle; overflow-wrap:anywhere; }
@@ -454,8 +509,29 @@
     .element-table-scroll .catalog-table td { overflow-wrap:break-word; }
     .element-table-scroll .catalog-table th { white-space:nowrap; }
     .element-table-scroll td.element-description { min-width:9rem; max-width:24rem; overflow-wrap:anywhere; }
-    #element-scan-results .catalog-table td:first-child { min-width:7rem; }
-    #element-scan-results .catalog-table td:nth-child(2) { min-width:10rem; }
+    .element-table-scroll td.element-description:has(.discovery-suggested-name) { min-width:15rem; }
+    .discovery-description-content { display:flex; align-items:center; gap:10px; }
+    .discovery-description-text { min-width:0; }
+    .discovery-observed-state { display:flex; flex-wrap:wrap; gap:5px; }
+    .discovery-state-badge { display:inline-flex; align-items:center; gap:5px; min-height:26px; padding:3px 7px; border:1px solid var(--ui-border);
+      border-radius:6px; background:var(--ui-raised); color:var(--ui-text); font-weight:600; line-height:1.2; white-space:nowrap; }
+    .discovery-state-badge[data-state="hidden"] { border-style:dashed; border-color:var(--ui-control-border); background:var(--ui-accent-surface); color:var(--ui-primary); }
+    .discovery-state-badge[data-state="disabled"] { border-color:var(--ui-warning-border); background:var(--ui-warning-surface); color:var(--ui-warning); }
+    .discovery-state-badge[data-state="read-only"] { border-color:#796b9c; background:#342c49; color:#decdfc; }
+    :root[data-theme="light"] .discovery-state-badge[data-state="read-only"] { border-color:#ad98c9; background:#f0e8fa; color:#5c3b83; }
+    .discovery-state-icon { display:inline-grid; place-items:center; width:14px; height:14px; flex:none; }
+    .discovery-state-icon::before,.discovery-state-icon::after { grid-area:1/1; box-sizing:border-box; }
+    :is([data-state="visible"],[data-state="hidden"]) .discovery-state-icon::before { content:""; width:12px; height:8px; border:1.5px solid currentColor; border-radius:70% 70%; }
+    [data-state="visible"] .discovery-state-icon::after { content:""; width:3px; height:3px; border-radius:50%; background:currentColor; }
+    [data-state="hidden"] .discovery-state-icon::after { content:""; width:14px; height:1.5px; background:currentColor; transform:rotate(-42deg); }
+    :is([data-state="enabled"],[data-state="disabled"]) .discovery-state-icon::before { content:""; width:14px; height:8px; border:1.5px solid currentColor; border-radius:6px; }
+    :is([data-state="enabled"],[data-state="disabled"]) .discovery-state-icon::after { content:""; width:4px; height:4px; border-radius:50%; background:currentColor; transform:translateX(3px); }
+    [data-state="disabled"] .discovery-state-icon::after { transform:translateX(-3px); }
+    [data-state="read-only"] .discovery-state-icon::before { content:""; width:7px; height:6px; border:1.5px solid currentColor; border-radius:4px 4px 0 0; transform:translateY(-3px); }
+    [data-state="read-only"] .discovery-state-icon::after { content:""; width:11px; height:7px; border:1.5px solid currentColor; border-radius:2px; transform:translateY(3px); }
+    button.discovery-suggested-name { flex:none; padding:5px 8px; min-height:27px; font-size:12px; white-space:nowrap; }
+    .discovery-results-table td:first-child { min-width:7rem; }
+    .discovery-results-table td:nth-child(2) { min-width:10rem; }
     .catalog-state { display:inline-block; border-radius:6px; padding:3px 6px; font-size:11px; font-weight:650; background:var(--ui-success-surface); color:var(--ui-success); }
     .catalog-state.draft-state { background:var(--ui-warning-surface); color:var(--ui-warning); }
     @media(max-width:620px) { .catalog-filters { grid-template-columns:1fr; } }
@@ -659,13 +735,14 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <div id="element-scan-results" class="element-result" hidden>
           <h3 id="element-found-heading">Found elements</h3>
           <p id="element-scan-summary" role="status"></p>
+          <p class="muted">These states were observed during the scan. Verify the flow to check whether a control can be used at its step.</p>
           <div id="element-scan-saved-guidance" hidden>
             <button type="button" id="element-view-saved" class="secondary" aria-controls="element-saved-results">View saved elements</button>
             <p>Use saved names when choosing an element in Flows.</p>
             <p class="muted">A saved position can overlap a different control after the page changes.</p>
           </div>
           <div class="element-table-scroll" role="region" aria-labelledby="element-found-heading" tabindex="0">
-            <table class="catalog-table" aria-label="Discovered elements">
+            <table class="catalog-table discovery-results-table" aria-label="Discovered elements">
               <thead><tr><th scope="col">Select / status</th><th scope="col">Name</th><th scope="col">On the page</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th></tr></thead>
               <tbody id="element-scan-rows"></tbody>
             </table>
@@ -791,20 +868,66 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <button type="button" id="manual-flow-refinement-close" class="secondary">Close observation</button>
               </div>
             </div>
+            <section id="manual-element-observation" class="manual-flow-refinement" aria-labelledby="manual-element-observation-heading" hidden>
+              <h3 id="manual-element-observation-heading" tabindex="-1">Elements observed after a step</h3>
+              <p id="manual-element-observation-context" class="muted"></p>
+              <p id="manual-element-observation-status" role="status"></p>
+              <div id="manual-element-observation-results" hidden>
+                <div class="element-table-scroll" role="region" aria-label="Rescan results" tabindex="0">
+                  <table class="catalog-table discovery-results-table" aria-label="Discovered elements from Rescan">
+                    <thead><tr><th scope="col">Select / status</th><th scope="col">Name</th><th scope="col">On the page</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th></tr></thead>
+                    <tbody id="manual-element-observation-rows"></tbody>
+                  </table>
+                </div>
+                <div class="actions" aria-label="Rescan result pages">
+                  <button type="button" id="manual-element-observation-previous" class="secondary" aria-label="Previous Rescan page">Previous</button>
+                  <span id="manual-element-observation-range" aria-live="polite"></span>
+                  <button type="button" id="manual-element-observation-next" class="secondary" aria-label="Next Rescan page">Next</button>
+                  <button type="button" id="manual-element-observation-select-page" class="secondary" hidden>Add all on current page</button>
+                </div>
+              </div>
+              <label id="manual-element-observation-review" hidden><input type="checkbox" id="manual-element-observation-confirm"> I reviewed the selected controls</label>
+              <div class="actions">
+                <button type="button" id="manual-element-observation-save" hidden>Save selected elements</button>
+                <span id="manual-element-observation-selected-count" role="status" class="muted" hidden></span>
+                <button type="button" id="manual-element-observation-refresh" class="secondary" hidden>Refresh saved items</button>
+                <button type="button" id="manual-element-observation-close" class="secondary">Close observation</button>
+              </div>
+            </section>
+            <dialog id="manual-element-observation-preview" aria-labelledby="manual-element-observation-preview-heading">
+              <form method="dialog">
+                <h3 id="manual-element-observation-preview-heading">Run steps and scan for elements</h3>
+                <p>Experimental. Replay opens a fresh browser session and can repeat changes to test data. Confirm only on a test page you are authorised to use.</p>
+                <ol id="manual-element-observation-prefix"></ol>
+                <label for="manual-element-observation-window">Rescan observation window</label>
+                <select id="manual-element-observation-window" aria-describedby="manual-element-observation-window-help">
+                  <option value="1000">1 second (default)</option>
+                  <option value="3000">3 seconds</option>
+                  <option value="5000">5 seconds</option>
+                  <option value="10000">10 seconds</option>
+                  <option value="15000">15 seconds</option>
+                </select>
+                <p id="manual-element-observation-window-help" class="muted">Rescan samples the same page for this long after the last step. Verification and saved test runs use their own timeouts.</p>
+                <div class="actions">
+                  <button type="submit" value="cancel" class="secondary" autofocus>Cancel</button>
+                  <button type="submit" value="scan">Run and scan</button>
+                </div>
+              </form>
+            </dialog>
             <div class="actions">
-              <button type="button" id="manual-flow-add" class="secondary">Add step</button>
+              <div id="manual-flow-add-options" class="manual-flow-add-options"><button type="button" id="manual-flow-add" class="secondary">Add step</button></div>
               <button type="button" id="manual-flow-save">Save flow</button>
               <button type="button" id="manual-flow-verify" class="secondary" aria-describedby="manual-flow-verify-help" disabled>Verify with test run</button>
               <button type="button" id="manual-flow-delete" class="danger" hidden>Delete flow</button>
             </div>
             <p id="manual-flow-verify-help" class="muted"></p>
           </div>
-          <section id="manual-flow-run" aria-labelledby="manual-flow-verdict" hidden>
+          <section id="manual-flow-run" class="manual-flow-verification" aria-labelledby="manual-flow-verdict" hidden>
             <h3 id="manual-flow-verdict" role="status"></h3>
-            <p id="manual-flow-run-counts"></p>
-            <p id="manual-flow-setup-error"></p>
+            <p id="manual-flow-run-counts" class="manual-flow-verification-summary"></p>
+            <p id="manual-flow-setup-error" class="error manual-flow-verification-issue"></p>
             <p id="manual-flow-authentication-result" hidden></p>
-            <ol id="manual-flow-run-steps"></ol>
+            <ol id="manual-flow-run-steps" class="manual-flow-verification-steps" aria-label="Verification steps"></ol>
             <section id="manual-flow-text-observation" aria-labelledby="manual-flow-text-heading" hidden>
               <h4 id="manual-flow-text-heading"></h4>
               <p id="manual-flow-text-scope" class="manual-flow-search-scope manual-flow-result-scope" hidden></p>
@@ -1220,14 +1343,14 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             <button type="button" id="run-test" disabled>Run selected test</button>
             <div class="run-timeout-wrap">
               <label for="run-timeout">Step timeout</label>
-              <select id="run-timeout" aria-label="Step timeout (also used for batch runs)">
+              <select id="run-timeout" aria-label="Step timeout (also used for batch runs)" aria-describedby="run-timeout-help">
                 <option value="5000">5 sec</option>
                 <option value="10000">10 sec</option>
                 <option value="15000">15 sec</option>
               </select>
             </div>
           </div>
-          <p class="muted">Timeout defaults to 5 seconds per step and also applies to batch runs.</p>
+          <p id="run-timeout-help" class="muted">Timeout defaults to 5 seconds per step and also applies to batch runs.</p>
           <div class="run-script-actions">
             <button type="button" id="run-latest-result" class="secondary" hidden>View latest result</button>
             <button type="button" id="edit-saved" class="secondary" disabled>Edit test</button>
@@ -1551,6 +1674,89 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
       $("review-heading").textContent = view === "existing" ? "Existing Tests" : "Test Draft";
       syncWorkspaceNavigation();
+    }
+
+    function discoveryObservedState(element) {
+      const badges = [element.visible ? "Visible" : "Hidden", element.disabled ? "Disabled" : "Enabled"];
+      if (element.readOnly) badges.push("Read-only");
+      const state = make("span", null, "discovery-observed-state");
+      for (const label of badges) {
+        const badge = make("span", null, "discovery-state-badge"), icon = make("span", null, "discovery-state-icon");
+        badge.dataset.state = label.toLowerCase();
+        icon.setAttribute("aria-hidden", "true");
+        badge.append(icon, label);
+        if (state.childNodes.length) state.append(" ");
+        state.append(badge);
+      }
+      return state;
+    }
+
+    function paginateDiscoveryRows(prefix, renderRow, afterRender) {
+      const rows = $(prefix + "-rows"), results = $(prefix + "-results"), range = $(prefix + "-range");
+      const previous = $(prefix + "-previous"), next = $(prefix + "-next"), pageSize = 10;
+      let elements = [], index = 0;
+      const current = () => elements.slice(index * pageSize, (index + 1) * pageSize);
+      function render() {
+        const start = index * pageSize, end = Math.min(start + pageSize, elements.length);
+        rows.replaceChildren(...current().map(renderRow));
+        results.hidden = elements.length === 0;
+        previous.disabled = index === 0;
+        next.disabled = end === elements.length;
+        range.textContent = elements.length ? `${start + 1}–${end} of ${elements.length}` : "";
+        afterRender?.();
+      }
+      previous.onclick = () => { index--; render(); };
+      next.onclick = () => { index++; render(); };
+      return { show(items, reset = true) {
+        elements = items;
+        index = reset ? 0 : Math.min(index, Math.max(0, Math.ceil(items.length / pageSize) - 1));
+        render();
+      }, current, render };
+    }
+    function discoveryElementCells(element) {
+      const state = make("td");
+      state.append(discoveryObservedState(element));
+      const interaction = make("td", element.actions.join(", "));
+      const purpose = element.credentialField ?? element.flowFieldEvidence;
+      if (manualCredentialDiscoveryEnabled && (purpose === "username" || purpose === "password")) {
+        interaction.textContent = purpose === "username" ? "Username · use a configured account" : "Password · use a configured account";
+      } else if (element.type === "textbox" && !element.flowTextEntry) interaction.append(make("p", "Not available in flows: sensitive or unverified text entry.", "muted"));
+      else if (element.type === "file" && element.flowNativeFormControl !== true)
+        interaction.append(make("p", "Only the bundled fixture's single-file input supports demo attachment.", "muted"));
+      else if (element.flowNativeFormControl === false) interaction.append(make("p", "Requires a supported native form control.", "muted"));
+      else if (!["button", "link", "textbox", "checkbox", "dropdown", "radio", "number", "slider", "date", "time", "color", "disclosure", "switch", "file"].includes(element.type))
+        interaction.append(make("p", "Not supported in flows yet.", "muted"));
+      return [make("td", discoveryElementTypes[element.type]), state, interaction];
+    }
+
+    const discoveryElementTypes = { button: "Button", link: "Link", textbox: "Text field", checkbox: "Checkbox", radio: "Radio button",
+      dropdown: "Dropdown", file: "File input", slider: "Slider", date: "Date input", time: "Time input", number: "Number input",
+      color: "Color input", disclosure: "Disclosure", switch: "Switch" };
+
+    function discoveryDescriptionCell({ description }, name) {
+      const caption = description ? [description.text, description.context].filter(Boolean).join(" · ") : "No description available";
+      const text = make("div", caption, "discovery-description-text");
+      if (description) text.append(make("div", description.source + (description.ambiguous ? " · Repeated description" : ""), "muted"));
+      const content = make("div", null, "discovery-description-content");
+      content.append(text);
+      const suggestion = description?.text.trim();
+      if (name && suggestion && suggestion.length <= name.maxLength) {
+        const button = make("button", "Use suggested name", "secondary discovery-suggested-name");
+        button.type = "button";
+        button.title = "Fill this name with the observed description";
+        button.onclick = () => {
+          if (name.value !== suggestion) {
+            name.value = suggestion;
+            name.dispatchEvent(new Event("input", { bubbles: true }));
+            name.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          name.focus();
+        };
+        content.append(button);
+      }
+      const cell = make("td", null, "element-description");
+      cell.append(content);
+      return cell;
     }
 
     function make(tag, text, cls) {
@@ -2494,6 +2700,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     function savedFlowTestLabel() {
       return definition.steps.some(step => step.action.kind === "assert-text") ? "Flow test with text checks" : "Interaction-only test";
     }
+    const flowTimeoutLabel = timeoutMs => `${timeoutMs / 1000} s timeout`;
+    const nextStepWaitLabel = waitMs => `Up to ${waitMs / 1000} s for next step`;
     function renderSteps() {
       hideException();
       $("review-workspace").hidden = false;
@@ -2510,6 +2718,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           const card = make("article", null, "step");
           const source = flowTestReview.source.steps.find(item => item.id === step.id);
           card.append(make("strong", source ? `Step ${index} · ${source.action} — ${source.element}` : "Setup · Open saved page"));
+          if (source?.timeoutMs !== undefined) card.append(make("p", flowTimeoutLabel(source.timeoutMs)));
+          if (source?.waitForNextMs !== undefined) card.append(make("p", nextStepWaitLabel(source.waitForNextMs)));
           if (step.action.kind === "navigate") card.append(make("p", step.action.url));
           if (source && step.action.kind === "fill" && source.action !== "Clear text")
             card.append(make("p", "Value " + JSON.stringify(step.action.value)));
@@ -3497,6 +3707,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("delete-script").disabled = running || !selectedApprovedId;
       const approved = approvedCatalog.find((item) => item.id === selectedApprovedId);
       const savedFlow = approved?.kind === "saved-flow";
+      $("run-timeout-help").textContent = savedFlow
+        ? "Saved element steps set to Default use this timeout. An explicit timeout in the approved step takes precedence."
+        : "Timeout defaults to 5 seconds per step and also applies to batch runs.";
       $("edit-saved").textContent = savedFlow ? "View saved test" : "Edit test";
       $("execution-url").readOnly = savedFlow;
       $("assign-legacy").disabled = running || !approved || Boolean(approved.sourceUrl);
@@ -6493,53 +6706,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const history = $("element-scan-history"), addPage = $("element-select-page");
       const scanStatus = $("element-scan-status"), savedStatus = $("element-saved-status"), saveStatus = $("element-save-status");
       const scanResults = $("element-scan-results"), scanSummary = $("element-scan-summary"), viewSaved = $("element-view-saved");
-      const types = { button: "Button", link: "Link", textbox: "Text field", checkbox: "Checkbox", radio: "Radio button",
-        dropdown: "Dropdown", file: "File input", slider: "Slider", date: "Date input", time: "Time input", number: "Number input",
-        color: "Color input", disclosure: "Disclosure", switch: "Switch" };
       let scan = null, saved = null, foundElements = [], storedPositions = new Map(), busy = false, readable = false,
         savedEdit = null, savedError = null, targetReview = null;
       const selected = new Set();
       const post = (action, payload) => requestJSON("/api/discovery-elements/" + action, { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
 
-      function paginate(prefix, renderRow, afterRender) {
-        const rows = $(prefix + "-rows"), results = $(prefix + "-results"), range = $(prefix + "-range");
-        const previous = $(prefix + "-previous"), next = $(prefix + "-next"), pageSize = 10;
-        let elements = [], index = 0;
-        const current = () => elements.slice(index * pageSize, (index + 1) * pageSize);
-        function render() {
-          const start = index * pageSize, end = Math.min(start + pageSize, elements.length);
-          rows.replaceChildren(...current().map(renderRow));
-          results.hidden = elements.length === 0;
-          previous.disabled = index === 0;
-          next.disabled = end === elements.length;
-          range.textContent = elements.length ? `${start + 1}–${end} of ${elements.length}` : "";
-          afterRender?.();
-        }
-        previous.onclick = () => { index--; render(); };
-        next.onclick = () => { index++; render(); };
-        return { show(items, reset = true) {
-          elements = items;
-          index = reset ? 0 : Math.min(index, Math.max(0, Math.ceil(items.length / pageSize) - 1));
-          render();
-        }, current, render };
-      }
-      function elementCells(element) {
-        const observed = [element.visible ? "Visible" : "Hidden"];
-        if (element.disabled) observed.push("Disabled");
-        if (element.readOnly) observed.push("Read-only");
-        const interaction = make("td", element.actions.join(", "));
-        const purpose = element.credentialField ?? element.flowFieldEvidence;
-        if (manualCredentialDiscoveryEnabled && (purpose === "username" || purpose === "password")) {
-          interaction.textContent = purpose === "username" ? "Username · use a configured account" : "Password · use a configured account";
-        } else if (element.type === "textbox" && !element.flowTextEntry) interaction.append(make("p", "Not available in flows: sensitive or unverified text entry.", "muted"));
-        else if (element.type === "file" && element.flowNativeFormControl !== true)
-          interaction.append(make("p", "Only the bundled fixture's single-file input supports demo attachment.", "muted"));
-        else if (element.flowNativeFormControl === false) interaction.append(make("p", "Requires a supported native form control.", "muted"));
-        else if (!["button", "link", "textbox", "checkbox", "dropdown", "radio", "number", "slider", "date", "time", "color", "disclosure", "switch", "file"].includes(element.type))
-          interaction.append(make("p", "Not supported in flows yet.", "muted"));
-        return [make("td", types[element.type]), make("td", observed.join(", ")), interaction];
-      }
       const hasCurrentSavedList = () => readable && scan && saved?.url === scan.url;
       const canSave = () => hasCurrentSavedList() && !!scan.scanId;
       const positionsFor = element => hasCurrentSavedList() ? storedPositions.get(element.locator.selector) ?? [] : [];
@@ -6621,9 +6793,11 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         update();
         cell.append(make("p", "Check the live page to confirm your intended control at this position. Existing flows keep their saved targets."),
           nameLabel, name, consentLabel, saveTarget, cancel);
+        return name;
       }
-      const found = paginate("element-scan", element => {
+      const found = paginateDiscoveryRows("element-scan", element => {
         const row = make("tr"), selectCell = make("td"), nameCell = make("td");
+        let nameInput;
         row.dataset.elementId = element.id;
         const existing = savedAtPosition(element);
         if (existing) {
@@ -6631,7 +6805,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           const matchesIdentity = element.identityFingerprint && element.identityFingerprint === existing.identityFingerprint;
           nameCell.append(make("span", (matchesIdentity ? "Saved as " : "Previously saved here as ") + existing.name));
           showFoundTargetNotices(element, matchesIdentity ? existing : undefined, nameCell);
-          renderTargetReview(element, nameCell);
+          nameInput = renderTargetReview(element, nameCell);
         } else {
           const checkbox = make("input"), name = make("input"), originalName = element.name;
           checkbox.type = "checkbox";
@@ -6660,6 +6834,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             checkbox.setAttribute("aria-label", "Select " + element.name);
           });
           nameCell.append(name);
+          nameInput = name;
         }
         if (manualCredentialDiscoveryEnabled && existing && !existing.flowFieldEvidence && element.flowFieldEvidence && canSave()) {
           const review = make("button", "Review input evidence", "secondary");
@@ -6671,14 +6846,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           };
           nameCell.append(review);
         }
-        const description = element.description;
-        const text = description ? [description.text, description.context].filter(Boolean).join(" · ") : "No label found";
-        const descriptionCell = make("td", text, "element-description");
-        if (description) descriptionCell.append(make("div", description.source + (description.ambiguous ? " · Repeated description" : ""), "muted"));
-        row.append(selectCell, nameCell, descriptionCell, ...elementCells(element));
+        row.append(selectCell, nameCell, discoveryDescriptionCell(element, nameInput), ...discoveryElementCells(element));
         return row;
       }, updateActions);
-      const recalled = paginate("element-saved", element => {
+      const recalled = paginateDiscoveryRows("element-saved", element => {
         const row = make("tr"), observedAt = make("time", new Date(element.observedAt).toLocaleString()), timeCell = make("td"), controls = make("td");
         const nameCell = make("td", element.name);
         row.dataset.elementId = element.id;
@@ -6728,7 +6899,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           message.setAttribute("role", "alert");
           controls.append(message);
         }
-        row.append(nameCell, ...elementCells(element), timeCell, controls);
+        row.append(nameCell, ...discoveryElementCells(element), timeCell, controls);
         return row;
       });
       const eligibleOnPage = () => found.current().filter(element => !savedAtPosition(element));
@@ -6910,6 +7081,14 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const refinementHome = $("manual-flow-refinement-home");
       const refinementMatches = $("manual-flow-refinement-matches"), refinementAreas = $("manual-flow-refinement-areas");
       const refinementClose = $("manual-flow-refinement-close");
+      const discoveryPreview = $("manual-element-observation-preview"), discoveryPanel = $("manual-element-observation");
+      const discoveryWindow = $("manual-element-observation-window");
+      const discoveryHeading = $("manual-element-observation-heading"), discoveryStatus = $("manual-element-observation-status");
+      const discoveryRows = paginateDiscoveryRows("manual-element-observation", row => row, updateDiscoverySave);
+      const discoveryClose = $("manual-element-observation-close"), discoveryRefresh = $("manual-element-observation-refresh");
+      const discoverySelectedCount = $("manual-element-observation-selected-count");
+      const discoveryAddPage = $("manual-element-observation-select-page");
+      const discoveryReview = $("manual-element-observation-confirm"), discoverySave = $("manual-element-observation-save");
       const environment = $("manual-flow-environment"), account = $("manual-flow-account");
       const accountStatus = $("manual-flow-account-status"), submit = $("manual-flow-submit");
       $("manual-flow-return").onclick = () => showFlows.click();
@@ -6919,6 +7098,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const newStep = () => ({ id: crypto.randomUUID(), elementId: "", action: "" });
       let loaded, draft, original, textObservation, busy = false, verifying = false, verificationEpoch = 0, recallEpoch = 0;
       let refinementStepId, refinementRequest;
+      let pendingDiscovery, elementObservation, timingStepId;
       let accounts = [];
       const dirty = () => !!draft && JSON.stringify(draft) !== original;
       const currentAddress = (value = url.value) => {
@@ -7014,9 +7194,381 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           ? "Save this flow before verifying." : dirty() ? "Save your changes before verifying." : "";
         verifyHelp.textContent = reason || (draft.steps.some(step => step.action === "find-text" && !step.value.trim())
           ? "Verification pauses at the first Find text step with a blank value." : "");
-        verify.disabled = !!reason || busy || verifying || !!refinementRequest;
-        for (const button of steps.querySelectorAll("[data-refine-assertion]")) button.disabled = !matches || busy || verifying || !!refinementRequest;
+        const inspecting = !!refinementRequest || !!elementObservation?.controller;
+        verify.disabled = !!reason || busy || verifying || inspecting;
+        for (const button of scope.querySelectorAll("[data-refine-assertion], [data-discover-elements]"))
+          button.disabled = !matches || busy || verifying || inspecting;
       }
+
+      function clearElementDiscovery() {
+        const previous = elementObservation;
+        pendingDiscovery = elementObservation = undefined;
+        if (discoveryPreview.open) discoveryPreview.close();
+        previous?.controller?.abort();
+        discoveryPanel.hidden = true;
+        discoveryRows.show([]);
+      }
+
+      function currentDiscovery(selection) {
+        const { payload, index } = selection;
+        return currentAddress() === payload.url && loaded?.url === payload.url &&
+          loaded.revision === payload.expectedRevision && loaded.elementRevision === payload.expectedElementRevision &&
+          draft?.id === payload.id && JSON.stringify(draft?.steps.slice(0, index)) === JSON.stringify(payload.steps);
+      }
+
+      function rescanControls(index) {
+        const controls = make("div", null, "manual-flow-rescan");
+        const buttons = make("div", null, "manual-flow-split-buttons");
+        const boundary = index === draft.steps.length ? "after all steps" : `after step ${index}`;
+        const rescan = observationButton("Rescan", () => {
+          const prefix = draft.steps.slice(0, index);
+          if (prefix.some(step => {
+            const action = actionFor(step);
+            return !action || action.needsValue && !step.value?.trim();
+          })) {
+            status.textContent = "Complete the steps in this prefix before discovering elements.";
+            rescan.focus();
+            return;
+          }
+          const payload = { url: loaded.url, id: draft.id, expectedRevision: loaded.revision,
+            expectedElementRevision: loaded.elementRevision, stepId: prefix.at(-1).id, steps: structuredClone(prefix) };
+          pendingDiscovery = { payload, index, opener: rescan };
+          $("manual-element-observation-preview-heading").textContent = index === 1 ? "Run step 1 and scan for elements" : `Run steps 1–${index} and scan for elements`;
+          $("manual-element-observation-prefix").replaceChildren(...prefix.map(step => {
+            const target = isTextCheck(step) ? textScope(step) : findElement(step.elementId)?.name;
+            const action = isTextCheck(step) ? (isLegacyTextCheck(step) ? "Verify new visible text" : "Find text") : actionFor(step)?.label;
+            return make("li", `${action} · ${target}`);
+          }));
+          discoveryWindow.selectedIndex = 0;
+          discoveryPreview.returnValue = "cancel";
+          discoveryPreview.showModal();
+        }, `Rescan ${boundary}`);
+        rescan.dataset.discoverElements = String(index);
+        const explanation = make("p", `Rescan replays through step ${index} in a fresh browser and looks for controls on the same page. Review the steps before confirming. Replay can repeat changes to test data.`);
+        explanation.id = `manual-flow-rescan-help-${index}`;
+        explanation.hidden = true;
+        const help = observationButton("?", () => {
+          explanation.hidden = !explanation.hidden;
+          help.setAttribute("aria-expanded", String(!explanation.hidden));
+        }, `About Rescan ${boundary}`);
+        help.classList.add("manual-flow-split-help");
+        help.title = `About Rescan ${boundary}`;
+        help.setAttribute("aria-expanded", "false");
+        help.setAttribute("aria-controls", explanation.id);
+        buttons.append(rescan, help);
+        controls.append(buttons, explanation);
+        return controls;
+      }
+
+      function stepTiming(step, number, stepRow, hasNext) {
+        const wrapper = make("div", null, "manual-flow-timeout-control");
+        const buttons = make("div", null, "manual-flow-split-buttons");
+        const toggle = make("button", hasNext ? "Wait for next step" : "Timing", "secondary");
+        const badge = make("span", null, "manual-flow-timeout-label");
+        const waitBadge = make("span", null, "manual-flow-timeout-label");
+        const row = make("tr"), cell = make("td", null, "manual-flow-timing-cell");
+        const editor = make("div", null, "manual-flow-timing");
+        const field = make("select"), label = make("label", "Target timeout for this step");
+        const wait = make("select"), waitLabel = make("label", "Maximum wait for the next step");
+        const help = make("p", null, "muted");
+        const note = make("p", hasNext
+          ? "After this step succeeds, check the following step until its target or expected text is ready. Continue as soon as it is ready. The following step’s own target timeout takes precedence."
+          : "Set a target timeout if this step needs to wait for its own control. Add a following step to use Wait for next step.", "muted manual-flow-timing-note");
+        row.id = "manual-flow-timing-" + step.id;
+        toggle.id = "manual-flow-timing-toggle-" + step.id;
+        help.id = "manual-flow-timing-help-" + step.id;
+        note.id = "manual-flow-timing-note-" + step.id;
+        note.hidden = true;
+        const assist = observationButton("?", () => {
+          note.hidden = !note.hidden;
+          assist.setAttribute("aria-expanded", String(!note.hidden));
+        }, `About ${hasNext ? "Wait for next step after" : "Timing for"} step ${number}`);
+        assist.classList.add("manual-flow-split-help");
+        assist.setAttribute("aria-expanded", "false");
+        assist.setAttribute("aria-controls", note.id);
+        toggle.type = "button";
+        toggle.setAttribute("aria-label", hasNext ? `Wait for next step after step ${number}` : `Timing for step ${number}`);
+        field.setAttribute("aria-label", `Step ${number} timeout`);
+        field.setAttribute("aria-describedby", help.id);
+        wait.setAttribute("aria-label", `Maximum wait after step ${number}`);
+        const timingOptions = first => [new Option(first, ""), ...[1, 3, 5, 10, 15].map(seconds =>
+          new Option(`${seconds} ${seconds === 1 ? "second" : "seconds"}`, String(seconds * 1000)))];
+        field.append(...timingOptions("Default"));
+        wait.append(...timingOptions("Default"));
+        field.value = step.timeoutMs ?? "";
+        wait.value = step.waitForNextMs ?? "";
+        const show = () => {
+          const open = timingStepId === step.id;
+          if (!open) row.remove();
+          else if (stepRow.isConnected) stepRow.after(row);
+          toggle.setAttribute("aria-expanded", String(open));
+          if (open) toggle.setAttribute("aria-controls", row.id);
+          else toggle.removeAttribute("aria-controls");
+        };
+        const update = () => {
+          badge.hidden = step.timeoutMs === undefined;
+          badge.textContent = badge.hidden ? "" : flowTimeoutLabel(step.timeoutMs);
+          waitBadge.hidden = !hasNext || step.waitForNextMs === undefined;
+          waitBadge.textContent = waitBadge.hidden ? "" : nextStepWaitLabel(step.waitForNextMs);
+          help.textContent = badge.hidden ? "Use the default execution timing."
+            : `Continue as soon as the target is ready. Fail this step if the interaction cannot complete within ${field.selectedOptions[0].textContent}.`;
+        };
+        toggle.onclick = () => {
+          if (timingStepId && timingStepId !== step.id) {
+            $("manual-flow-timing-" + timingStepId)?.remove();
+            const previousToggle = $("manual-flow-timing-toggle-" + timingStepId);
+            previousToggle?.setAttribute("aria-expanded", "false");
+            previousToggle?.removeAttribute("aria-controls");
+          }
+          timingStepId = timingStepId === step.id ? undefined : step.id;
+          show();
+          if (timingStepId === step.id) (hasNext ? wait : field).focus();
+        };
+        for (const [select, key] of [[field, "timeoutMs"], [wait, "waitForNextMs"]]) {
+          select.addEventListener("keydown", event => {
+            if (event.key !== "Escape") return;
+            timingStepId = undefined;
+            show();
+            toggle.focus();
+          });
+          select.onchange = () => {
+            if (select.value) step[key] = Number(select.value);
+            else delete step[key];
+            clearVerification();
+            update();
+            updateControls();
+          };
+        }
+        cell.colSpan = 5;
+        label.append(field);
+        if (hasNext) {
+          waitLabel.append(wait);
+          editor.append(waitLabel, make("p", "Continue when the following step is ready, up to this limit.", "muted"));
+        }
+        editor.append(label, help);
+        cell.append(editor);
+        row.append(cell);
+        buttons.append(toggle, assist);
+        wrapper.append(buttons, waitBadge, badge, note);
+        show();
+        update();
+        return { wrapper, row };
+      }
+
+      function newControlsOnPage() {
+        return discoveryRows.current().flatMap(row => Array.from(row.querySelectorAll("input[data-rescan-new]")));
+      }
+
+      function updateDiscoverySave() {
+        const selected = Array.from(elementObservation?.selections?.values() ?? []);
+        const names = selected.map(({ name }) => name.value.trim().toLowerCase());
+        const savedNames = new Set(loaded?.elements.map(element => element.name.toLowerCase()));
+        let invalid = false;
+        selected.forEach(({ name, issue }, index) => {
+          const value = names[index];
+          issue.textContent = !value ? "Enter a name for this control." :
+            savedNames.has(value) ? "That name is already used for this page. Enter a different name." :
+            names.indexOf(value) !== names.lastIndexOf(value) ? "Choose a different name for each selected control." : "";
+          issue.hidden = !issue.textContent;
+          name.setAttribute("aria-invalid", String(!issue.hidden));
+          invalid ||= !issue.hidden;
+        });
+        const pageControls = newControlsOnPage();
+        discoveryAddPage.hidden = pageControls.length === 0;
+        discoveryAddPage.disabled = pageControls.every(checkbox => checkbox.checked);
+        discoverySelectedCount.textContent = `${selected.length} selected across all pages`;
+        discoverySave.disabled = !discoveryReview.checked || !selected.length || invalid;
+      }
+
+      discoveryAddPage.onclick = () => {
+        if (discoveryAddPage.disabled) return;
+        for (const checkbox of newControlsOnPage()) if (!checkbox.checked) checkbox.click();
+      };
+
+      function showDiscoveredElements(result, selection) {
+        selection.scanId = result.scanId;
+        selection.selections = new Map();
+        discoveryReview.checked = false;
+        discoverySave.hidden = discoverySelectedCount.hidden = $("manual-element-observation-review").hidden = !result.scanId;
+        const relevant = result.elements.filter(element => !element.savedAs || element.changes.length);
+        discoveryHeading.textContent = `Elements observed after step ${selection.index}`;
+        discoveryContext(result, relevant.length);
+        discoveryRows.show(relevant.map(element => {
+          const row = make("tr"), selectCell = make("td"), nameCell = make("td");
+          let nameInput;
+          const displayName = element.description?.text || element.name;
+          if (element.changes.length) selectCell.append(make("p", element.changes.join(" · ")));
+          if (element.savedAs) nameCell.append(make("p", `Already saved as ${element.savedAs}. Choose that name in Flows.`));
+          if (element.changedFrom) nameCell.append(make("p", `Previously saved here as ${element.changedFrom}. ` +
+            (element.canReviewTarget ? "Save the observed control under a new name. Existing flows keep their original target." :
+              "A complete, stable observation of a supported control is required to save it as a new target.")));
+          else if (element.changes.includes("Identity needs review"))
+            nameCell.append(make("p", "Rescan when the control has a distinct label or identifier."));
+          if ((element.canSave || element.canReviewTarget) && result.scanId) {
+            const label = make("label"), check = make("input"), name = make("input");
+            const nameLabel = make("label", "Name for " + displayName), issue = make("p", null, "error");
+            check.type = "checkbox";
+            if (element.canSave) check.dataset.rescanNew = "true";
+            label.append(check, element.canReviewTarget ? ` Save ${displayName} as a new target` : ` Select ${displayName}`);
+            name.type = "text";
+            name.maxLength = 120;
+            name.value = element.canReviewTarget ? displayName.slice(0, 120) : element.name;
+            if (element.canReviewTarget && loaded.elements.some(saved => saved.name.toLowerCase() === name.value.toLowerCase())) name.value = "";
+            issue.id = "manual-element-name-issue-" + element.id;
+            issue.hidden = true;
+            name.setAttribute("aria-describedby", issue.id);
+            nameLabel.append(name);
+            check.onchange = () => {
+              if (check.checked) selection.selections.set(element.id, { name, issue, reviewChanged: element.canReviewTarget });
+              else {
+                selection.selections.delete(element.id);
+                issue.textContent = "";
+                issue.hidden = true;
+                name.removeAttribute("aria-invalid");
+              }
+              discoveryReview.checked = false;
+              updateDiscoverySave();
+            };
+            name.oninput = () => { discoveryReview.checked = false; updateDiscoverySave(); };
+            selectCell.prepend(label);
+            nameCell.prepend(nameLabel, issue);
+            nameInput = name;
+          } else if (!element.savedAs) {
+            nameCell.prepend(make("span", element.name));
+          }
+          row.append(selectCell, nameCell, discoveryDescriptionCell(element, nameInput), ...discoveryElementCells(element));
+          return row;
+        }));
+        updateDiscoverySave();
+      }
+
+      function discoveryContext(result, shown) {
+        const context = $("manual-element-observation-context");
+        context.textContent = result.url + " · Observed at " + new Date(result.observedAt).toLocaleTimeString();
+        const label = result.status === "partial" ? "Partial observation. " : "";
+        const observedSeconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(result.observedForMs / 1000);
+        discoveryStatus.textContent = label + `Observed for ${observedSeconds} s (${result.windowMs / 1000} s window). ` +
+          (result.stable ? "The final samples agreed. " : "") + `${result.elements.length} controls observed. ` +
+          (shown ? `${shown} shown. Unchanged saved controls are hidden. ` : "No new or changed controls to review. ") +
+          (result.scanId ? "Select and name controls, then click Save selected elements." : "");
+        if (result.limitations.length) discoveryStatus.textContent += " " + result.limitations.join(" ");
+      }
+
+      function showDiscoveryConflict(inspection) {
+        inspection.scanId = undefined;
+        inspection.selections?.clear();
+        discoveryRows.show([]);
+        discoverySave.hidden = discoverySelectedCount.hidden = $("manual-element-observation-review").hidden = true;
+        discoveryHeading.textContent = `Rescan after step ${inspection.index}`;
+        discoveryStatus.textContent = "Saved flows or elements changed. Refresh saved items to keep your draft, then confirm Rescan again.";
+        discoveryRefresh.textContent = "Refresh saved items";
+        discoveryRefresh.hidden = false;
+      }
+
+      discoveryRefresh.onclick = async () => {
+        const inspection = elementObservation;
+        if (busy || !inspection || !currentDiscovery(inspection)) return;
+        const focusTarget = await change(async () => {
+          let fresh;
+          try { fresh = await post("recall", { url: inspection.payload.url }); }
+          catch (error) {
+            discoveryStatus.textContent = error.message || "Could not refresh saved items.";
+            return discoveryRefresh;
+          }
+          if (elementObservation !== inspection || !currentDiscovery(inspection) || fresh.url !== loaded.url) return;
+          const previous = loaded.flows.find(flow => flow.id === draft.id);
+          const current = fresh.flows.find(flow => flow.id === draft.id);
+          const editedElsewhere = !!draft.id && JSON.stringify(previous) !== JSON.stringify(current);
+          if (editedElsewhere && !inspection.keepAsCopy) {
+            inspection.keepAsCopy = true;
+            discoveryStatus.textContent = "This saved flow changed elsewhere. Keep your working draft as a new flow to continue with your edits.";
+            discoveryRefresh.textContent = "Keep draft as new flow";
+            return discoveryRefresh;
+          }
+          if (editedElsewhere) {
+            delete draft.id;
+            draft.name = (draft.name.trim() || "Untitled flow").slice(0, 113) + " (copy)";
+            name.value = draft.name;
+          }
+          loaded = fresh;
+          clearVerification();
+          renderFlowChoices();
+          render();
+          status.textContent = editedElsewhere
+            ? "Saved items refreshed. Your edits are in a new unsaved flow. Confirm Rescan to run the steps again."
+            : "Saved items refreshed. Your draft is still open. Confirm Rescan to run the steps again.";
+          return scope.querySelector(`[data-discover-elements="${inspection.index}"]`) ?? add;
+        });
+        focusTarget?.focus();
+      };
+
+      discoveryPreview.onclose = async () => {
+        const selection = pendingDiscovery;
+        pendingDiscovery = undefined;
+        if (!selection || discoveryPreview.returnValue !== "scan" || !currentDiscovery(selection)) return;
+        clearVerification();
+        const windowMs = Number(discoveryWindow.value);
+        const controller = new AbortController();
+        selection.controller = controller;
+        elementObservation = selection;
+        discoveryHeading.textContent = "Rescan after step " + selection.index;
+        $("manual-element-observation-context").textContent = selection.payload.url;
+        discoveryStatus.textContent = `Running the reviewed steps, then observing the page for ${windowMs / 1000} s…`;
+        discoveryClose.textContent = "Cancel discovery";
+        discoverySave.hidden = discoverySelectedCount.hidden = discoveryRefresh.hidden = $("manual-element-observation-review").hidden = true;
+        discoveryPanel.hidden = false;
+        discoveryHeading.focus();
+        updateControls();
+        try {
+          const result = await post("discover", { ...selection.payload, confirmed: true, windowMs }, controller.signal);
+          if (elementObservation !== selection || !currentDiscovery(selection)) return;
+          if (result.status === "failed") discoveryStatus.textContent = result.error;
+          else if (result.url === selection.payload.url && result.stepId === selection.payload.stepId) showDiscoveredElements(result, selection);
+          else discoveryStatus.textContent = "The result belongs to a different observation. Discover elements again.";
+        } catch (error) {
+          if (elementObservation === selection && !controller.signal.aborted && currentDiscovery(selection)) {
+            if (error.category === "discovery-snapshot-stale") showDiscoveryConflict(selection);
+            else discoveryStatus.textContent = error.message || "Could not discover elements after this step.";
+          }
+        } finally {
+          if (elementObservation === selection) {
+            selection.controller = undefined;
+            discoveryClose.textContent = "Close observation";
+          }
+          updateControls();
+        }
+      };
+
+      discoveryClose.onclick = () => {
+        const opener = elementObservation?.opener;
+        clearElementDiscovery();
+        updateControls();
+        (opener?.isConnected ? opener : add).focus();
+      };
+      discoveryReview.onchange = updateDiscoverySave;
+      discoverySave.onclick = () => {
+        const selection = elementObservation;
+        if (busy || discoverySave.disabled || !selection?.scanId || !currentDiscovery(selection)) return;
+        const selected = Array.from(selection.selections, ([id, { name, reviewChanged }]) =>
+          ({ id, name: name.value.trim(), ...(reviewChanged ? { reviewChanged: true } : {}) }));
+        void change(async () => {
+          let result;
+          try { result = await post("saveDiscovered", { observation: selection.payload, scanId: selection.scanId, selected, confirmNew: true }); }
+          catch (error) {
+            if (elementObservation !== selection || !currentDiscovery(selection)) return;
+            if (error.category === "discovery-snapshot-stale") showDiscoveryConflict(selection);
+            else discoveryStatus.textContent = error.message || "Could not save the selected elements.";
+            return;
+          }
+          if (elementObservation !== selection || !currentDiscovery(selection)) return;
+          loaded.elementRevision = result.elementRevision;
+          loaded.elements = result.elements;
+          clearVerification();
+          render();
+          status.textContent = `${selected.length} ${selected.length === 1 ? "element" : "elements"} saved. Choose the next interaction in the flow editor.`;
+          add.focus();
+        });
+      };
       function clearRefinement() {
         refinementRequest?.abort();
         refinementStepId = undefined;
@@ -7101,6 +7653,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
       async function refineAssertion(step, index) {
         if (refinementRequest || busy || verifying || currentAddress() !== loaded?.url) return;
+        clearElementDiscovery();
         clearRefinement();
         const controller = new AbortController();
         refinementRequest = controller;
@@ -7133,6 +7686,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         }
       }
       function clearVerification() {
+        clearElementDiscovery();
         clearRefinement();
         verificationEpoch++;
         runPanel.hidden = true;
@@ -7219,15 +7773,18 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         history.value = currentAddress();
         if (!history.value) history.value = "";
       }
+      function renderFlowChoices() {
+        const prompt = new Option("Choose a saved flow", "");
+        prompt.disabled = true;
+        selection.replaceChildren(prompt, ...(loaded?.flows ?? []).map(item => new Option(item.name, item.id)));
+        selection.value = draft?.id ?? "";
+      }
       function adopt(flow) {
         clearVerification();
         draft = flow ? structuredClone(flow) : undefined;
         original = JSON.stringify(draft);
         name.value = draft?.name ?? "";
-        const prompt = new Option("Choose a saved flow", "");
-        prompt.disabled = true;
-        selection.replaceChildren(prompt, ...(loaded?.flows ?? []).map(item => new Option(item.name, item.id)));
-        selection.value = draft?.id ?? "";
+        renderFlowChoices();
         if (!draft) {
           steps.replaceChildren();
           updateControls();
@@ -7236,6 +7793,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         render();
       }
       function render() {
+        $("manual-flow-add-options").replaceChildren(add, ...(!draft.account && draft.steps.length ? [rescanControls(draft.steps.length)] : []));
         account.replaceChildren(new Option("No account · ordinary flow", ""), ...accounts.map(item => new Option(item.alias, item.id)));
         if (draft.account && !accounts.some(item => item.id === draft.account.accountId))
           account.append(new Option("Bound account unavailable", draft.account.accountId));
@@ -7248,7 +7806,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         $("manual-flow-element-help").textContent = hasSupportedElements
           ? "Choose a saved control, or choose Visible page text or Visible heading to add Find text."
           : "Choose Visible page text or Visible heading, or save controls in Elements to add interactions.";
-        steps.replaceChildren(...draft.steps.map((step, index) => {
+        steps.replaceChildren(...draft.steps.flatMap((step, index) => {
           const number = index + 1;
           const textCheck = isTextCheck(step);
           const row = make("tr"), element = make("select"), interaction = make("select");
@@ -7301,6 +7859,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               step.action = "";
               delete step.value;
             }
+            if (textTarget || !step.action) {
+              delete step.timeoutMs;
+              delete step.waitForNextMs;
+            }
             if (step.action !== "assert-new-text") delete step.afterStepId;
             if (element.value !== scopedTextElement) delete step.region;
             if (heading) step.target = "heading";
@@ -7311,6 +7873,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           interaction.onchange = () => {
             clearVerification();
             step.action = interaction.value;
+            if (!step.action || isTextCheck(step)) {
+              delete step.timeoutMs;
+              delete step.waitForNextMs;
+            }
             if (step.action !== "assert-new-text") delete step.afterStepId;
             if (!actionFor(step)?.needsValue) delete step.value;
             render();
@@ -7382,20 +7948,36 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             };
             return button;
           }
+          function iconControl(label, glyph, iconClass, change, disabled) {
+            const button = control(label, change, disabled);
+            const icon = make("span", glyph, iconClass);
+            icon.setAttribute("aria-hidden", "true");
+            button.replaceChildren(icon);
+            button.title = `${label} step ${number}`;
+            button.classList.add("manual-flow-icon-button");
+            return button;
+          }
           function move(offset) {
             [draft.steps[index], draft.steps[index + offset]] = [draft.steps[index + offset], draft.steps[index]];
             return element.id;
           }
           const controlGroup = make("div", null, "manual-flow-step-controls");
-          controlGroup.append(
-            control("Insert above", () => {
+          const insert = control("Insert above", () => {
               const item = newStep();
               draft.steps.splice(index, 0, item);
               return "manual-flow-element-" + item.id;
-            }, draft.steps.length >= 50 || !!draft.account && !hasSupportedElements),
-            control("Move up", () => move(-1), index === 0),
-            control("Move down", () => move(1), index === draft.steps.length - 1),
-            control("Remove", () => {
+            }, draft.steps.length >= 50 || !!draft.account && !hasSupportedElements);
+          if (!draft.account && index) {
+            const options = make("div", null, "manual-flow-add-options");
+            options.append(insert, rescanControls(index));
+            controlGroup.append(options);
+          } else controlGroup.append(insert);
+          const timing = draft.account || textCheck || !actionFor(step) ? undefined : stepTiming(step, number, row, number < draft.steps.length);
+          if (timing) controlGroup.append(timing.wrapper);
+          controlGroup.append(
+            iconControl("Move up", "↑", "manual-flow-arrow", () => move(-1), index === 0),
+            iconControl("Move down", "↓", "manual-flow-arrow", () => move(1), index === draft.steps.length - 1),
+            iconControl("Remove", null, "manual-flow-trash", () => {
               draft.steps.splice(index, 1);
               return "manual-flow-element-" + draft.steps[Math.min(index, draft.steps.length - 1)]?.id;
             }),
@@ -7461,7 +8043,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           controls.append(controlGroup);
           row.append(make("th", String(number)), elementCell, actionCell, valueCell, controls);
           row.firstElementChild.scope = "row";
-          return row;
+          return timing && timingStepId === step.id ? [row, timing.row] : row;
         }));
         if (refinementStepId) $("manual-flow-assertion-observation-" + refinementStepId)?.append(refinementPanel);
         updateControls();
@@ -7674,6 +8256,40 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         });
       };
       verify.onclick = () => void runFlow();
+      function renderVerificationSteps(result) {
+        const labels = { passed: "Passed", failed: "Failed", observed: "Page text captured", "not-executed": "Not executed" };
+        const firstFailure = result.steps.findIndex(step => step.status === "failed");
+        runSteps.replaceChildren(...result.steps.map((step, index) => {
+          const row = make("li", null, "manual-flow-verification-step");
+          row.dataset.stepId = step.id;
+          row.dataset.status = step.status;
+          if (index === firstFailure) row.dataset.firstFailure = "true";
+          const heading = make("span", null, "manual-flow-verification-row");
+          heading.append(make("strong", `${index + 1}. ${step.action} — ${step.element}`),
+            make("span", labels[step.status], "manual-flow-verification-status"));
+          const definition = draft.steps.find(item => item.id === step.id);
+          if (!step.reason && !step.flowText) {
+            row.append(heading);
+            return row;
+          }
+          const details = make("details"), summary = make("summary"), evidence = make("div", null, "manual-flow-verification-detail");
+          summary.append(heading);
+          details.open = index === firstFailure || step.status === "observed";
+          if (step.reason) evidence.append(make("p", step.reason));
+          if (step.flowText) {
+            const recordedScope = (definition?.region ? "Saved area · " : "") + step.flowText.scope;
+            evidence.append(make("p", "Search scope · " + recordedScope, "manual-flow-search-scope manual-flow-result-scope"));
+            if (step.expected) evidence.append(make("p", "Expected: " + step.expected));
+            if (step.status !== "observed" && step.status !== "not-executed")
+              evidence.append(make("p", "Observed: " + recordedFlowText(step.flowText.evidence)));
+            if (definition?.action === "find-text") evidence.append(observationButton("Review assertion", () => focusAssertion(step.id)));
+          }
+          details.append(summary, evidence);
+          row.append(details);
+          return row;
+        }));
+      }
+
       async function runFlow() {
         if (verify.disabled) return;
         clearVerification();
@@ -7698,19 +8314,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             "failed": "Sign-in outcome could not be verified.",
             "not-checked": "Field entry only. Sign-in was not checked.",
           })[result.authentication] || "";
-          const labels = { passed: "Passed", failed: "Failed", observed: "Page text captured", "not-executed": "Not executed" };
-          runSteps.replaceChildren(...result.steps.map(step => {
-            const row = make("li", `${step.action} — ${step.element} · ${labels[step.status]}${step.reason ? ": " + step.reason : ""}`);
-            row.dataset.stepId = step.id;
-            const definition = draft.steps.find(item => item.id === step.id);
-            if (definition?.action === "find-text") {
-              row.append(make("p", "Search scope · " + textScope(definition), "manual-flow-search-scope manual-flow-result-scope"));
-              if (step.expected) row.append(make("p", "Expected: " + step.expected));
-              if (step.status !== "observed") row.append(make("p", "Observed: " + recordedFlowText(step.flowText?.evidence)));
-              row.append(observationButton("Review assertion", () => focusAssertion(step.id)));
-            }
-            return row;
-          }));
+          renderVerificationSteps(result);
           textObservation = result.textObservation;
           renderTextObservation();
           if (textObservation) textSearch.focus();

@@ -19,6 +19,7 @@ type Scenario = {
   assertionFailure?: boolean;
   failureReason?: string;
   area?: { name: string; sample: string; expected: string };
+  discovery?: { after: number; target: string; label: string; alias: string; state: Record<string, Value>; windowMs?: number };
   restartBeforeHistory?: boolean;
   scanLimitations?: string[];
 };
@@ -83,9 +84,9 @@ function observeBrowser(browser: Browser, selectors: string[]) {
 }
 
 export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, scenario: Scenario) {
-  const { id, url, controls, steps, failure, assertionFailure = true, state, effects = [], area } = scenario;
+  const { id, url, controls, steps, failure, assertionFailure = true, state, effects = [], area, discovery } = scenario;
   const root = await mkdtemp(join(tmpdir(), "discovery-lifecycle-"));
-  const observer = observeBrowser(browser, [...new Set([...Object.keys(state), ...effects.map(effect => effect.selector)])]);
+  const observer = observeBrowser(browser, [...new Set([...Object.keys(state), ...Object.keys(discovery?.state ?? {}), ...effects.map(effect => effect.selector)])]);
   const openReview = () => createReviewServer(root, observer.tracked, async () => {
     throw Error("Unexpected provider call in deterministic Discovery lifecycle");
   });
@@ -161,12 +162,156 @@ export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, s
     await submit("Create/Edit Flows", "manual-discovery-flows/recall");
     await button("New Flow").click();
     await page.locator("#manual-flow-name").fill(id);
+    let elementRevision = targets.length ? 1 : 0;
     for (const [index, step] of steps.entries()) {
       await button("Add step").click();
-      const id = ids.get(step.target);
-      await field(`Step ${index + 1} element`).selectOption(id ?? { label: step.target });
+      const targetId = ids.get(step.target);
+      await field(`Step ${index + 1} element`).selectOption(targetId ?? { label: step.target });
       await field(`Step ${index + 1} interaction`).selectOption(step.action);
       if (step.value) await field(`Step ${index + 1} ${step.action === "find-text" ? "expected text" : "value"}`).fill(step.value);
+      if (discovery && index === discovery.after) {
+        let discoveryRequests = 0, saveRequests = 0;
+        page.on("request", request => {
+          if (request.url().endsWith("/manual-discovery-flows/discover")) discoveryRequests++;
+          if (request.url().endsWith("/manual-discovery-flows/saveDiscovered")) saveRequests++;
+        });
+        const rescan = button(`Rescan after step ${index}`);
+        const help = button(`About Rescan after step ${index}`);
+        await expect(rescan).toBeVisible();
+        await help.press("Enter");
+        await expect(help).toHaveAttribute("aria-expanded", "true");
+        await expect(page.getByText(`Rescan replays through step ${index}`, { exact: false })).toBeVisible();
+        await help.press("Enter");
+        await expect(help).toHaveAttribute("aria-expanded", "false");
+
+        const rescanAll = button("Rescan after all steps");
+        await rescanAll.click();
+        const allSteps = page.getByRole("dialog", { name: `Run steps 1–${index + 1} and scan for elements` });
+        await expect(allSteps.getByRole("listitem")).toHaveText(["Click · Reveal fields", "Click · Continue editing"]);
+        await allSteps.getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(rescanAll).toBeFocused();
+
+        await rescan.click();
+        const preview = page.getByRole("dialog", { name: "Run step 1 and scan for elements" });
+        await expect(preview.getByRole("listitem")).toHaveText(["Click · Reveal fields"]);
+        await expect(preview).toContainText("can repeat changes to test data");
+        expect(discoveryRequests).toBe(0);
+        expect(observer.results).toHaveLength(0);
+        const catalogURL = new URL("/api/discovery-elements/recall", page.url()).href;
+        const recallCatalog = async () => (await page.request.post(catalogURL, { data: { url } })).json();
+        const renamed = await page.request.post(new URL("/api/discovery-elements/rename", page.url()).href, {
+          data: { url, id: ids.get("#existing-detail"), expectedRevision: elementRevision, name: "Refreshed detail" },
+        });
+        expect(renamed.ok()).toBe(true);
+        const originalCatalog = await recallCatalog();
+        expect(originalCatalog).toMatchObject({ revision: ++elementRevision, elements: Array.from(ids.values(), id => expect.objectContaining({ id })) });
+        const [conflict] = await Promise.all([
+          page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/discover")), button("Run and scan").click(),
+        ]);
+        expect(conflict.status()).toBe(409);
+        expect(await recallCatalog()).toEqual(originalCatalog);
+        const refresh = button("Refresh saved items");
+        await expect(refresh).toBeVisible();
+        await refresh.click();
+        await expect(rescan).toBeFocused();
+        await expect(page.locator("#manual-flow-name")).toHaveValue(id);
+        await expect(field("Step 2 element").locator("option:checked")).toHaveText("Continue editing");
+        expect(discoveryRequests).toBe(1);
+
+        await rescan.click();
+        await expect(preview.getByRole("listitem")).toHaveText(["Click · Reveal fields"]);
+        if (discovery.windowMs) {
+          const short = await submit("Run and scan", "manual-discovery-flows/discover");
+          expect(short).toMatchObject({ status: "observed", windowMs: 1000 });
+          expect(JSON.stringify(short.elements)).not.toContain(discovery.label);
+          expect(short.elements).toContainEqual(expect.objectContaining({ savedAs: "Refreshed detail", visible: false, disabled: true, changes: [] }));
+          expect(await recallCatalog()).toEqual(originalCatalog);
+          await button("Close observation").click();
+          await rescan.click();
+          const window = preview.getByLabel("Rescan observation window", { exact: true });
+          await expect(window).toHaveValue("1000");
+          await window.selectOption(String(discovery.windowMs));
+        }
+        const inspection = page.waitForRequest(request => request.url().endsWith("/manual-discovery-flows/discover"));
+        observer.watch();
+        const observation = await submit("Run and scan", "manual-discovery-flows/discover");
+        expect(discoveryRequests).toBe(discovery.windowMs ? 3 : 2);
+        expect(saveRequests).toBe(0);
+        expect(await recallCatalog()).toEqual(originalCatalog);
+        const { confirmed, windowMs, ...prefix } = (await inspection).postDataJSON();
+        expect(confirmed).toBe(true);
+        expect(windowMs).toBe(discovery.windowMs ?? 1000);
+        expect(prefix.steps).toHaveLength(discovery.after);
+        expect(observation).toMatchObject({ status: "observed", stable: true, windowMs: discovery.windowMs ?? 1000 });
+        expect(observer.results[0]).toMatchObject({ url, state: discovery.state, effects: [effects[index - 1]] });
+        const panel = page.getByRole("region", { name: "Elements observed after step 1" });
+        if (discovery.windowMs) await expect(panel).toContainText(/Observed for [\d.]+ s \(5 s window\)/);
+        const table = panel.getByRole("table", { name: "Discovered elements from Rescan" });
+        await expect(table.getByRole("columnheader")).toHaveText(["Select / status", "Name", "On the page", "Type", "Observed state", "Potential interactions"]);
+        const rows = table.locator("tbody").getByRole("row");
+        await expect(rows).toHaveCount(3);
+        await expect(panel.getByText("Reveal fields", { exact: true })).toHaveCount(0);
+        await expect(panel.getByText("Continue editing", { exact: true })).toHaveCount(0);
+        const savedDetail = rows.filter({ has: page.getByRole("cell", { name: /^Existing detail/ }) });
+        await expect(savedDetail).toContainText("Already saved as Refreshed detail. Choose that name in Flows.");
+        await expect(savedDetail.getByRole("checkbox")).toHaveCount(0);
+        const archive = rows.filter({ has: page.getByRole("cell", { name: /^Archive draft/ }) });
+        await expect(archive).toContainText("Previously saved here as Review draft.");
+        await expect(archive).toContainText("Existing flows keep their original target.");
+        const observed = observation.elements.find((item: { description?: { text: string } }) => item.description?.text === discovery.label);
+        expect(observed).toMatchObject({ canSave: true, changes: ["Newly observed"] });
+        expect(observation.elements).toEqual(expect.arrayContaining([
+          expect.objectContaining({ description: expect.objectContaining({ text: "Existing detail" }), savedAs: "Refreshed detail",
+            canSave: false, changes: ["Became visible", "Became enabled", "Became editable"] }),
+        ]));
+        const changed = observation.elements.find((item: { description?: { text: string } }) => item.description?.text === "Archive draft");
+        expect(changed).toMatchObject({ canSave: false, canReviewTarget: true, changedFrom: "Review draft", changes: ["Target changed"] });
+        const savePath = new URL("/api/manual-discovery-flows/saveDiscovered", page.url()).href;
+        const stale = await page.request.post(savePath, { data: { observation: { ...prefix, stepId: "00000000-0000-4000-8000-000000000001" },
+          scanId: observation.scanId, confirmNew: true, selected: [{ id: observed.id, name: discovery.alias }] } });
+        expect(stale.status()).toBe(409);
+        await expect(archive.getByText("Name for Archive draft", { exact: true })).toBeVisible();
+        const reusedName = await page.request.post(savePath, { data: { observation: prefix, scanId: observation.scanId,
+          confirmNew: true, selected: [{ id: observed.id, name: " review draft " }] } });
+        expect(reusedName.status()).toBe(409);
+        const mixed = { observation: prefix, scanId: observation.scanId, confirmNew: true,
+          selected: [{ id: observed.id, name: discovery.alias }, { id: changed.id, name: "Archive action" }] };
+        expect((await page.request.post(savePath, { data: mixed })).status()).toBe(409);
+        expect(await recallCatalog()).toEqual(originalCatalog);
+        await panel.getByRole("button", { name: "Add all on current page", exact: true }).click();
+        await expect(panel.getByRole("checkbox", { name: `Select ${discovery.label}`, exact: true })).toBeChecked();
+        await expect(archive.getByRole("checkbox", { name: "Save Archive draft as a new target", exact: true })).not.toBeChecked();
+        const newName = panel.getByRole("textbox", { name: `Name for ${discovery.label}`, exact: true });
+        const newRow = rows.filter({ has: page.getByRole("textbox", { name: `Name for ${discovery.label}`, exact: true }) });
+        await newRow.getByRole("cell", { name: /^Additional note/ }).getByRole("button", { name: "Use suggested name", exact: true }).press("Enter");
+        await expect(newName).toHaveValue(discovery.label);
+        await expect(newName).toBeFocused();
+        await newName.fill(discovery.alias);
+        await archive.getByRole("checkbox", { name: "Save Archive draft as a new target", exact: true }).check();
+        const alias = archive.getByRole("textbox", { name: "Name for Archive draft", exact: true });
+        await expect(alias).toHaveValue("Archive draft");
+        await alias.fill("Review draft");
+        await panel.getByRole("checkbox", { name: "I reviewed the selected controls", exact: true }).check();
+        await expect(archive.getByText("That name is already used for this page. Enter a different name.", { exact: true })).toBeVisible();
+        await expect(panel.getByRole("button", { name: "Save selected elements", exact: true })).toBeDisabled();
+        await alias.fill("Archive action");
+        await panel.getByRole("checkbox", { name: "I reviewed the selected controls", exact: true }).check();
+        await expect(panel.locator("#manual-element-observation-selected-count")).toHaveText("2 selected across all pages");
+        expect(saveRequests).toBe(0);
+        expect(await recallCatalog()).toEqual(originalCatalog);
+        const updated = await submit("Save selected elements", "manual-discovery-flows/saveDiscovered");
+        expect(saveRequests).toBe(1);
+        expect(updated.elementRevision).toBe(++elementRevision);
+        const saved = updated.elements.find((item: { name: string }) => item.name === discovery.alias);
+        expect(saved.id).toBe(observed.id);
+        expect(updated.elements).toContainEqual(expect.objectContaining({ id: changed.id, name: "Archive action" }));
+        const currentCatalog = await recallCatalog();
+        expect(currentCatalog.elements).toContainEqual(originalCatalog.elements.find((item: { name: string }) => item.name === "Review draft"));
+        await expect(field("Step 2 element").locator("option", { hasText: "Review draft" })).toHaveCount(1);
+        await expect(field("Step 2 element").locator("option", { hasText: "Archive action" })).toHaveCount(1);
+        await expect(page.locator("#manual-flow-name")).toHaveValue(id);
+        ids.set(discovery.target, saved.id);
+      }
     }
     if (area) {
       const expected = field(`Step ${steps.length} expected text`);
@@ -196,7 +341,8 @@ export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, s
     expect(verified.steps.map(({ id }: { id: string }) => id)).toEqual(flow.steps.map(({ id }: { id: string }) => id));
     expect(verified.steps.map(({ status }: { status: string }) => status)).toEqual(expectedStatuses);
     if (scenario.failureReason) expect(verified.steps[failure!].reason).toBe(scenario.failureReason);
-    checkEffects(0);
+    const firstExecution = discovery ? 1 : 0;
+    checkEffects(firstExecution);
 
     const testName = `Approved ${id}`;
     await button("New Test").click();
@@ -205,7 +351,7 @@ export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, s
     await page.locator("#base-url").fill(url);
     await field("Saved flow to reuse").selectOption(flow.id);
     const draft = await submit("Generate draft", "saved-flow-tests/draft");
-    expect(draft.flowSource).toMatchObject({ id: flow.id, revision: saved.revision, elementRevision: targets.length ? 1 : 0 });
+    expect(draft.flowSource).toMatchObject({ id: flow.id, revision: saved.revision, elementRevision });
     expect(draft.definition.steps.slice(1).map(({ id }: { id: string }) => id)).toEqual(flow.steps.map(({ id }: { id: string }) => id));
     for (let index = 0; index < steps.length; index++) {
       const step = steps[index];
@@ -237,8 +383,8 @@ export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, s
     expect(report.report.steps.map(({ status }: { status: string }) => status)).toEqual(expectedStatuses.map(status =>
       status === "failed" ? (assertionFailure ? "assertion-failed" : "execution-error") : status === "not-executed" ? "skipped" : status));
     if (scenario.failureReason) expect(report.report.steps[failure!].error).toBe(scenario.failureReason);
-    checkEffects(1);
-    expect(observer.results).toHaveLength(2);
+    checkEffects(firstExecution + 1);
+    expect(observer.results).toHaveLength(firstExecution + 2);
     if (scenario.restartBeforeHistory) {
       await closeFixture(review);
       review = await openReview();

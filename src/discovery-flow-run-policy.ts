@@ -1,4 +1,5 @@
-import type { BrowserContext, ElementHandle, Locator, Page, Route } from "playwright";
+import { errors, type BrowserContext, type ElementHandle, type Locator, type Page, type Route } from "playwright";
+import { setTimeout as delay } from "node:timers/promises";
 import { readPinnedDiscoveryIdentity } from "./application-discovery.js";
 import { discoveryDemoAttachment, flowNativeValueInputs, flowTextInputTypes, isDiscoveryDemoAttachmentPage, sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
 import type { SavedDiscoveryElement } from "./discovery-element-store.js";
@@ -25,12 +26,26 @@ export const flowRunMessage = {
   textRegionMissing: "The saved text area was not found or visible at this step.",
   textRegionAmbiguous: "More than one area matched the saved text area.",
   textCaptureLimit: "The page exceeded the visible text capture limit. The text check could not be verified.",
+  elementCapture: "The page could not be scanned within the observation limit.",
+  timeout: "The interaction did not finish within the step timeout.",
   action: "The interaction could not complete. Check that the target is available and unobstructed.",
 } as const;
 
 export class DiscoveryRunFailure extends Error {
-  constructor(readonly reason: keyof typeof flowRunMessage) { super(flowRunMessage[reason]); }
+  constructor(readonly reason: keyof typeof flowRunMessage, message: string = flowRunMessage[reason]) { super(message); }
 }
+
+type UnavailableTarget = "missing" | "hidden" | "disabled" | "read-only";
+
+export function discoveryStepTimeout(timeoutMs: number, state?: UnavailableTarget) {
+  const seconds = timeoutMs / 1000;
+  const duration = `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+  const subject = state === "missing" ? "The saved target was not found" : state ? `The saved target was still ${state}` : "The interaction did not finish";
+  return new DiscoveryRunFailure("timeout", `${subject} after ${duration}.`);
+}
+
+export type FlowTarget = Pick<SavedDiscoveryElement, "type" | "identityFingerprint"> & { timeoutMs?: number };
+type FlowTargetWait = { deadline: number; timeoutMs: number; checkPage: () => Promise<void>; signal?: AbortSignal };
 
 export async function restrictFlowPage(context: BrowserContext, page: Page, url: string, timeout: number) {
   let initialRequest = true;
@@ -89,21 +104,24 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
   };
 }
 
-/** Resolve once so an action cannot switch to a replacement while waiting. */
-export async function pinFlowTarget(locator: Locator, target: Pick<SavedDiscoveryElement, "type" | "identityFingerprint">, kind: TestAction["kind"], url: string) {
+/** Pin one verified handle before the interaction can wait for actionability. */
+export async function pinFlowTarget(locator: Locator, target: FlowTarget,
+  kind: TestAction["kind"], url: string, attachmentWaitMs = 0, wait?: FlowTargetWait) {
   const { type, identityFingerprint } = target;
   if (type === "file" && !isDiscoveryDemoAttachmentPage(url)) throw new DiscoveryRunFailure("demoAttachmentScope");
-  const handles = await locator.elementHandles();
-  if (!handles.length) throw new DiscoveryRunFailure("missing");
-  if (handles.length > 1) {
-    await Promise.all(handles.map(handle => handle.dispose()));
-    throw new DiscoveryRunFailure("ambiguous");
+
+  async function uniqueTarget() {
+    const handles = await locator.elementHandles();
+    if (handles.length > 1) {
+      await Promise.all(handles.map(handle => handle.dispose()));
+      throw new DiscoveryRunFailure("ambiguous");
+    }
+    return handles[0];
   }
-  const [handle] = handles;
-  try {
+
+  async function unavailable(handle: ElementHandle): Promise<Exclude<UnavailableTarget, "missing"> | undefined> {
     const eligible = await handle.evaluate((node, { type, kind, url, flowTextInputTypes, sensitiveFlowAutocomplete, flowNativeValueInputs, demoFileInputId }) => {
-      if (!(node instanceof HTMLElement) || !node.isConnected || node.ownerDocument !== document ||
-          node.matches(":disabled") || node.closest('[aria-disabled="true"],[inert]')) return false;
+      if (!(node instanceof HTMLElement) || !node.isConnected || node.ownerDocument !== document) return "identityChanged" as const;
       const sensitive = new RegExp(sensitiveFlowAutocomplete);
       const sensitiveAutocomplete = (element: Element) =>
         (element.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).some(token => sensitive.test(token));
@@ -124,13 +142,12 @@ export async function pinFlowTarget(locator: Locator, target: Pick<SavedDiscover
       if (type === "radio") return kind === "check" && node instanceof HTMLInputElement &&
         node.type === "radio" && !sensitiveAutocomplete(node);
       if (type === "number") return kind === "fill" && node instanceof HTMLInputElement && node.type === "number" &&
-        !node.readOnly && node.getAttribute("aria-readonly") !== "true" && !sensitiveAutocomplete(node);
+        !sensitiveAutocomplete(node);
       if (type === "slider" || type === "date" || type === "time" || type === "color")
         return kind === "fill" && node instanceof HTMLInputElement && node.type === flowNativeValueInputs[type] &&
-          !node.readOnly && node.getAttribute("aria-readonly") !== "true" && !sensitiveAutocomplete(node);
+          !sensitiveAutocomplete(node);
       if (type === "textbox") {
-        if (sensitiveAutocomplete(node) ||
-            node.matches('[aria-readonly="true"],input[readonly],textarea[readonly]')) return false;
+        if (sensitiveAutocomplete(node)) return false;
         if (node instanceof HTMLInputElement) return flowTextInputTypes.includes(node.type);
         return node instanceof HTMLTextAreaElement || (node.hasAttribute("contenteditable") && node.isContentEditable);
       }
@@ -154,19 +171,65 @@ export async function pinFlowTarget(locator: Locator, target: Pick<SavedDiscover
       return (type === "button" && role === "button") ||
         (type === "link" && role === "link") || (type === "checkbox" && role === "checkbox");
     }, { type, kind, url, flowTextInputTypes, sensitiveFlowAutocomplete, flowNativeValueInputs, demoFileInputId: discoveryDemoAttachment.inputId });
-    if (!eligible || !await handle.isVisible() || !await handle.isEnabled()) throw new DiscoveryRunFailure("changed");
+    if (eligible === "identityChanged") throw new DiscoveryRunFailure(wait ? eligible : "changed");
+    if (!eligible) throw new DiscoveryRunFailure("changed");
+    const state = await handle.evaluate((node, action) => {
+      if (!(node instanceof HTMLElement)) return;
+      if (node.matches(":disabled") || node.closest('[aria-disabled="true"],[inert]')) return "disabled" as const;
+      if (action === "fill" && node.matches('[aria-readonly="true"],input[readonly],textarea[readonly]')) return "read-only" as const;
+    }, kind) ?? (!await handle.isVisible() ? "hidden" : !await handle.isEnabled() ? "disabled" : undefined);
+    if (state && !wait) throw new DiscoveryRunFailure("changed");
     if (!identityFingerprint) throw new DiscoveryRunFailure("identityMissing");
     if (await readPinnedDiscoveryIdentity(locator.page(), handle, url) !== identityFingerprint)
       throw new DiscoveryRunFailure("identityChanged");
     if (eligible === "sameSiteNavigation") throw new DiscoveryRunFailure(eligible);
-    return handle;
+    return state;
+  }
+
+  let pinned: ElementHandle | undefined;
+  try {
+    if (!wait) {
+      pinned = await uniqueTarget();
+      if (!pinned && attachmentWaitMs > 0) {
+        // Preserve the default attachment-only wait after a prior action.
+        try { await locator.first().waitFor({ state: "attached", timeout: attachmentWaitMs }); }
+        catch (error) {
+          if (error instanceof errors.TimeoutError) throw new DiscoveryRunFailure("missing");
+          throw error;
+        }
+        pinned = await uniqueTarget();
+      }
+      if (!pinned) throw new DiscoveryRunFailure("missing");
+      await unavailable(pinned);
+      return pinned;
+    }
+
+    if (!identityFingerprint) throw new DiscoveryRunFailure("identityMissing");
+    while (true) {
+      wait.signal?.throwIfAborted();
+      await wait.checkPage();
+      const found = await uniqueTarget();
+      if (!pinned) pinned = found;
+      else {
+        // Once present, keep the verified handle even if another element takes its position.
+        if (!found) throw new DiscoveryRunFailure("identityChanged");
+        try {
+          if (!await pinned.evaluate((node, match) => node === match, found)) throw new DiscoveryRunFailure("identityChanged");
+        } finally { await found.dispose(); }
+      }
+      const state = pinned ? await unavailable(pinned) : "missing";
+      const remaining = wait.deadline - performance.now();
+      if (remaining <= 0) throw discoveryStepTimeout(wait.timeoutMs, state);
+      if (pinned && !state) return pinned;
+      await delay(Math.min(100, remaining), undefined, { signal: wait.signal });
+    }
   } catch (error) {
-    await handle.dispose();
+    await pinned?.dispose();
     throw error;
   }
 }
 
-export async function selectFlowOption(target: ElementHandle, label: string) {
+export async function selectFlowOption(target: ElementHandle, label: string, remainingTimeout?: () => number) {
   const match = await target.evaluateHandle((node, label) => {
     if (!(node instanceof HTMLSelectElement)) return "changed" as const;
     const options = Array.from(node.options).filter(option => option.label === label);
@@ -182,7 +245,7 @@ export async function selectFlowOption(target: ElementHandle, label: string) {
       const reason = await match.jsonValue();
       throw new DiscoveryRunFailure(typeof reason === "string" ? reason : "changed");
     }
-    await target.selectOption(option);
+    await target.selectOption(option, { timeout: remainingTimeout?.() });
   } finally { await match.dispose(); }
 }
 
@@ -197,7 +260,7 @@ export async function validateFlowNumber(target: ElementHandle, value: string) {
   if (!valid) throw new DiscoveryRunFailure("invalidNumber");
 }
 
-export async function fillNativeFlowValue(target: ElementHandle, type: keyof typeof flowNativeValueInputs, value: string) {
+export async function fillNativeFlowValue(target: ElementHandle, type: keyof typeof flowNativeValueInputs, value: string, remainingTimeout?: () => number) {
   const nativeType = flowNativeValueInputs[type];
   const input = await target.evaluate((node, { nativeType, value }) => {
     if (!(node instanceof HTMLInputElement) || node.type !== nativeType) return null;
@@ -207,11 +270,11 @@ export async function fillNativeFlowValue(target: ElementHandle, type: keyof typ
     return exact && probe.validity.valid ? probe.value : null;
   }, { nativeType, value });
   if (input === null) throw new DiscoveryRunFailure("invalidControlValue");
-  await target.fill(input);
+  await target.fill(input, { timeout: remainingTimeout?.() });
   if (await target.inputValue() !== input) throw new DiscoveryRunFailure("changed");
 }
 
-export async function setFlowDisclosure(target: ElementHandle, open: boolean) {
+export async function setFlowDisclosure(target: ElementHandle, open: boolean, remainingTimeout?: () => number) {
   const currentState = () => target.evaluate(node => {
     const details = node.parentElement;
     return node.isConnected && details instanceof HTMLDetailsElement && details.querySelector(":scope > summary") === node
@@ -220,13 +283,13 @@ export async function setFlowDisclosure(target: ElementHandle, open: boolean) {
   const current = await currentState();
   if (current === null) throw new DiscoveryRunFailure("changed");
   if (current === open) return;
-  await target.click();
+  await target.click({ timeout: remainingTimeout?.() });
   if (await currentState() !== open) throw new DiscoveryRunFailure("action");
 }
 
-export async function attachFlowDemoFile(target: ElementHandle) {
+export async function attachFlowDemoFile(target: ElementHandle, remainingTimeout?: () => number) {
   const { fileName, content } = discoveryDemoAttachment;
-  await target.setInputFiles({ name: fileName, mimeType: "text/plain", buffer: Buffer.from(content, "utf8") });
+  await target.setInputFiles({ name: fileName, mimeType: "text/plain", buffer: Buffer.from(content, "utf8") }, { timeout: remainingTimeout?.() });
   const attached = await target.evaluate((node, name) => node instanceof HTMLInputElement &&
     node.files?.length === 1 && node.files[0].name === name, fileName);
   if (!attached) throw new DiscoveryRunFailure("action");

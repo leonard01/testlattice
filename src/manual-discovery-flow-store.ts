@@ -18,16 +18,21 @@ const uuid = z.string().uuid();
 const name = z.string().min(1).max(120).refine(value => value === value.trim() && !/[\u0000-\u001f\u007f]/u.test(value));
 const revision = z.number().int().nonnegative().safe();
 const stepIdentity = z.object({ id: uuid, elementId: uuid });
+const flowTiming = z.number().refine(value => [1000, 3000, 5000, 10_000, 15_000].includes(value)).optional();
+const interactionIdentity = stepIdentity.extend({
+  timeoutMs: flowTiming,
+  waitForNextMs: flowTiming,
+});
 const interactionValue = z.string().max(500).refine(value => !!value.trim());
 const numberValue = z.string().max(500).regex(/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/)
   .refine(value => Number.isFinite(Number(value)));
 const interactionStep = z.discriminatedUnion("action", [
-  stepIdentity.extend({ action: z.enum(["fill", "select-option"]), value: interactionValue }).strict(),
-  stepIdentity.extend({ action: z.enum(["enter-number", "set-slider"]), value: numberValue }).strict(),
-  stepIdentity.extend({ action: z.literal("set-date"), value: z.string().date() }).strict(),
-  stepIdentity.extend({ action: z.literal("set-time"), value: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/) }).strict(),
-  stepIdentity.extend({ action: z.literal("set-color"), value: z.string().regex(/^#[0-9a-f]{6}$/i) }).strict(),
-  stepIdentity.extend({ action: z.enum(["click", "clear", "check", "uncheck", "select-radio", "turn-on", "turn-off", "expand", "collapse", "attach-demo-file"]) }).strict(),
+  interactionIdentity.extend({ action: z.enum(["fill", "select-option"]), value: interactionValue }).strict(),
+  interactionIdentity.extend({ action: z.enum(["enter-number", "set-slider"]), value: numberValue }).strict(),
+  interactionIdentity.extend({ action: z.literal("set-date"), value: z.string().date() }).strict(),
+  interactionIdentity.extend({ action: z.literal("set-time"), value: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/) }).strict(),
+  interactionIdentity.extend({ action: z.literal("set-color"), value: z.string().regex(/^#[0-9a-f]{6}$/i) }).strict(),
+  interactionIdentity.extend({ action: z.enum(["click", "clear", "check", "uncheck", "select-radio", "turn-on", "turn-off", "expand", "collapse", "attach-demo-file"]) }).strict(),
 ]);
 const textCheckLabel = "Verify new visible text";
 const textCheck = z.object({ id: uuid, action: z.literal("assert-new-text"), afterStepId: uuid, value: interactionValue }).strict();
@@ -69,6 +74,14 @@ const saveCredentialInput = saveInput.extend({ steps: credentialSteps, account, 
 const removeInput = writeInput.extend({ id: uuid, confirmed: z.literal(true) });
 const verifyInput = writeInput.extend({ id: uuid, expectedElementRevision: revision });
 const refineInput = verifyInput.partial({ id: true }).extend({ stepId: uuid, steps });
+const discoverInput = refineInput.extend({ confirmed: z.literal(true),
+  windowMs: z.number().int().min(1000).max(15_000).multipleOf(1000).default(1000) });
+const saveDiscoveredInput = z.object({ observation: refineInput, scanId: uuid, selected: z.unknown(), confirmNew: z.literal(true) }).strict();
+type WorkingPrefix = z.infer<typeof refineInput>;
+
+function elementObservationKey(prefix: WorkingPrefix, url: string) {
+  return createHash("sha256").update(JSON.stringify({ ...prefix, url })).digest("hex");
+}
 type Collection = z.infer<typeof collection>;
 type Flow = z.infer<typeof flow>;
 type Action = z.infer<typeof step>["action"] | z.infer<typeof credentialStep>["action"];
@@ -179,6 +192,10 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
   const fileFor = (url: string) => join(directory, createHash("sha256").update(url).digest("hex") + ".json");
   const visibleFlow = (flow: Flow) => credentialsEnabled || !("account" in flow);
   const visibleCollection = (collection: Collection) => ({ ...collection, flows: collection.flows.filter(visibleFlow) });
+  const pickerElements = (items: SavedDiscoveryElement[]) => items.map(element => ({
+    id: element.id, name: element.name, type: element.type, actions: actionsFor(element),
+    credentialActions: credentialsEnabled ? credentialActionsFor(element) : [], availabilityNote: availabilityNote(element),
+  }));
 
   async function read(url: string): Promise<Collection> {
     const file = fileFor(url);
@@ -236,17 +253,29 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
       : { ...snapshot, steps: resolveOrdinarySteps(flow.steps, available.elements) };
   }
 
+  async function loadWorkingPrefix(prefix: WorkingPrefix) {
+    const { url: address, id, expectedRevision, expectedElementRevision, stepId, steps } = prefix;
+    const url = pageURL(address);
+    return elements.withPageWrite(url, async () => {
+      const [saved, available] = await Promise.all([read(url), elements.recall({ url })]);
+      if (saved.revision !== expectedRevision || available.revision !== expectedElementRevision)
+        throw new DiscoveryElementStoreError(409, "Saved flows or elements changed. Reopen this page before inspecting the flow.", "discovery-snapshot-stale");
+      const source = id ? saved.flows.find(item => item.id === id) : undefined;
+      if (id && (!source || "account" in source))
+        throw new DiscoveryElementStoreError(409, "The ordinary flow is no longer available for inspection.");
+      const flow: ResolvedManualFlow = { url, flowId: id ?? stepId, title: source?.name ?? "Working flow observation",
+        flowRevision: saved.revision, elementRevision: available.revision, steps: resolveOrdinarySteps(steps, available.elements) };
+      return { flow, catalog: available.elements };
+    });
+  }
+
   return {
     async recall(input: unknown) {
       const { url: address } = recallInput.safeParse(input).data ?? { url: "" };
       const url = pageURL(address);
       return elements.withPageWrite(url, async () => {
         const [saved, available] = await Promise.all([read(url), elements.recall({ url })]);
-        return { ...visibleCollection(saved), elementRevision: available.revision, elements: available.elements.map(element => ({
-          id: element.id, name: element.name, type: element.type, actions: actionsFor(element),
-          credentialActions: credentialsEnabled ? credentialActionsFor(element) : [],
-          availabilityNote: availabilityNote(element),
-        })) };
+        return { ...visibleCollection(saved), elementRevision: available.revision, elements: pickerElements(available.elements) };
       });
     },
 
@@ -307,23 +336,41 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
     async prepareRefinement(input: unknown): Promise<{ flow: ResolvedManualFlow; stepId: string }> {
       const parsed = refineInput.safeParse(input);
       if (!parsed.success) throw new DiscoveryElementStoreError(400, "Complete the preceding steps and choose a Find text assertion to inspect.");
-      const { url: address, id, expectedRevision, expectedElementRevision, stepId, steps: prefix } = parsed.data;
+      const { stepId, steps: prefix } = parsed.data;
       const selected = prefix.at(-1);
       if (selected?.action !== "find-text" || selected.id !== stepId ||
           prefix.slice(0, -1).some(step => step.action === "find-text" && !step.value)) {
         throw new DiscoveryElementStoreError(400, "Complete the preceding steps and choose a Find text assertion to inspect.");
       }
-      const url = pageURL(address);
-      return elements.withPageWrite(url, async () => {
-        const [saved, available] = await Promise.all([read(url), elements.recall({ url })]);
-        if (saved.revision !== expectedRevision || available.revision !== expectedElementRevision)
-          throw new DiscoveryElementStoreError(409, "Saved flows or elements changed. Reopen this page before inspecting the assertion.");
-        const source = id ? saved.flows.find(item => item.id === id) : undefined;
-        if (id && (!source || "account" in source))
-          throw new DiscoveryElementStoreError(409, "The ordinary flow is no longer available for inspection.");
-        return { stepId, flow: { url, flowId: id ?? stepId, title: source?.name ?? "Working flow observation",
-          flowRevision: saved.revision, elementRevision: available.revision, steps: resolveOrdinarySteps(prefix, available.elements) } };
+      const { flow } = await loadWorkingPrefix(parsed.data);
+      return { stepId, flow };
+    },
+
+    async prepareElementObservation(input: unknown) {
+      const parsed = discoverInput.safeParse(input);
+      if (!parsed.success && parsed.error.issues.some(issue => issue.path[0] === "windowMs"))
+        throw new DiscoveryElementStoreError(400, "Choose a Rescan observation window from 1 to 15 whole seconds.");
+      if (!parsed.success || parsed.data.steps.at(-1)?.id !== parsed.data.stepId ||
+          parsed.data.steps.some(step => step.action === "find-text" && !step.value))
+        throw new DiscoveryElementStoreError(400, "Complete the steps in the selected prefix before discovering elements.");
+      const { confirmed: _confirmed, windowMs, ...prefix } = parsed.data;
+      const { flow, catalog } = await loadWorkingPrefix(prefix);
+      return { flow, catalog, windowMs, workingPrefix: elementObservationKey(prefix, flow.url) };
+    },
+
+    async saveDiscovered(input: unknown) {
+      const parsed = saveDiscoveredInput.safeParse(input);
+      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Select, name and confirm the controls to save.");
+      const { observation, ...fields } = parsed.data;
+      const url = pageURL(observation.url);
+      const saved = await elements.save({ ...fields, url, expectedRevision: observation.expectedElementRevision }, {
+        workingPrefix: elementObservationKey(observation, url),
+        checkFlow: async () => {
+          if ((await read(url)).revision !== observation.expectedRevision)
+            throw new DiscoveryElementStoreError(409, "Saved flows changed. Run discovery again before saving these controls.", "discovery-snapshot-stale");
+        },
       });
+      return { url, elementRevision: saved.revision, elements: pickerElements(saved.elements) };
     },
 
     async verify<T>(input: unknown, ordinary: (snapshot: ResolvedManualFlow) => Promise<T>,

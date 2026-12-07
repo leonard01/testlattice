@@ -47,7 +47,8 @@ export type SavedDiscoveryElement = Collection["elements"][number];
 type ScanReport = Awaited<ReturnType<typeof scanPageElements>>;
 const recallInput = z.object({ url: z.string() }).strict();
 const saveInput = recallInput.extend({ scanId: uuid, expectedRevision: revision, confirmNew: z.boolean().optional(),
-  selected: z.array(z.object({ id: uuid, name: z.string().trim().pipe(name) }).strict()).min(1).max(discoveryLimits.controls) });
+  selected: z.array(z.object({ id: uuid, name: z.string().trim().pipe(name), reviewChanged: z.literal(true).optional() }).strict())
+    .min(1).max(discoveryLimits.controls) });
 const changeInput = recallInput.extend({ id: uuid, expectedRevision: revision });
 const renameInput = changeInput.extend({ name: z.string().trim().pipe(name) });
 const deleteInput = changeInput.extend({ confirmed: z.literal(true) });
@@ -59,7 +60,8 @@ const reviewTargetInput = recallInput.extend({
 const writes = new Set<string>();
 
 export class DiscoveryElementStoreError extends Error {
-  constructor(public readonly status: 400 | 409 | 500, message: string) { super(message); }
+  constructor(public readonly status: 400 | 409 | 500, message: string,
+    public readonly category?: "discovery-snapshot-stale") { super(message); }
 }
 
 export function canonicalDiscoveryPageURL(input: string): string | undefined {
@@ -72,9 +74,19 @@ export function canonicalDiscoveryPageURL(input: string): string | undefined {
   } catch { /* Unsupported input. */ }
 }
 
+function checkNewTarget(elements: SavedDiscoveryElement[], observed: ScanReport["elements"][number], targetName: string) {
+  const overlapping = elements.filter(element => element.locator.selector === observed.locator.selector);
+  if (!overlapping.length)
+    throw new DiscoveryElementStoreError(409, "This position no longer overlaps a saved target. Scan the page again.");
+  if (overlapping.some(element => element.identityFingerprint === observed.identityFingerprint))
+    throw new DiscoveryElementStoreError(409, "This target is already saved. Select it by its saved name in Flows.");
+  if (elements.some(element => element.name.toLowerCase() === targetName.toLowerCase()))
+    throw new DiscoveryElementStoreError(409, "Give the new target a different name so you can find it in Flows.");
+}
+
 export function createDiscoveryElementStore(root: string) {
   const directory = join(resolve(root), "discovery-elements");
-  const scans = new Map<string, { url: string; expiresAt: number; report: ScanReport }>();
+  const scans = new Map<string, { url: string; expiresAt: number; report: ScanReport; workingPrefix?: string }>();
   const fileFor = (url: string) => join(directory, createHash("sha256").update(url).digest("hex") + ".json");
 
   async function read(url: string): Promise<Collection> {
@@ -103,7 +115,7 @@ export function createDiscoveryElementStore(root: string) {
     return withPageWrite(url, async () => {
       const current = await read(url);
       if (current.revision !== expectedRevision)
-        throw new DiscoveryElementStoreError(409, "Saved elements changed. Recall them before trying again.");
+        throw new DiscoveryElementStoreError(409, "Saved elements changed. Recall them before trying again.", "discovery-snapshot-stale");
       const elements = await change(current.elements);
       try {
         const next = collection.parse({ ...current, revision: current.revision + 1, elements });
@@ -120,7 +132,7 @@ export function createDiscoveryElementStore(root: string) {
 
   return {
     withPageWrite,
-    registerScan(input: string, report: ScanReport) {
+    registerScan(input: string, report: ScanReport, workingPrefix?: string) {
       const url = canonicalDiscoveryPageURL(input);
       if (report.status !== "observed" && report.status !== "partial") return {};
       if (!url) return { saveUnavailable: urlError };
@@ -132,7 +144,7 @@ export function createDiscoveryElementStore(root: string) {
       const scanId = randomUUID();
       // Scan descriptions are display-only and must stay outside every saved record.
       const elements = report.elements.map(({ description, ...element }) => element);
-      scans.set(scanId, { url, report: { ...report, elements }, expiresAt: now + scanLifetime });
+      scans.set(scanId, { url, report: { ...report, elements }, expiresAt: now + scanLifetime, workingPrefix });
       return { scanId, url };
     },
 
@@ -143,26 +155,42 @@ export function createDiscoveryElementStore(root: string) {
       return read(url);
     },
 
-    async save(input: unknown) {
+    async save(input: unknown, observation?: { workingPrefix: string; checkFlow: () => Promise<void> }) {
       const parsed = saveInput.safeParse(input);
       if (!parsed.success) throw new DiscoveryElementStoreError(400, "Select scanned elements and give each a valid name.");
       const { url: address, scanId, expectedRevision, selected, confirmNew } = parsed.data;
+      if (!observation && selected.some(item => item.reviewChanged))
+        throw new DiscoveryElementStoreError(400, "Review changed targets from their scan results.");
       const url = canonicalDiscoveryPageURL(address);
       if (!url) throw new DiscoveryElementStoreError(400, urlError);
       const scan = scans.get(scanId);
-      if (!scan || scan.url !== url || scan.expiresAt <= Date.now())
+      if (!scan || scan.url !== url || scan.expiresAt <= Date.now() || scan.workingPrefix !== observation?.workingPrefix)
         throw new DiscoveryElementStoreError(409, "Scan this page again before saving elements.");
 
-      const selectedById = new Map(selected.map(item => [item.id, item.name]));
+      const selectedById = new Map(selected.map(item => [item.id, item]));
       const additions = scan.report.elements.filter(element => selectedById.has(element.id)).map(element =>
-        ({ ...element, name: selectedById.get(element.id)!, observedAt: scan.report.observedAt }));
+        ({ ...element, name: selectedById.get(element.id)!.name, observedAt: scan.report.observedAt }));
       if (selectedById.size !== selected.length || additions.length !== selected.length)
         throw new DiscoveryElementStoreError(400, "Some selected elements do not belong to this scan.");
 
       const next = await update(url, expectedRevision, async elements => {
+        await observation?.checkFlow();
+        if (observation) {
+          const names = new Set(elements.map(element => element.name.toLowerCase()));
+          for (const element of additions) {
+            const key = element.name.toLowerCase();
+            if (names.has(key)) throw new DiscoveryElementStoreError(409, "Choose a different saved name for each control on this page.");
+            names.add(key);
+          }
+        }
         const positions = new Set(elements.map(element => element.locator.selector));
-        if (additions.some(element => positions.has(element.locator.selector)))
-          throw new DiscoveryElementStoreError(409, "A selected position overlaps a saved element. Review the saved list and select only new elements.");
+        for (const element of additions) {
+          if (selectedById.get(element.id)?.reviewChanged) {
+            checkNewTarget(elements, element, element.name);
+          } else if (positions.has(element.locator.selector)) {
+            throw new DiscoveryElementStoreError(409, "A selected position overlaps a saved element. Review the saved list and select only new elements.");
+          }
+        }
         if (elements.length && !confirmNew)
           throw new DiscoveryElementStoreError(409, "Review the selected controls and confirm each is new before saving.");
         if (elements.length + additions.length > maxStoredElements)
@@ -182,17 +210,11 @@ export function createDiscoveryElementStore(root: string) {
       if (!url) throw new DiscoveryElementStoreError(400, urlError);
       const scan = scans.get(scanId);
       const observed = scan?.report.elements.find(element => element.id === observedId);
-      if (!scan || scan.url !== url || scan.expiresAt <= Date.now() || !observed?.identityFingerprint)
+      if (!scan || scan.workingPrefix || scan.url !== url || scan.expiresAt <= Date.now() || !observed?.identityFingerprint)
         throw new DiscoveryElementStoreError(409, "Scan the page again and choose a control with a unique identity.");
       // The other observations in this scan may still need individual review.
       return update(url, expectedRevision, async elements => {
-        const overlapping = elements.filter(element => element.locator.selector === observed.locator.selector);
-        if (!overlapping.length)
-          throw new DiscoveryElementStoreError(409, "This position no longer overlaps a saved target. Scan the page again.");
-        if (overlapping.some(element => element.identityFingerprint === observed.identityFingerprint))
-          throw new DiscoveryElementStoreError(409, "This target is already saved. Select it by its saved name in Flows.");
-        if (elements.some(element => element.name.toLowerCase() === name.toLowerCase()))
-          throw new DiscoveryElementStoreError(409, "Give the new target a different name so you can find it in Flows.");
+        checkNewTarget(elements, observed, name);
         if (elements.length >= maxStoredElements)
           throw new DiscoveryElementStoreError(409, "This page has reached the saved element limit.");
         return [...elements, { ...observed, name, observedAt: scan.report.observedAt }];
@@ -237,7 +259,7 @@ export function createDiscoveryElementStore(root: string) {
       if (!url) throw new DiscoveryElementStoreError(400, urlError);
       const scan = scans.get(scanId);
       const observation = scan?.report.elements.find(element => element.id === observedId);
-      if (!scan || scan.url !== url || scan.expiresAt <= Date.now() || !observation?.flowFieldEvidence)
+      if (!scan || scan.workingPrefix || scan.url !== url || scan.expiresAt <= Date.now() || !observation?.flowFieldEvidence)
         throw new DiscoveryElementStoreError(409, "Scan this page again before reviewing the input evidence.");
       return update(url, expectedRevision, async elements => {
         const current = elements.find(element => element.id === id);

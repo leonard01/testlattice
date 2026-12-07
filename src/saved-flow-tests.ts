@@ -40,8 +40,10 @@ export function savedFlowTestView({ title, testId, flow }: Omit<Payload, "fileId
     definition,
     flowSource: {
       id: flow.flowId, name: flow.title, revision: flow.flowRevision, elementRevision: flow.elementRevision,
-      steps: flow.steps.map(item => "element" in item
-        ? { id: item.step.id, elementId: item.element.id, element: item.element.name, action: item.actionLabel }
+      steps: flow.steps.map((item, index) => "element" in item
+        ? { id: item.step.id, elementId: item.element.id, element: item.element.name, action: item.actionLabel,
+          ...(item.step.timeoutMs !== undefined && { timeoutMs: item.step.timeoutMs }),
+          ...(index + 1 < flow.steps.length && item.step.waitForNextMs !== undefined && { waitForNextMs: item.step.waitForNextMs }) }
         : { id: item.step.id, element: manualTextTargetName(item.step), action: item.actionLabel,
           ...(item.step.action === "find-text" && item.step.region && { region: item.step.region }),
           ...(item.step.action === "assert-new-text" && { afterStepId: item.step.afterStepId }) }),

@@ -383,12 +383,16 @@ test("author and recall ordered single-page flow drafts and protect their saved 
       { id: expect.any(String), elementId: elementId("button1"), action: "click" },
     ]);
 
-    await button("Move down step 1").click();
+    await expect(button("Move up step 1")).toBeDisabled();
+    await expect(button("Move up step 2")).toHaveText("↑");
+    await expect(button("Move down step 1")).toHaveText("↓");
+    await button("Move down step 1").press("Enter");
     await button("Add step").click();
     await stepElement(3).selectOption(elementId("checkbox1"));
     await expect(stepAction(3).locator("option")).toHaveText(["Choose an interaction", "Check", "Uncheck"]);
     await stepAction(3).selectOption("check");
-    await button("Remove step 3").click();
+    await expect(button("Remove step 3").locator(".manual-flow-trash")).toBeVisible();
+    await button("Remove step 3").press("Enter");
     await flowName.fill("Edited task flow");
     await button("New Flow").click();
     await page.getByRole("dialog", { name: "Unsaved flow changes" }).getByRole("button", { name: "Cancel", exact: true }).click();
