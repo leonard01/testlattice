@@ -5,9 +5,12 @@ import { chromium, type Browser, type ElementHandle, type Page } from "playwrigh
 import { ensureAllowedNavigation } from "./inspect.js";
 import { browserRequestDecision } from "./browser-request-policy.js";
 import { discoveryDemoAttachment, flowNativeValueInputs, flowTextInputTypes, isDiscoveryDemoAttachmentPage, sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
+import { buttonPositionGroup, buttonPositionGroupId, buttonPositionLabel, buttonPositionLimit, type SavedButtonPosition } from "./discovery-button-position.js";
 
 export const discoveryLimits = { nodes: 2000, controls: 200, navigationMs: 10000, pages: 5, urlChars: 2048 } as const;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const initialControlWaitMs = 1500;
+const initialControlSelector = "button,input:not([type=hidden]),select,textarea,a[href],area[href],summary,[contenteditable]:not([contenteditable=false]),[role~=button],[role~=link],[role~=checkbox],[role~=radio],[role~=combobox],[role~=textbox]";
 
 export const discoveryElementActions = {
   button: ["Click"], link: ["Click"], textbox: ["Enter text", "Clear text"],
@@ -33,6 +36,7 @@ type ElementObservation = {
   flowUsernameInput?: true;
   flowFieldFingerprint?: string;
   identityFingerprint?: string;
+  positionCandidate?: SavedButtonPosition;
   description?: ElementDescription;
   locator: { strategy: "css"; selector: string; matches: 1 };
 };
@@ -153,7 +157,7 @@ export async function discoverApplication(baseURL: string, suppliedBrowser?: Bro
       report.pageFingerprint=hash(page.url());
       const redirected=report.pageFingerprint!==report.requestedPageFingerprint;
       if(redirected)report.limitations.push("The requested URL resolved to a different URL; the requested page was not directly observed.");
-      await inventoryPage(page,report,page.url(),reviewCandidates,elements);
+      await inventoryPage(page,report,page.url(),reviewCandidates,elements,!!elements);
       return report;
     } catch {
       report.limitations.push("Navigation or DOM inspection did not complete; no controls were learned.");
@@ -166,7 +170,8 @@ const flowIdentityFingerprint = (url: string, evidence: string) => hash(JSON.str
 
 /** Shared read-only DOM inspection for the original scan and the pinned live target. */
 async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinnedTarget?: ElementHandle) {
-      return page.evaluate(async ({nodes,controls,elementScan,pinnedTarget,flowTextInputTypes,sensitiveFlowAutocomplete,flowNativeValueInputs,demoFileInputId})=>{
+      return page.evaluate(async ({nodes,controls,elementScan,pinnedTarget,flowTextInputTypes,sensitiveFlowAutocomplete,flowNativeValueInputs,demoFileInputId,
+        buttonPositionGroup, groupIdPattern, labelPattern, buttonPositionLimit})=>{
         const knownRoles=new Set(["button","link","checkbox","radio","combobox","listbox","option","textbox","searchbox","slider","spinbutton","switch","tab","tabpanel","menu","menuitem","tree","treeitem","grid","gridcell","row","list","listitem","article","group","dialog","alertdialog","status","alert","tooltip","heading","progressbar","navigation","region","img","table"]);
         const selector="button,input:not([type=hidden]),select,textarea,a[href],area[href],summary,details,[role],[contenteditable]:not([contenteditable=false]),[tabindex],h1,h2,h3,h4,h5,h6,output,progress,meter";
         const types=new Set(["button","checkbox","color","date","datetime-local","email","file","image","month","number","password","radio","range","reset","search","submit","tel","text","time","url","week"]);
@@ -333,6 +338,19 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           }
         }
 
+        function repeatedLinkContext(link: HTMLAnchorElement) {
+          for (let parent = link.parentElement, depth = 0; parent && depth < 5; parent = parent.parentElement, depth++) {
+            if (parent.matches("body,main,header,footer,nav,form,[role=navigation]")) return;
+            const links = parent.querySelectorAll("a[href]");
+            if (links.length !== 1 || links[0] !== link) return;
+            const paragraphs = parent.querySelectorAll("p");
+            if (paragraphs.length > 4) return;
+            const captions = new Set(Array.from(paragraphs, paragraph => observedCaption(paragraph)).filter(Boolean));
+            if (captions.size === 1) return [...captions][0];
+            if (captions.size > 1) return;
+          }
+        }
+
         function observedDescription(element: HTMLElement, type: ElementType, purpose?: ElementObservation["flowFieldEvidence"]): ElementDescription | undefined {
           if (element.closest("[data-sensitive],[data-private],[aria-hidden=true]") || element.matches("input[type=hidden]")) return;
           const name = element.getAttribute("name") ?? "";
@@ -357,9 +375,10 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           } else {
             const stableIdentifier = (value: string) => /^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(value) ? displayText(value) : undefined;
             const nativeButton = element instanceof HTMLInputElement && ["button", "submit", "reset"].includes(element.type);
+            const textLabelledCheckbox = type === "checkbox" && !(element instanceof HTMLInputElement) && element.matches("[role~=checkbox]");
             // These non-editable input types render the authored value as a caption.
             const visibleText = nativeButton ? displayText(element.getAttribute("value")) :
-              ["button", "link", "disclosure"].includes(type) && !element.isContentEditable ? observedCaption(element) : undefined;
+              (["button", "link", "disclosure"].includes(type) || textLabelledCheckbox) && !element.isContentEditable ? observedCaption(element) : undefined;
             choices.push(
               ["Visible text", visibleText],
               ["Placeholder", displayText(element.getAttribute("placeholder"))],
@@ -396,13 +415,13 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           return referenced||el.getAttribute("aria-label")||associated||el.getAttribute("placeholder")||
             (el.matches("button,a[href],summary,h1,h2,h3,h4,h5,h6")?(forIdentity ? identityText(el) : el.textContent):"")||"";
         };
-        function identityMaterial(node: HTMLElement) {
+        function identityMaterials(node: HTMLElement): string[] {
           const input = node instanceof HTMLInputElement;
           const inputType = input || node instanceof HTMLButtonElement ? node.type : "";
           const role = (node.getAttribute("role") ?? "").split(/\s+/)[0];
           const type = classifyElement(node, node.localName, role);
           if (!type || role.length > 64 || inputType === "password" || (node.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/)
-            .some(token => new RegExp(sensitiveFlowAutocomplete).test(token))) return;
+            .some(token => new RegExp(sensitiveFlowAutocomplete).test(token))) return [];
           const caption = !node.isContentEditable && (type === "button" || type === "link" || type === "disclosure") ? identityText(node) : "";
           // A native radio's configured option key and an input button's caption are authored attributes.
           // Exclude editable values, selected state and other properties that can change during a flow.
@@ -410,29 +429,52 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           const hints = ["id", "data-testid", "data-test", "data-qa", "name", "alt"].map(key => node.getAttribute(key))
             .concat(rawLabel(node, true), caption, fixedValue)
             .map(value => (value ?? "").replace(/\s+/g, " ").trim());
-          if (!hints.some(Boolean) || hints.some(value => value.length > 512)) return;
-          return JSON.stringify([node.localName, type, inputType, role, hints]);
+          if (!hints.some(Boolean) && role === "checkbox" && !input && !node.isContentEditable &&
+              ["false", "true"].includes(node.getAttribute("aria-checked") ?? "")) {
+            const text = identityText(node).replace(/\s+/g, " ").trim();
+            if (text && observedCaption(node) === text && displayText(text) === text) hints.push(text);
+          }
+          if (hints.some(value => value.length > 512)) return [];
+          const material = [node.localName, type, inputType, role, hints];
+          const identities = hints.some(Boolean) ? [JSON.stringify(material)] : [];
+          if (type === "link" && node instanceof HTMLAnchorElement && node.hasAttribute("href") &&
+              URL.canParse(node.href) && !node.hasAttribute("download")) {
+            const destination = new URL(node.href);
+            if (["http:", "https:"].includes(destination.protocol) && destination.origin === location.origin &&
+                !destination.username && !destination.password && !destination.search && !destination.hash &&
+                destination.href.length <= 2048) identities.push(JSON.stringify(["link-destination", material, destination.pathname]));
+          }
+          return identities;
         }
         if (pinnedTarget) {
           if (!(pinnedTarget instanceof HTMLElement) || !pinnedTarget.isConnected)
             return { kind: "identity" as const, url: location.href };
-          const key = identityMaterial(pinnedTarget);
-          if (!key) return { kind: "identity" as const, url: location.href };
+          const keys = identityMaterials(pinnedTarget);
+          if (!keys.length) return { kind: "identity" as const, url: location.href };
           const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
-          let node: Node | null = walker.currentNode, count = 0, matches = 0, foundTarget = false;
+          const matches = new Map(keys.map(key => [key, 0]));
+          let node: Node | null = walker.currentNode, count = 0, foundTarget = false;
           while (node && count++ < nodes) {
             if (node === pinnedTarget) foundTarget = true;
-            if (node instanceof HTMLElement && node.localName === pinnedTarget.localName && node.matches(selector) &&
-              identityMaterial(node) === key && ++matches > 1) break;
+            if (node instanceof HTMLElement && node.localName === pinnedTarget.localName && node.matches(selector)) {
+              for (const key of identityMaterials(node)) {
+                const previous = matches.get(key);
+                if (previous !== undefined) matches.set(key, previous + 1);
+              }
+            }
             node = walker.nextNode();
           }
-          return { kind: "identity" as const, url: location.href, evidence: !node && foundTarget && matches === 1 ? key : undefined };
+          return { kind: "identity" as const, url: location.href,
+            evidence: !node && foundTarget ? keys.filter(key => matches.get(key) === 1) : [] };
         }
         const out:Array<{tag:string;kind:string;inputType?:string;visible:boolean;disabled:boolean;editable:boolean;container?:string;name:string;optionCount?:number;href?:string}>=[];
-        const elementResults: ElementObservation[] = [];
-        const identityCounts = new Map<string, number>(), elementIdentities: (string | undefined)[] = [];
+        const elementResults = new Map<ElementObservation, string[]>();
+        const hiddenElements: ElementObservation[] = [];
+        const identityCounts = new Map<string, number>();
+        const buttonNodes: { node: HTMLButtonElement; observation: ElementObservation; identity?: string }[] = [];
+        const linkNodes: { node: HTMLAnchorElement; observation: ElementObservation }[] = [];
         const fingerprintInputs: { observation: ElementObservation; data: string }[] = [];
-        let count=0,frames=0,shadows=0,overflow=false,locatorLimited=false;
+        let count=0,frames=0,shadows=0,actionAnchors=0,overflow=false,locatorLimited=false;
         const walker=document.createTreeWalker(document.documentElement,NodeFilter.SHOW_ELEMENT);
         let node:Node|null=walker.currentNode;
         while(node&&count<nodes){
@@ -440,22 +482,24 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           if(node instanceof HTMLElement){
             if(node.matches("iframe,frame"))frames++;
             if(node.shadowRoot)shadows++;
+            if (elementScan && node.matches("a:not([href]):not([role])") && node.getClientRects().length && captionVisible(node) &&
+                ((node.hasAttribute("tabindex") && node.tabIndex >= 0) || node.hasAttribute("onclick") || getComputedStyle(node).cursor === "pointer")) actionAnchors++;
             if(node.matches(selector)){
               const tag=node.tagName.toLowerCase();
               const rawRole=(node.getAttribute("role")??"").split(/\s+/)[0];
               if (elementScan) {
                 const type = classifyElement(node, tag, rawRole);
                 if (type) {
-                  const identity = identityMaterial(node);
-                  if (identity) identityCounts.set(identity, (identityCounts.get(identity) ?? 0) + 1);
-                  if (elementResults.length >= controls) overflow = true;
-                  else {
+                  const identities = identityMaterials(node);
+                  for (const identity of identities) identityCounts.set(identity, (identityCounts.get(identity) ?? 0) + 1);
+                  const visible = node.getClientRects().length > 0 && !["hidden", "collapse"].includes(getComputedStyle(node).visibility);
+                  const capacityReached = elementResults.size >= controls;
+                  if (capacityReached) overflow = true;
+                  if (!capacityReached || (visible && hiddenElements.length)) {
                     const locator = structuralLocator(node);
                     if (!locator) locatorLimited = true;
                     else {
-                      const style = getComputedStyle(node);
                       const purpose = type === "textbox" ? fieldEvidence(node) : undefined;
-                      const visible = node.getClientRects().length > 0 && !["hidden", "collapse"].includes(style.visibility);
                       const description = visible ? observedDescription(node, type, purpose) : undefined;
                       const observation: ElementObservation = { type, locator,
                         ...(type === "textbox" && allowsFlowTextEntry(node) ? { flowTextEntry: true } : {}),
@@ -474,8 +518,12 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
                         node.parentElement.querySelector(":scope > summary") === node;
                       if (type === "file") observation.flowNativeFormControl = !!demoFileInputId && node instanceof HTMLInputElement &&
                         node.id === demoFileInputId && !node.multiple;
-                      elementResults.push(observation);
-                      elementIdentities.push(identity);
+                      if (capacityReached) elementResults.delete(hiddenElements.pop()!);
+                      elementResults.set(observation, identities);
+                      if (!visible) hiddenElements.push(observation);
+                      if (type === "button" && node instanceof HTMLButtonElement) buttonNodes.push({ node, observation, identity: identities[0] });
+                      if (type === "link" && !description?.context && description && identities.length > 1 && node instanceof HTMLAnchorElement)
+                        linkNodes.push({ node, observation });
                       if (purpose && purpose !== "blocked" && node instanceof HTMLInputElement) {
                         const { form, name, id, type } = node;
                         if (form && name && Array.from(form.elements).filter(item => item.getAttribute("name") === name).length === 1)
@@ -508,21 +556,52 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           }
           node=walker.nextNode();
         }
+        if (!node) for (const { node: link, observation } of linkNodes) {
+          const identities = elementResults.get(observation);
+          if (!identities || identityCounts.get(identities[0]) === 1 || identityCounts.get(identities[1]) !== 1) continue;
+          const context = repeatedLinkContext(link);
+          if (context && context !== observation.description?.text && observation.description) observation.description.context = context;
+        }
         if (globalThis.crypto?.subtle) await Promise.all(fingerprintInputs.map(async ({ observation, data }) => {
           const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
           observation.flowFieldFingerprint = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
           if (observation.flowFieldEvidence === "text") observation.flowUsernameInput = true;
         }));
-        return {kind:"inventory" as const,url:location.href,controls:out,count,frames,shadows,truncated:!!node||overflow,elementResults,locatorLimited,
-          identityEvidence: elementIdentities.map(key => key && !node && identityCounts.get(key) === 1 ? key : null) };
+        if (elementScan && !node && !overflow && !locatorLimited && !frames && !shadows) {
+          const groupId = new RegExp(groupIdPattern), labelPatternRe = new RegExp(labelPattern, "u");
+          const groupCounts = new Map<string, number>();
+          for (const group of document.querySelectorAll("[id]"))
+            groupCounts.set(group.id, (groupCounts.get(group.id) ?? 0) + 1);
+          for (const { node: button, observation, identity } of buttonNodes) {
+            if (identity && identityCounts.get(identity) === 1 || !observation.visible || observation.disabled || button.form) continue;
+            const text = button.textContent?.replace(/\s+/g, " ").trim() ?? "";
+            if (!labelPatternRe.test(text) || observation.description?.text !== text || displayText(text) !== text) continue;
+            for (let group = button.parentElement; group; group = group.parentElement) {
+              if (!group.matches(buttonPositionGroup) || !groupId.test(group.id) || groupCounts.get(group.id) !== 1) continue;
+              const matches = Array.from(group.querySelectorAll("button")).filter(item => item.textContent?.replace(/\s+/g, " ").trim() === text);
+              if (matches.length < 2) continue;
+              if (matches.length > buttonPositionLimit) break;
+              const position = matches.indexOf(button) + 1;
+              if (position) observation.positionCandidate = { groupId: group.id, groupTag: group.localName as SavedButtonPosition["groupTag"],
+                label: text, position, count: matches.length };
+              break;
+            }
+          }
+        }
+        return {kind:"inventory" as const,url:location.href,controls:out,count,frames,shadows,truncated:!!node||overflow,
+          elementResults: Array.from(elementResults.keys()), locatorLimited, actionAnchors,
+          identityEvidence: Array.from(elementResults.values(), keys => node ? undefined : keys.find(key => identityCounts.get(key) === 1)) };
       },{nodes:discoveryLimits.nodes,controls:discoveryLimits.controls,elementScan,pinnedTarget,flowTextInputTypes,sensitiveFlowAutocomplete,flowNativeValueInputs,
-        demoFileInputId:isDiscoveryDemoAttachmentPage(page.url()) ? discoveryDemoAttachment.inputId : undefined});
+        demoFileInputId:isDiscoveryDemoAttachmentPage(page.url()) ? discoveryDemoAttachment.inputId : undefined,
+        buttonPositionGroup, groupIdPattern: buttonPositionGroupId.source, labelPattern: buttonPositionLabel.source, buttonPositionLimit});
 }
 
-export async function readPinnedDiscoveryIdentity(page: Page, target: ElementHandle, url: string) {
+export async function readPinnedDiscoveryIdentity(page: Page, target: ElementHandle, url: string, expectedFingerprint?: string, identityUrl = url) {
   const observed = await inspectDiscoveryDocument(page, false, target);
-  if (observed.kind === "identity" && observed.url === url && page.url() === url && observed.evidence)
-    return flowIdentityFingerprint(url, observed.evidence);
+  if (observed.kind === "identity" && observed.url === url && page.url() === url && observed.evidence) {
+    const fingerprints = observed.evidence.map(evidence => flowIdentityFingerprint(identityUrl, evidence));
+    return expectedFingerprint ? fingerprints.find(fingerprint => fingerprint === expectedFingerprint) : fingerprints[0];
+  }
 }
 
 type DocumentInventory = Extract<Awaited<ReturnType<typeof inspectDiscoveryDocument>>, { kind: "inventory" }>;
@@ -540,6 +619,8 @@ function inventoryLimitations(snapshot: DocumentInventory) {
   if (snapshot.locatorLimited) limitations.push("Some controls exceeded the locator bounds.");
   if (snapshot.frames) limitations.push("Child frames are not traversed.");
   if (snapshot.shadows) limitations.push("Open shadow roots are detected but not traversed; closed roots are not observable.");
+  if (snapshot.actionAnchors === 1) limitations.push("1 visible action-like link without a destination or supported role was skipped.");
+  else if (snapshot.actionAnchors > 1) limitations.push(`${snapshot.actionAnchors} visible action-like links without a destination or supported role were skipped.`);
   return limitations;
 }
 
@@ -555,8 +636,20 @@ export async function scanLivePageElements(page: Page, expectedURL: string) {
 }
 
 /** Shared bounded structural inventory; no DOM interaction or model call. */
-async function inventoryPage(page:Page,report:ApplicationDiscovery,expectedURL:string,reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[]):Promise<void>{
-      const snapshot=await inspectDiscoveryDocument(page, elements!==undefined);
+async function inventoryPage(page:Page,report:ApplicationDiscovery,expectedURL:string,reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[], waitForInitialControls = false):Promise<void>{
+      let snapshot=await inspectDiscoveryDocument(page, elements!==undefined);
+      if (waitForInitialControls && snapshot.kind === "inventory" && snapshot.url === expectedURL && !snapshot.truncated &&
+          !snapshot.actionAnchors && !snapshot.elementResults.some(element => element.visible)) {
+        try {
+          await page.waitForFunction(({ selector, url }) => location.href === url &&
+            Array.from(document.querySelectorAll(selector)).some(node => node.getClientRects().length &&
+              !["hidden", "collapse"].includes(getComputedStyle(node).visibility)),
+          { selector: initialControlSelector, url: expectedURL }, { timeout: initialControlWaitMs });
+        } catch (error) {
+          if (!(error instanceof Error) || error.name !== "TimeoutError") throw error;
+        }
+        snapshot = await inspectDiscoveryDocument(page, true);
+      }
       if(snapshot.kind!=="inventory")throw Error("Page inventory unavailable.");
       if(snapshot.url!==expectedURL||page.url()!==expectedURL)throw Error("Page changed during discovery.");
       report.scannedNodes=snapshot.count;report.frameCount=snapshot.frames;report.openShadowRootCount=snapshot.shadows;
@@ -586,7 +679,7 @@ async function inventoryPage(page:Page,report:ApplicationDiscovery,expectedURL:s
       if(report.blockedRequests)report.limitations.push("Some browser requests were blocked by the discovery policy.");
       if(report.pageErrors)report.limitations.push("Page JavaScript errors were observed.");
       report.stateFingerprint=hash(JSON.stringify(report.controls));
-      report.status=report.requestedPageFingerprint!==report.pageFingerprint||snapshot.truncated||snapshot.locatorLimited||snapshot.frames||snapshot.shadows||report.blockedRequests||report.pageErrors?"partial":"observed";
+      report.status=report.requestedPageFingerprint!==report.pageFingerprint||snapshot.truncated||snapshot.locatorLimited||snapshot.frames||snapshot.shadows||snapshot.actionAnchors||report.blockedRequests||report.pageErrors?"partial":"observed";
 
 }
 

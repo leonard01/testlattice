@@ -7,8 +7,9 @@ import {mkdtemp,readFile,readdir,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createReviewServer} from "../src/review-server.js";
-import {discoverApplication,discoveryLimits,saveApplicationDiscovery,discoveryPageURLs} from "../src/application-discovery.js";
+import {discoverApplication,discoveryLimits,saveApplicationDiscovery,discoveryPageURLs,scanPageElements,readPinnedDiscoveryIdentity} from "../src/application-discovery.js";
 import type {ModelProvider} from "../src/generation.js";
+import {runDiscoveryFlow} from "../src/runner.js";
 
 function createAdvancedDiscoveryServer(workspace: string, browser: Browser, provider?: ModelProvider) {
  return createReviewServer(workspace, browser, provider, undefined, false, {experimentalMemory:true,advancedDiscovery:true});
@@ -118,6 +119,143 @@ test("discovery reports limits and HTTP errors rather than implying complete kno
   expect(denied.controls).toEqual([]);
   await expect(saveApplicationDiscovery(workspace,denied)).rejects.toThrow(/Only completed/);
  }finally{await close(site);await rm(workspace,{recursive:true,force:true});}
+});
+
+test("Elements retains visible controls after a large hidden menu reaches the inventory cap",async({browser})=>{
+ const site=createServer((_req,res)=>{
+  res.setHeader("Content-Type","text/html");
+  res.end(`<!doctype html><nav hidden>${'<a href="/menu">Menu item</a>'.repeat(discoveryLimits.controls)}</nav>
+    <main><label>Comments<textarea></textarea></label><label><input type="radio" name="choice">Option one</label></main>`);
+ });
+ try{
+  const result=await scanPageElements(await listen(site),browser);
+  expect(result.status).toBe("partial");
+  expect(result.elements).toHaveLength(discoveryLimits.controls);
+  expect(result.elements.filter(element=>element.visible).map(element=>element.description?.text)).toEqual(["Comments","Option one"]);
+ }finally{await close(site);}
+});
+
+test("a rendered action anchor without href is reported without offering an unsupported interaction",async({browser})=>{
+ const site=createServer((_req,res)=>{
+  res.setHeader("Content-Type","text/html");
+  res.end(`<!doctype html><a>Decorative anchor</a><a class="addItem" style="cursor:pointer" data-id="candy">Add to Basket</a>
+    <a style="cursor:pointer" hidden>Hidden action</a><a href="/shop">Shop</a>`);
+ });
+ try{
+  const result=await scanPageElements(await listen(site),browser);
+  expect(result.status).toBe("partial");
+  expect(result.limitations).toContain("1 visible action-like link without a destination or supported role was skipped.");
+  expect(result.elements.map(element=>element.description?.text)).toEqual(["Shop"]);
+ }finally{await close(site);}
+});
+
+test("a named ARIA checkbox has a unique pinned identity independent of its checked state",async({browser,page})=>{
+ const site=createServer((_req,res)=>{
+  res.setHeader("Content-Type","text/html");
+  res.end(`<!doctype html><div role="checkbox" aria-checked="false" tabindex="0">Lettuce</div>
+    <div role="checkbox" aria-checked="false" tabindex="0">Duplicate</div>
+    <div role="checkbox" aria-checked="true" tabindex="0">Duplicate</div>
+    <div role="checkbox" aria-checked="mixed" tabindex="0">Mixed</div>
+    <script>document.querySelector('[role=checkbox]').onclick = ({currentTarget: target}) =>
+      target.setAttribute('aria-checked', String(target.getAttribute('aria-checked') === 'false'));</script>`);
+ });
+ try{
+  const url=new URL(await listen(site)).href;
+  const result=await scanPageElements(url,browser);
+  const [lettuce,...other]=result.elements;
+  expect(lettuce.description).toEqual({text:"Lettuce",source:"Visible text"});
+  expect(lettuce.identityFingerprint).toMatch(/^[a-f0-9]{64}$/);
+  expect(other.every(element=>!element.identityFingerprint)).toBe(true);
+  await page.goto(url);
+  const checkbox=page.getByRole("checkbox",{name:"Lettuce"});
+  const handle=await checkbox.elementHandle();
+  await expect(checkbox).not.toBeChecked();
+  await checkbox.check();
+  await checkbox.check();
+  await expect(checkbox).toBeChecked();
+  expect(await readPinnedDiscoveryIdentity(page,handle!,url)).toBe(lettuce.identityFingerprint);
+  await checkbox.uncheck();
+  await expect(checkbox).not.toBeChecked();
+  await expect(page.getByRole("checkbox",{name:"Duplicate"}).first()).not.toBeChecked();
+  await checkbox.evaluate(node=>node.textContent="Spinach");
+  expect(await readPinnedDiscoveryIdentity(page,handle!,url)).not.toBe(lettuce.identityFingerprint);
+ }finally{await close(site);}
+});
+
+test("repeated links can use a distinct same-origin destination as identity evidence",async({browser,page})=>{
+ const site=createServer((_req,res)=>{
+  res.setHeader("Content-Type","text/html");
+  res.end(`<!doctype html><div class="card"><p>Blue Top</p><p>Blue Top</p><div><ul><li><a href="/products/blue">View Product</a></li></ul></div></div>
+    <div class="card"><p>Red Top</p><div><ul><li><a href="/products/red">View Product</a></li></ul></div></div>
+    <a href="/books">Books</a><a href="/books">Books</a>
+    <a href="/search?token=private-marker">Search</a><a href="https://other.example/search">Search</a>`);
+ });
+ try{
+  const url=new URL(await listen(site)).href;
+  const result=await scanPageElements(url,browser);
+  const [blue,red,...ambiguous]=result.elements;
+  expect(blue.description).toEqual({text:"View Product",source:"Visible text",context:"Blue Top"});
+  expect(red.description).toEqual({text:"View Product",source:"Visible text",context:"Red Top"});
+  expect(blue.identityFingerprint).toMatch(/^[a-f0-9]{64}$/);
+  expect(red.identityFingerprint).toMatch(/^[a-f0-9]{64}$/);
+  expect(blue.identityFingerprint).not.toBe(red.identityFingerprint);
+  expect(ambiguous.every(element=>!element.identityFingerprint)).toBe(true);
+  expect(JSON.stringify(result)).not.toContain("private-marker");
+  await page.goto(url);
+  const link=await page.locator('a[href="/products/blue"]').elementHandle();
+  expect(await readPinnedDiscoveryIdentity(page,link!,url)).toBe(blue.identityFingerprint);
+  await link!.evaluate(node=>{
+   const card=node.closest(".card")!;
+   card.parentElement!.append(card);
+  });
+  expect(await readPinnedDiscoveryIdentity(page,link!,url)).toBe(blue.identityFingerprint);
+  await link!.evaluate(node=>node.setAttribute("href","/products/red"));
+  expect(await readPinnedDiscoveryIdentity(page,link!,url)).toBeUndefined();
+ }finally{await close(site);}
+});
+
+test("an empty initial scan observes delayed main-document controls without allowing writes",async({browser})=>{
+ let writes=0;
+ const site=createServer((req,res)=>{
+  if (req.method==="POST") writes++;
+  res.setHeader("Content-Type","text/html");
+  res.end(`<!doctype html><main></main><script>
+    fetch('/write',{method:'POST'}).catch(()=>{});
+    setTimeout(() => document.querySelector('main').innerHTML = '<label>Quantity <input type="number"></label>', 250);
+  </script>`);
+ });
+ try{
+  const result=await scanPageElements(await listen(site),browser);
+  expect(result.elements).toEqual([expect.objectContaining({type:"number", visible:true})]);
+  expect(result.status).toBe("partial");
+  expect(result.limitations).toContain("Some browser requests were blocked by the discovery policy.");
+  expect(writes).toBe(0);
+ }finally{await close(site);}
+});
+
+test("native checkbox and radio in a protected form fail before the page receives an interaction",async({browser})=>{
+ const triggered:string[]=[];
+ const site=createServer((req,res)=>{
+  if (req.url?.startsWith("/clicked/")) triggered.push(req.url);
+  res.setHeader("Content-Type","text/html");
+  res.end(`<!doctype html><form><input type="password">
+    <label><input id="water" type="checkbox" onclick="fetch('/clicked/water')">Water</label>
+    <label><input id="blue" type="radio" onclick="fetch('/clicked/blue')">Blue</label></form>`);
+ });
+ try{
+  const url=new URL(await listen(site)).href;
+  const scan=await scanPageElements(url,browser);
+  for(const element of scan.elements.filter(element=>element.type==="checkbox"||element.type==="radio")) {
+   expect(element).toMatchObject({visible:true,disabled:false,identityFingerprint:expect.stringMatching(/^[a-f0-9]{64}$/)});
+   const report=await runDiscoveryFlow({schemaVersion:1,id:"protected-control",version:1,title:"Protected control",steps:[
+    {id:"open",description:"Open the fixture",action:{kind:"navigate",url}},
+    {id:"check",description:"Select the saved control",action:{kind:"check",target:{by:"css",value:element.locator.selector}}},
+   ]},url,new Map([["check",{type:element.type,identityFingerprint:element.identityFingerprint}]]),browser);
+   expect(report.steps.map(step=>step.status)).toEqual(["passed","execution-error"]);
+   expect(report.steps[1].error).toContain("This control belongs to a form with a password or sensitive field.");
+  }
+  expect(triggered).toEqual([]);
+ }finally{await close(site);}
 });
 
 test("page-list validation normalizes exact same-origin routes before discovery",()=>{

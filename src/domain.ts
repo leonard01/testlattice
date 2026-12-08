@@ -20,6 +20,8 @@ export interface StepResult {
   domWideAssertion?: boolean;
   status: RunStatus | "skipped";
   durationMs: number;
+  pageUrl?: string;
+  transition?: { expectedUrl: string; actualUrl?: string; timeoutMs?: number };
   expected?: string;
   observed?: string;
   textMatch?: "exact" | "contains";

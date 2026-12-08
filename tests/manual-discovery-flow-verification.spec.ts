@@ -258,6 +258,7 @@ test("an explicit step timeout is reviewed and pinned through verification and a
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
     await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(flow.id);
+    await button("Expand all").click();
     const help = button("About Rescan after step 1");
     await expect(help.locator("..").getByRole("button", { name: "Rescan after step 1", exact: true })).toBeVisible();
     await help.press("Enter");
@@ -266,7 +267,7 @@ test("an explicit step timeout is reviewed and pinned through verification and a
     expect(f.events).toEqual(["scheduled"]);
     await help.press("Enter");
     await expect(button("Timing for step 2")).toBeVisible();
-    const stepRows = page.getByRole("table", { name: "Flow steps" }).locator("tbody tr");
+    const stepRows = page.getByRole("table", { name: "Flow steps" }).locator("tbody tr:is([data-step-id], [id^='manual-flow-timing-'])");
     await expect(stepRows).toHaveCount(2);
     await button("Timing for step 2").click();
     await expect(stepRows).toHaveCount(3);
@@ -341,6 +342,7 @@ test("Wait for next step is reviewed and pinned in an approved test", async ({ p
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
     await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(flowId);
+    await button("Expand all").click();
     const toggle = button("Wait for next step after step 1");
     const help = button("About Wait for next step after step 1");
     await expect(help.locator("..").getByRole("button", { name: "Wait for next step after step 1", exact: true })).toBeVisible();
@@ -827,6 +829,7 @@ test("Rescan preserves a working copy when the selected saved flow changed elsew
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
     await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(selectedFlow.id);
+    await button("Expand all").click();
     const workingValue = page.getByLabel("Step 1 value", { exact: true });
     await workingValue.fill("Working draft value");
     const concurrent = await f.save([{ ...fill, value: "Changed elsewhere" }], { id: selectedFlow.id, expectedRevision: saved.revision });
@@ -897,6 +900,7 @@ test("Find text offers explicit text and area choices for an unsaved working ass
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
     await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(stored.flows[0].id);
+    await button("Expand all").click();
     const run = button("Run preceding steps and find text");
     const panel = page.getByRole("region", { name: "Fresh authoring observation" });
     const expected = page.getByLabel("Step 1 expected text", { exact: true });
@@ -944,6 +948,7 @@ test("Find text keeps its editor and observation within the narrow flow viewport
     await button("Create/Edit Flows").click();
     const contextsBeforeEditing = f.contexts();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(saved.flows[0].id);
+    await button("Expand all").click();
     const edited = page.getByRole("region", { name: "Step 3 · Find text", exact: true });
     const other = page.getByRole("region", { name: "Step 4 · Find text", exact: true });
     const expected = edited.getByLabel("Step 3 expected text", { exact: true });
@@ -957,7 +962,7 @@ test("Find text keeps its editor and observation within the narrow flow viewport
       element.scrollLeft = element.scrollWidth;
       return element.scrollLeft;
     });
-    expect(scrollOffset).toBeGreaterThan(0);
+    expect(scrollOffset).toBe(0);
     const bounds = await scroll.boundingBox();
     expect(bounds).not.toBeNull();
     for (const control of [expected, scope, replay]) {
@@ -1021,9 +1026,10 @@ test("choose a dynamically rendered results area and reject the same text in a t
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
     await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(selection.id);
+    await button("Expand all").click();
     const scope = page.getByLabel("Step 3 search scope", { exact: true });
     await expect(scope.locator("option:checked")).toHaveText("Whole page");
-    const checkRow = page.getByRole("table", { name: "Flow steps" }).locator("tbody tr").nth(2);
+    const checkRow = page.getByRole("region", { name: "Step 3 · Find text", exact: true });
     const scopeLabel = checkRow.getByText("Search scope", { exact: true });
     await expect(scopeLabel).toBeVisible();
     await expect(scopeLabel).toHaveCSS("font-size", "16px");
@@ -1087,6 +1093,7 @@ test("choose a dynamically rendered results area and reject the same text in a t
       button("Create/Edit Flows").click(),
     ]);
     await page.getByLabel("Saved flow", { exact: true }).selectOption(selection.id);
+    await button("Expand all").click();
     await expect(scope.locator("option:checked")).toHaveText("Saved area · Task list");
     await expect(expectedText).toHaveValue("Review report");
     f.variant("toast-only");
@@ -1278,6 +1285,7 @@ test("find text is a standalone step with searchable observation and correction 
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
     await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(flow.id);
+    await button("Expand all").click();
     await expect(page.getByRole("button", { name: /Add text check|Find new text/ })).toHaveCount(0);
     await button("Insert above step 3").click();
     await page.getByLabel("Step 3 element", { exact: true }).selectOption({ label: "Visible page text" });
@@ -1476,6 +1484,7 @@ test("an existing linked check can be deliberately converted after moving it", a
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
     await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(selection.id);
+    await button("Expand all").click();
     await button("Move down step 2").click();
     const interaction = page.getByLabel("Step 3 interaction", { exact: true });
     await expect(interaction).toHaveValue("assert-new-text");
@@ -1657,6 +1666,7 @@ test("verify a saved Discovery flow in the editor and rerun a manually corrected
     await expect(resultRows.first()).toHaveAttribute("data-step-id", fill.id);
     expect(f.events).toEqual(["input:<Sample report>", "middle:<Sample report>"]);
 
+    await button("Expand all").click();
     const value = page.getByLabel("Step 1 value", { exact: true });
     await value.fill("Edited report");
     await expect(summary).toBeHidden();

@@ -4,9 +4,10 @@ import { scanLivePageElements } from "./application-discovery.js";
 import type { RunReport, TestAction, TestDefinition, TestStep } from "./domain.js";
 import { DiscoveryRunFailure, flowRunMessage } from "./discovery-flow-run-policy.js";
 import type { SavedDiscoveryElement } from "./discovery-element-store.js";
-import { runDiscoveryFlow } from "./runner.js";
+import { runDiscoveryFlow, type ReviewedFlowTransition } from "./runner.js";
 import type { ResolvedManualFlow } from "./manual-discovery-flow-store.js";
 import type { DiscoveryTextObservation } from "./discovery-visible-text.js";
+import { buttonPositionDescription } from "./discovery-button-position.js";
 
 const navigationId = "initial-navigation";
 
@@ -22,7 +23,13 @@ function textScopeName(step: Extract<ResolvedManualFlow["steps"][number]["step"]
   return step.region?.alias ?? (step.target === "heading" ? "Visible headings" : "Whole page");
 }
 
-export function mapManualFlow({ steps, url }: ResolvedManualFlow, identity: Pick<TestDefinition, "id" | "title" | "version">) {
+function flowElementName(element: SavedDiscoveryElement) {
+  return element.positionTarget ? element.name + " · " + buttonPositionDescription(element.positionTarget) : element.name;
+}
+
+export function mapManualFlow({ steps: source, url }: ResolvedManualFlow, identity: Pick<TestDefinition, "id" | "title" | "version">,
+  continuation: readonly ResolvedManualFlow[] = []) {
+  const steps = [...source, ...continuation.flatMap(page => page.steps)];
   const actions: TestStep[] = steps.map(item => {
     if (!("element" in item)) return { id: item.step.id, description: item.step.action === "find-text" && item.step.target === "heading"
       ? item.actionLabel + " in a visible heading" : item.actionLabel,
@@ -50,7 +57,8 @@ export function mapManualFlow({ steps, url }: ResolvedManualFlow, identity: Pick
     return { id: step.id, description: actionLabel, action };
   });
   const targets = new Map(steps.filter(item => "element" in item).map(({ step, element }) => [step.id, {
-    type: element.type, identityFingerprint: element.identityFingerprint, timeoutMs: step.timeoutMs,
+    type: element.type, identityFingerprint: element.identityFingerprint, timeoutMs: step.timeoutMs, positionTarget: element.positionTarget,
+    targetSourceUrl: step.targetSourceUrl,
   }]));
   const definition: TestDefinition = {
     schemaVersion: 1, ...identity, sourceUrl: url,
@@ -62,29 +70,42 @@ export function mapManualFlow({ steps, url }: ResolvedManualFlow, identity: Pick
   return { definition, targets };
 }
 
+type ManualFlowCapture = Omit<NonNullable<Parameters<typeof runDiscoveryFlow>[5]>, "transitions"> & { transitionTo?: string };
+
 export async function runMappedManualFlow(flow: ResolvedManualFlow, identity: Pick<TestDefinition, "id" | "title" | "version">,
-  browser?: Browser, timeoutMs?: number, capture?: Parameters<typeof runDiscoveryFlow>[5]): Promise<RunReport> {
-  const { definition, targets } = mapManualFlow(flow, identity);
-  const findSteps = new Set(flow.steps.filter(({ step }) => step.action === "find-text").map(({ step }) => step.id));
-  const regions = new Map(flow.steps.flatMap(({ step }) => step.action === "find-text" && step.region ? [[step.id, step.region.locator] as const] : []));
-  const headingSteps = new Set(flow.steps.flatMap(({ step }) => step.action === "find-text" && step.target === "heading" ? [step.id] : []));
-  const readinessWaits = new Map(flow.steps.flatMap(({ step }, index) => {
-    const preceding = flow.steps[index - 1]?.step;
+  browser?: Browser, timeoutMs?: number, capture?: ManualFlowCapture, continuation: readonly ResolvedManualFlow[] = []): Promise<RunReport> {
+  const { definition, targets } = mapManualFlow(flow, identity, continuation);
+  const pages = [flow, ...continuation];
+  const ordered = pages.flatMap(page => page.steps);
+  const pageByStep = new Map(pages.flatMap(page => page.steps.map(({ step }) => [step.id, page.url] as const)));
+  const transitions: ReviewedFlowTransition[] = pages.flatMap((page, index) => {
+    const destination = pages[index + 1]?.url ?? capture?.transitionTo;
+    return destination ? [{ stepId: page.steps.at(-1)?.step.id ?? "", source: page.url, destination }] : [];
+  });
+  const transitionByStep = new Map(transitions.map(transition => [transition.stepId, transition]));
+  const findSteps = new Set(ordered.filter(({ step }) => step.action === "find-text").map(({ step }) => step.id));
+  const regions = new Map(ordered.flatMap(({ step }) => step.action === "find-text" && step.region ? [[step.id, step.region.locator] as const] : []));
+  const headingSteps = new Set(ordered.flatMap(({ step }) => step.action === "find-text" && step.target === "heading" ? [step.id] : []));
+  const readinessWaits = new Map(ordered.flatMap(({ step }, index) => {
+    const preceding = ordered[index - 1]?.step;
     return preceding && "elementId" in preceding && preceding.waitForNextMs !== undefined
       ? [[step.id, preceding.waitForNextMs] as const] : [];
   }));
-  const report = await runDiscoveryFlow(definition, flow.url, targets, browser, timeoutMs, { ...capture, findSteps, regions, headingSteps, readinessWaits });
+  const report = await runDiscoveryFlow(definition, flow.url, targets, browser, timeoutMs, { ...capture, transitions, findSteps, regions, headingSteps, readinessWaits });
   const byId = new Map(report.steps.map(result => [result.id, result]));
   const navigation = byId.get(navigationId);
   const error = navigation?.status === "passed" ? undefined : navigation?.error ?? flowRunMessage.setup;
-  const steps: RunReport["steps"] = flow.steps.map((item, index) => {
+  const steps: RunReport["steps"] = ordered.map((item, index) => {
     const { step, actionLabel } = item;
+    const transition = transitionByStep.get(step.id);
     const result = error ? undefined : byId.get(step.id);
     return {
-      id: step.id, description: "element" in item ? actionLabel + " — " + item.element.name :
+      id: step.id, description: "element" in item ? actionLabel + " — " + flowElementName(item.element) :
         step.action === "find-text" && step.region ? actionLabel + " in " + step.region.alias : definition.steps[index + 1].description,
       actionKind: definition.steps[index + 1].action.kind,
       status: result?.status ?? "skipped", durationMs: result?.durationMs ?? 0,
+      ...(transitions.length && { pageUrl: pageByStep.get(step.id) }),
+      ...(transition && { transition: result?.transition ?? { expectedUrl: transition.destination } }),
       ...(!("element" in item) && { expected: item.step.value,
         ...(step.action !== "find-text" || (!step.region && !step.target) ? { domWideAssertion: true as const } : {}), textMatch: "exact" as const }),
       ...(step.action === "find-text" && { flowText: { scope: textScopeName(step), ...result?.flowText } }),
@@ -94,28 +115,31 @@ export async function runMappedManualFlow(flow: ResolvedManualFlow, identity: Pi
   return {
     schemaVersion: 1, testId: identity.id, title: identity.title, status: report.status, startedAt: report.startedAt,
     durationMs: report.durationMs, steps, error, artifacts: {}, evidenceErrors: [],
-    discoveryFlow: { url: flow.url, flowId: flow.flowId, flowRevision: flow.flowRevision, elementRevision: flow.elementRevision },
+    ...(!transitions.length && { discoveryFlow: { url: flow.url, flowId: flow.flowId, flowRevision: flow.flowRevision, elementRevision: flow.elementRevision } }),
   };
 }
 
 export async function verifyManualDiscoveryFlow(flow: ResolvedManualFlow, browser?: Browser,
-  capture: { afterStepId?: string; refineStepId?: string; signal?: AbortSignal } = {}) {
-  const { steps, title, ...snapshot } = flow;
+  capture: { afterStepId?: string; refineStepId?: string; signal?: AbortSignal } = {}, continuation: readonly ResolvedManualFlow[] = []) {
+  const { steps: source, title, ...snapshot } = flow;
+  const destination = continuation.at(-1);
+  const steps = [...source, ...continuation.flatMap(page => page.steps)];
   const inspectStepId = capture.refineStepId ?? steps.find(({ step }) => step.action === "find-text" && !step.value)?.step.id;
   let textObservation: (DiscoveryTextObservation & { afterStepId: string }) | undefined;
   const report = await runMappedManualFlow(flow, { id: flow.flowId, title, version: Math.max(1, flow.flowRevision) }, browser, undefined, {
     ...capture, inspectStepId, onResult: (id, observation) => { textObservation = { ...observation, afterStepId: id }; },
-  });
+  }, continuation);
   const observed = !!inspectStepId && textObservation?.afterStepId === inspectStepId && report.status === "passed";
   const results = steps.map((item, index) => {
     const { step, actionLabel } = item;
     const { status, error, expected, flowText } = report.steps[index];
-    return { id: step.id, action: actionLabel, element: "element" in item ? item.element.name : manualTextTargetName(item.step),
+    return { id: step.id, action: actionLabel, element: "element" in item ? flowElementName(item.element) : manualTextTargetName(item.step),
       status: observed && step.id === inspectStepId ? "observed" : status === "passed" ? "passed" : status === "skipped" ? "not-executed" : "failed",
       ...(flowText && { flowText, expected }),
       ...(error && { reason: error }) };
   });
-  return { ...snapshot, status: observed ? "observed" : report.status === "passed" ? "passed" : "failed", durationMs: report.durationMs, setupError: report.error, steps: results,
+  return { ...snapshot, ...(destination && { destinationUrl: destination.url, destinationElementRevision: destination.elementRevision }),
+    status: observed ? "observed" : report.status === "passed" ? "passed" : "failed", durationMs: report.durationMs, setupError: report.error, steps: results,
     ...(textObservation && { textObservation }),
     passed: results.filter(step => step.status === "passed").length,
     failed: results.filter(step => step.status === "failed").length,
@@ -155,7 +179,7 @@ async function observeElements(page: Page, url: string, windowMs: number, signal
       break;
     }
     const currentSignature = JSON.stringify(current.elements.map(element => [element.locator.selector, element.identityFingerprint,
-      element.type, element.visible, element.disabled, element.readOnly, element.flowNativeFormControl, element.flowTextEntry]));
+      element.type, element.visible, element.disabled, element.readOnly, element.flowNativeFormControl, element.flowTextEntry, element.positionCandidate]));
     stable = signature === currentSignature;
     signature = currentSignature;
     last = current;
@@ -180,7 +204,7 @@ function compareElements(before: ElementScan, after: ElementScan & { stable: boo
     const sameTarget = (previous: Control) => atPosition(previous) && sameIdentity(previous) && previous.type === element.type;
     const prior = before.elements.find(sameTarget);
     const saved = catalog.find(sameTarget);
-    const overlaps = catalog.filter(atPosition);
+    const overlaps = catalog.filter(candidate => !candidate.positionTarget && atPosition(candidate));
     const beforeAtPosition = before.elements.find(atPosition);
     const previous = overlaps.find(item => item.identityFingerprint && item.identityFingerprint === beforeAtPosition?.identityFingerprint) ??
       (overlaps.length === 1 ? overlaps[0] : undefined);
@@ -196,28 +220,45 @@ function compareElements(before: ElementScan, after: ElementScan & { stable: boo
     const supported = element.flowNativeFormControl !== false &&
       (element.type !== "textbox" || element.flowTextEntry === true) &&
       (element.type !== "file" || element.flowNativeFormControl === true);
-    return { ...element, changes, savedAs: saved?.name, changedFrom,
+    const savedPosition = element.positionCandidate && catalog.find(item =>
+      item.positionTarget && JSON.stringify(item.positionTarget) === JSON.stringify(element.positionCandidate));
+    return { ...element, changes, savedAs: saved?.name ?? savedPosition?.name, changedFrom,
       canSave: after.stable && supported && !needsReview && !saved,
-      canReviewTarget: after.status === "observed" && supported && !!changedFrom };
+      canReviewTarget: after.status === "observed" && supported && !!changedFrom,
+      canSavePosition: after.status === "observed" && after.stable && !!element.positionCandidate && !savedPosition };
   });
 }
 
 export async function discoverManualFlowElements(flow: ResolvedManualFlow, catalog: SavedDiscoveryElement[], windowMs: number,
-  browser?: Browser, signal?: AbortSignal) {
+  browser?: Browser, signal?: AbortSignal, continuation: readonly ResolvedManualFlow[] = []) {
   let before: ElementScan | undefined;
   let after: Awaited<ReturnType<typeof observeElements>> | undefined;
+  const pageUrl = continuation.at(-1)?.url ?? flow.url;
   const report = await runMappedManualFlow(flow, { id: flow.flowId, title: flow.title, version: Math.max(1, flow.flowRevision) }, browser, undefined, {
     signal, elementObservation: {
       before: async page => {
-        before = await sampleElements(page, flow.url, baselineCaptureMs, signal);
+        before = await sampleElements(page, pageUrl, baselineCaptureMs, signal);
         if (!before) throw new DiscoveryRunFailure("elementCapture");
       },
-      after: async page => { after = await observeElements(page, flow.url, windowMs, signal); },
+      after: async page => { after = await observeElements(page, pageUrl, windowMs, signal); },
     },
-  });
+  }, continuation);
   if (report.status !== "passed" || !before || !after) return {
     status: "failed" as const, elements: [],
     error: report.error ?? report.steps.find(step => step.status === "execution-error" || step.status === "assertion-failed")?.error ?? flowRunMessage.elementCapture,
   };
   return { ...after, elements: compareElements(before, after, catalog), windowMs };
+}
+
+export async function discoverDestinationElements(flow: ResolvedManualFlow, url: string, catalog: SavedDiscoveryElement[],
+  windowMs: number, browser?: Browser, signal?: AbortSignal, continuation: readonly ResolvedManualFlow[] = []) {
+  let observed: Awaited<ReturnType<typeof observeElements>> | undefined;
+  const report = await runMappedManualFlow(flow, { id: flow.flowId, title: flow.title, version: 1 }, browser, undefined, {
+    signal,
+    transitionTo: url,
+    elementObservation: { before: async () => {}, after: async page => {
+      observed = await observeElements(page, url, windowMs, signal);
+    } },
+  }, continuation);
+  return { report, observed, saved: catalog };
 }

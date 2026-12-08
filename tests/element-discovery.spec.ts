@@ -231,6 +231,10 @@ test("found descriptions separate observed labels from aliases and saved data @s
       await appearance.selectOption(theme);
       await expect(page.locator("html")).toHaveCSS("color-scheme", theme);
       await expect(billing.getByRole("cell").filter({ hasText: "Save · Billing details" })).toBeVisible();
+      const rightEdges = await table.locator(".discovery-suggested-name").evaluateAll(buttons =>
+        buttons.map(button => Math.round(button.getBoundingClientRect().right)));
+      expect(rightEdges.length).toBeGreaterThan(1);
+      expect(new Set(rightEdges).size).toBe(1);
     }
     await page.setViewportSize({ width: 390, height: 900 });
     const region = page.getByRole("region", { name: "Found elements" });
@@ -254,6 +258,10 @@ test("found descriptions separate observed labels from aliases and saved data @s
     const adoption = caption.getByRole("button", { name: "Use suggested name", exact: true });
     for (const theme of ["light", "dark"]) {
       await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
+      const offsets = await table.locator(".discovery-suggested-name").evaluateAll(buttons => buttons.map(button =>
+        Math.round(button.closest(".discovery-description-content")!.getBoundingClientRect().right - button.getBoundingClientRect().right)));
+      expect(offsets.length).toBeGreaterThan(1);
+      expect(new Set(offsets)).toEqual(new Set([0]));
       const textBounds = await caption.locator(".discovery-description-text").boundingBox();
       const buttonBounds = await adoption.boundingBox();
       expect(buttonBounds!.x).toBeGreaterThanOrEqual(textBounds!.x + textBounds!.width);
@@ -484,7 +492,7 @@ test("save across found pages, recall offline after restart, and review addition
     await scanFromWorkspace(page);
     const summary = page.locator("#element-scan-summary");
     await expect(summary).toHaveText("23 found · 12 at saved positions · 11 available to add");
-    await expect(firstRow.getByText("Saved position", { exact: true })).toBeVisible();
+    await expect(firstRow.getByText("Already saved", { exact: true })).toBeVisible();
     await expect(firstRow.getByText("Saved as Primary test control", { exact: true })).toBeVisible();
     await expect(firstRow.getByRole("checkbox")).toHaveCount(0);
     await expect(firstRow.getByRole("textbox")).toHaveCount(0);
@@ -567,7 +575,8 @@ test("an all-saved rescan shows overlapping positions without adding or replacin
     firstLabel = "Different action";
     await scanFromWorkspace(page);
     await expect(page.locator("#element-scan-summary")).toHaveText("2 found · 2 at saved positions · 0 available to add");
-    await expect(found.getByText("Saved position", { exact: true })).toHaveCount(2);
+    await expect(found.getByText("Already saved", { exact: true })).toHaveCount(1);
+    await expect(found.getByText("Saved position overlap", { exact: true })).toHaveCount(1);
     await expect(found.getByText("Previously saved here as Task submission", { exact: true })).toBeVisible();
     await expect(page.getByText("A saved position can overlap a different control after the page changes.")).toBeVisible();
     await expect(found.getByRole("checkbox")).toHaveCount(0);
@@ -606,7 +615,6 @@ test("bulk selection is page-local and saved element management works after rest
     const next = page.getByRole("button", { name: "Next found page" });
     const previous = page.getByRole("button", { name: "Previous found page" });
     const addAll = page.getByRole("button", { name: "Add all on current page" });
-    const recall = page.getByRole("button", { name: "Recall saved elements" });
     const counter = page.locator("#element-selected-count");
     let reviewURL: string;
     const open = async () => {
@@ -635,18 +643,24 @@ test("bulk selection is page-local and saved element management works after rest
     const initial = await readSaved();
     expect(initial.elements).toHaveLength(11);
     await scanFromWorkspace(page);
-    await expect(found.getByText("Saved position", { exact: true })).toHaveCount(10);
+    await expect(found.getByText("Already saved", { exact: true })).toHaveCount(10);
     await expect(found.getByRole("checkbox")).toHaveCount(0);
     await expect(addAll).toBeDisabled();
     await next.click();
     await addAll.click();
     await expect(counter).toHaveText("9 selected across all pages");
     const blocked = found.getByRole("row").filter({ hasText: "Saved as button11" });
-    await expect(blocked.getByText("Saved position", { exact: true })).toBeVisible();
+    await expect(blocked.getByText("Already saved", { exact: true })).toBeVisible();
     await expect(blocked.getByRole("checkbox")).toHaveCount(0);
     await pageURL.fill(address + "other");
     await scanFromWorkspace(page);
     await expect(history.locator("option").filter({ hasText: address + "other" })).toHaveCount(1);
+    const beforeReturning = requests;
+    await history.selectOption(address);
+    const firstSavedRow = saved.getByRole("row").filter({ has: page.getByText("button1", { exact: true }) });
+    await expect(firstSavedRow).toHaveAttribute("data-element-id", initial.elements[0].id);
+    await expect(found).toBeHidden();
+    expect(requests).toBe(beforeReturning);
 
     await close(review);
     review = await makeReview();
@@ -654,10 +668,8 @@ test("bulk selection is page-local and saved element management works after rest
     await open();
     await history.selectOption(address + "other");
     await expect(pageURL).toHaveValue(address + "other");
-    await recall.click();
     await expect(page.locator("#element-saved-status")).toContainText("No saved elements");
     await history.selectOption(address);
-    await recall.click();
     await saved.getByRole("button", { name: "Edit name of button1", exact: true }).click();
     await saved.getByRole("textbox", { name: "Saved element name" }).fill("Retained primary control");
     await saved.getByRole("button", { name: "Save name", exact: true }).click();

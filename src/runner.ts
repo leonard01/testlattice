@@ -22,8 +22,9 @@ import type { RunReport, TestAction, StepResult } from "./domain.js";
 import { makeControlObservation, resolvedIntentLocator, type ControlObservation } from "./control-memory.js";
 import { captureExecutionDiscovery, type ApplicationDiscovery } from "./application-discovery.js";
 import { makeExecutionTransition, type ExecutionTransition } from "./execution-transition-memory.js";
-import { attachFlowDemoFile, DiscoveryRunFailure, discoveryStepTimeout, fillNativeFlowValue, flowRunMessage, pinFlowTarget, restrictFlowPage, selectFlowOption, setFlowDisclosure, validateFlowNumber, type FlowTarget } from "./discovery-flow-run-policy.js";
+import { attachFlowDemoFile, clickReviewedButtonPosition, DiscoveryRunFailure, discoveryStepTimeout, fillNativeFlowValue, flowRunMessage, pinFlowTarget, restrictFlowPage, selectFlowOption, setFlowDisclosure, validateFlowNumber, type FlowTarget } from "./discovery-flow-run-policy.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
+import { canonicalDiscoveryPageURL } from "./discovery-element-store.js";
 import { captureVisibleFlowText, observeFlowText, type DiscoveryTextObservation } from "./discovery-visible-text.js";
 import type { TextRegionLocator } from "./discovery-text-region.js";
 
@@ -85,8 +86,11 @@ export async function runTest(
 }
 
 type FlowTargets = ReadonlyMap<string, FlowTarget>;
+export type ReviewedFlowTransition = { stepId: string; source: string; destination: string };
+export const maxDiscoveryPageSegments = 6;
 type FlowTextCapture = {
   readinessWaits?: ReadonlyMap<string, number>;
+  transitions?: readonly ReviewedFlowTransition[];
   afterStepId?: string;
   findSteps?: ReadonlySet<string>;
   regions?: ReadonlyMap<string, TextRegionLocator>;
@@ -158,6 +162,23 @@ async function executeTest(
     )
       throw new Error("baseURL must be an HTTP(S) URL without credentials");
     const inspectIndex = definition.steps.findIndex(step => step.id === textCapture?.inspectStepId);
+    const transitions = discovery ? textCapture?.transitions ?? [] : [];
+    const transitionByStep = new Map(transitions.map(transition => [transition.stepId, transition]));
+    if (transitions.length >= maxDiscoveryPageSegments || transitionByStep.size !== transitions.length)
+      throw new DiscoveryRunFailure("transition");
+    let precedingPage = base.href;
+    let precedingBoundary = 0;
+    for (const { stepId, source, destination } of transitions) {
+      const index = definition.steps.findIndex(step => step.id === stepId);
+      const target = discovery?.get(stepId);
+      if (index <= precedingBoundary || definition.steps[index]?.action.kind !== "click" ||
+          !target?.identityFingerprint || target.positionTarget || !["link", "button"].includes(target.type) ||
+          source !== precedingPage || destination === source ||
+          canonicalDiscoveryPageURL(destination) !== destination || new URL(destination).origin !== base.origin)
+        throw new DiscoveryRunFailure("transition");
+      precedingPage = destination;
+      precedingBoundary = index;
+    }
     for (const [index, step] of definition.steps.entries()) {
       if (step.action.kind === "navigate") navigationURL(step.action.url, base);
       if (step.action.kind === "assert-url") navigationURL(step.action.expected, base);
@@ -206,8 +227,10 @@ async function executeTest(
     let visibleTextAtStart: typeof visibleTextBeforeAction;
     const initialRegionText = new Map<string, Awaited<ReturnType<typeof captureVisibleFlowText>>>();
     let observationComplete = false;
+    let expectedPage = base.href;
     for (const [index, step] of definition.steps.entries()) {
       signal?.throwIfAborted();
+      const transition = transitionByStep.get(step.id);
       const result: StepResult = {
         id: step.id,
         description: step.description,
@@ -219,13 +242,18 @@ async function executeTest(
           ? { domWideAssertion: true } : {}),
         status: "skipped",
         durationMs: 0,
+        ...(transitions.length && { pageUrl: expectedPage }),
+        ...(transition && { transition: { expectedUrl: transition.destination } }),
       };
+      if (transition) expectedPage = transition.destination;
       report.steps.push(result);
       if (report.status !== "passed" || observationComplete) continue;
       const stepStarted = performance.now();
       const flowTarget = discovery?.get(step.id);
       const readinessWaitMs = textCapture?.readinessWaits?.get(step.id);
-      const targetTimeoutMs = flowTarget ? flowTarget.timeoutMs ?? readinessWaitMs ?? options.timeoutMs : undefined;
+      const targetTimeoutMs = flowTarget ? flowTarget.timeoutMs ?? readinessWaitMs ?? options.timeoutMs ??
+        (transition || flowTarget.positionTarget ? timeout : undefined) : undefined;
+      if (result.transition) result.transition.timeoutMs = targetTimeoutMs;
       let checkingAssertion = false;
       let pinned: ElementHandle | undefined;
       try {
@@ -371,7 +399,9 @@ async function executeTest(
             await flowPage.check();
             const attachmentWaitMs = index > 1 ? Math.min(timeout, 1000) : 0;
             const wait = targetTimeoutMs === undefined ? undefined : { deadline, timeoutMs: targetTimeoutMs, checkPage: flowPage.check, signal };
-            pinned = await pinFlowTarget(target, flowTarget!, action.kind, base.href, attachmentWaitMs, wait);
+            if (flowTarget?.positionTarget) {
+              if (action.kind !== "click" || transition) throw new DiscoveryRunFailure("positionChanged");
+            } else pinned = await pinFlowTarget(target, flowTarget!, action.kind, flowPage.url(), attachmentWaitMs, wait, transition?.destination);
             await flowPage.check();
             const next = definition.steps[index + 1];
             if (textCapture?.afterStepId === step.id || next?.action.kind === "assert-text" && !textCapture?.findSteps?.has(next.id)) {
@@ -420,7 +450,17 @@ async function executeTest(
                 }
               }catch{/* Optional observation never changes the action. */}
             }
-            await (pinned ?? target).click({ timeout: remainingTimeout?.() });
+            const click = () => (pinned ?? target).click({ timeout: remainingTimeout?.() });
+            if (flowPage && flowTarget?.positionTarget) {
+              if (!remainingTimeout) throw new DiscoveryRunFailure("positionChanged");
+              await clickReviewedButtonPosition(page, flowTarget.positionTarget, flowPage.url(), remainingTimeout);
+            } else if (flowPage && transition && remainingTimeout) {
+              await flowPage.follow(transition.destination, click, remainingTimeout, transition.source);
+              result.transition!.actualUrl = flowPage.url();
+              visibleTextAtStart = undefined;
+              visibleTextBeforeAction = undefined;
+              initialRegionText.clear();
+            } else await click();
             if(before?.status==="observed"&&observedName){
               try{
                 const after=await captureExecutionDiscovery(page,base.origin,observedDocumentStatus(page.url()));
@@ -553,7 +593,7 @@ async function executeTest(
             (error.reason === "newTextMissing" || error.reason === "visibleTextMissing" || error.reason === "textCaptureLimit" ||
              error.reason === "visibleHeadingMissing" || error.reason === "textRegionMissing" || error.reason === "textRegionAmbiguous");
           result.status = report.status = failedTextCheck && !flowPage?.blocked() ? "assertion-failed" : "execution-error";
-          result.error = flowPage?.blocked() ? flowRunMessage.navigation : error instanceof DiscoveryRunFailure ? error.message
+          result.error = flowPage?.blocked() ? flowRunMessage[transition ? "transition" : "navigation"] : error instanceof DiscoveryRunFailure ? error.message
             : targetTimeoutMs !== undefined && error instanceof errors.TimeoutError ? discoveryStepTimeout(targetTimeoutMs).message
             : step.action.kind === "navigate" ? flowRunMessage.setup : flowRunMessage.action;
           continue;

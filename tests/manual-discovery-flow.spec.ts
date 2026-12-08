@@ -63,6 +63,20 @@ test("Create/Edit Flows sits beside the URL and scanned pages open their own flo
     await expect(name).toBeHidden();
     await picker.selectOption(firstFlow.id);
     await expect(name).toHaveValue(firstFlow.name);
+    const rowToggle = button("Expand step 1");
+    await expect(rowToggle).toHaveAttribute("aria-expanded", "false");
+    const openedRequests: string[] = [];
+    const recordRequest = (request: { method(): string; url(): string }) => {
+      if (request.method() === "POST") openedRequests.push(request.url());
+    };
+    page.on("request", recordRequest);
+    await rowToggle.press("Enter");
+    await expect(button("Collapse step 1")).toHaveAttribute("aria-expanded", "true");
+    await button("Collapse all").click();
+    await expect(page.getByLabel("Step 1 expected text")).toBeHidden();
+    await expect(page.locator("#manual-flow-draft-state")).toHaveText("Saved");
+    expect(openedRequests).toEqual([]);
+    page.off("request", recordRequest);
     await button("Verify with test run").click();
     await expect(page.locator("#manual-flow-verdict")).toHaveText("Latest test run · Passed");
 
@@ -74,6 +88,7 @@ test("Create/Edit Flows sits beside the URL and scanned pages open their own flo
     await expect(page.locator("#manual-flow-run")).toBeHidden();
     await picker.selectOption(secondFlow.id);
     await expect(name).toHaveValue(secondFlow.name);
+    await button("Expand all").click();
     await expect(page.getByLabel("Step 1 expected text")).toHaveValue("Task list");
 
     await name.fill("Revised heading flow");
@@ -124,7 +139,7 @@ test("New Flow starts a separate draft on the same URL without overwriting the s
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const flowName = page.getByRole("textbox", { name: "Flow name", exact: true });
     const savedFlow = page.getByLabel("Saved flow", { exact: true });
-    const rows = page.getByRole("table", { name: "Flow steps" }).locator("tbody tr");
+    const rows = page.getByRole("table", { name: "Flow steps" }).locator("tbody tr[data-step-id]");
     const expectedText = page.getByLabel("Step 1 expected text", { exact: true });
     async function openSavedFlows() {
       await page.goto(reviewURL);
@@ -137,6 +152,7 @@ test("New Flow starts a separate draft on the same URL without overwriting the s
     await openSavedFlows();
     await savedFlow.selectOption(first.id);
     await expect(savedFlow).toHaveValue(first.id);
+    await button("Expand all").click();
     await expect(expectedText).toHaveValue("Original text");
     const newFlow = button("New Flow");
     await expect(newFlow).toBeEnabled();
@@ -174,9 +190,11 @@ test("New Flow starts a separate draft on the same URL without overwriting the s
     await button("Create/Edit Flows").click();
     await savedFlow.selectOption(first.id);
     await expect(flowName).toHaveValue("Original flow");
+    await button("Expand all").click();
     await expect(expectedText).toHaveValue("Original text");
     await savedFlow.selectOption(second.id);
     await expect(flowName).toHaveValue("Second flow");
+    await button("Expand all").click();
     await expect(expectedText).toHaveValue("Second heading");
   } finally {
     await close(review);
@@ -312,7 +330,7 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     const label = (name: string) => page.getByLabel(name, { exact: true });
     const flowName = page.getByRole("textbox", { name: "Flow name", exact: true });
     const flowStatus = page.locator("#manual-flow-status");
-    const rows = page.getByRole("table", { name: "Flow steps" }).locator("tbody tr");
+    const rows = page.getByRole("table", { name: "Flow steps" }).locator("tbody tr[data-step-id]");
     const stepElement = (index: number) => label(`Step ${index} element`);
     const stepAction = (index: number) => label(`Step ${index} interaction`);
     const stepValue = (index: number) => label(`Step ${index} value`);
@@ -398,6 +416,7 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await page.getByRole("dialog", { name: "Unsaved flow changes" }).getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(label("Saved flow")).toHaveValue(first.id);
     await expect(rows.first()).toHaveAttribute("data-step-id", first.steps[1].id);
+    await button("Expand step 2").click();
     await stepValue(2).fill("Review draft");
     await saveFlow();
     const edited = (await recall()).flows[0];
@@ -433,6 +452,7 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await openFlows();
     await load(url);
     await label("Saved flow").selectOption(first.id);
+    await button("Expand all").click();
     await expect(rows.first()).toHaveAttribute("data-step-id", first.steps[1].id);
     await expect(stepValue(2)).toHaveValue("Review draft");
     await button("Elements").click();
@@ -460,6 +480,19 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     page.once("dialog", dialog => dialog.accept());
     await button("Delete saved element Task entry").click();
     await expect(page.locator("#element-saved-status")).toContainText("Saved element deleted.");
+    expect((await recall()).flows.map(({ name }: { name: string }) => name)).toEqual(["Another draft"]);
+    expect((await recall()).elements.map(({ id }: { id: string }) => id)).not.toContain(elementId("textbox1"));
+    await page.route("**/api/manual-discovery-flows/recall", route =>
+      route.fulfill({ status: 503, json: { error: "Temporary catalog failure" } }), { times: 1 });
+    await button("Flows").click();
+    await expect(flowStatus).toContainText("Could not refresh saved controls.");
+    await expect(button("New Flow")).toBeDisabled();
+    await button("Refresh saved controls").click();
+    await button("New Flow").click();
+    await button("Add step").click();
+    await expect(stepElement(1).locator("option", { hasText: "Task entry" })).toHaveCount(0);
+    await expect(stepElement(1).locator(`option[value="${elementId("textbox1")}"]`)).toHaveCount(0);
+    await expect(stepElement(1).getByRole("option", { name: "checkbox1", exact: true })).toBeEnabled();
     expect(targetRequests).toBe(observedRequests);
     expect(targetAttempts).toEqual([]);
     expect(providerCalls).toBe(0);

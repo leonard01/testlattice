@@ -8,6 +8,7 @@ const servers = [
   { label: "Authentication fixture", file: "dist/demo/discovery-auth-fixture.js", url: "http://127.0.0.1:3200/login" },
   { label: "Elements fixture", file: "dist/demo/discovery-elements-fixture.js", url: "http://127.0.0.1:3201", args: process.argv.slice(2) },
   { label: "Capability laboratory", file: "scripts/capability-site.mjs", url: `http://127.0.0.1:${capabilityPort}`, env: { ...demoEnv, CAPABILITY_PORT: capabilityPort } },
+  { label: "Multi-page practice site", file: "dist/demo/multi-page-fixture.js", url: "http://127.0.0.1:3203/" },
 ];
 const children = [];
 let shuttingDown = false;

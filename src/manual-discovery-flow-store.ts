@@ -22,6 +22,7 @@ const flowTiming = z.number().refine(value => [1000, 3000, 5000, 10_000, 15_000]
 const interactionIdentity = stepIdentity.extend({
   timeoutMs: flowTiming,
   waitForNextMs: flowTiming,
+  targetSourceUrl: z.string().refine(url => canonicalDiscoveryPageURL(url) === url).optional(),
 });
 const interactionValue = z.string().max(500).refine(value => !!value.trim());
 const numberValue = z.string().max(500).regex(/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/)
@@ -47,7 +48,8 @@ function orderedSteps(steps: OrdinaryStep[]) {
   return new Set(steps.map(step => step.id)).size === steps.length && steps.every((step, index) =>
     step.action !== "assert-new-text" || (steps[index - 1]?.id === step.afterStepId && "elementId" in steps[index - 1]));
 }
-const steps = z.array(step).min(1).max(maxSteps).refine(orderedSteps);
+export const twoPageSteps = z.array(step).max(maxSteps).refine(orderedSteps);
+const steps = twoPageSteps.refine(items => items.length > 0 && items.every(item => !("targetSourceUrl" in item) || !item.targetSourceUrl));
 const account = z.object({ environmentId: uuid, accountId: uuid }).strict();
 const login = z.object({
   submitPath: discoveryPathSchema, outcomePath: discoveryPathSchema,
@@ -140,11 +142,11 @@ function availabilityNote(element: SavedDiscoveryElement) {
   else if (element.readOnly && (element.type === "textbox" || element.type === "number" || isFlowNativeValueType(element.type)))
     stateNote = "Read-only when scanned; must be editable during execution";
   else if (!element.visible) stateNote = "Hidden when scanned; must be visible during execution";
-  const identityNote = element.identityFingerprint ? undefined : "Review the target identity in Elements before execution";
+  const identityNote = element.identityFingerprint || element.positionTarget ? undefined : "Review the target identity in Elements before execution";
   return [stateNote, identityNote].filter(Boolean).join(". ") || undefined;
 }
 
-export const resolvedManualFlowSchema = z.object({
+export const resolvedJourneyPageSchema = z.object({
   url: z.string().refine(url => canonicalDiscoveryPageURL(url) === url),
   flowId: uuid, title: name, flowRevision: revision.min(1), elementRevision: revision,
   steps: z.array(z.union([z.object({
@@ -153,9 +155,16 @@ export const resolvedManualFlowSchema = z.object({
     actionsFor(element).some(action => action.id === step.action && action.label === actionLabel)),
   z.object({ step: textCheck, actionLabel: z.literal(textCheckLabel) }).strict(),
   z.object({ step: findText, actionLabel: z.literal(findTextLabel) }).strict(),
-  ])).min(1).max(maxSteps),
-}).strict().refine(({ elementRevision, steps: items }) =>
-  orderedSteps(items.map(item => item.step)) && (elementRevision > 0 || items.every(item => !("element" in item))));
+  ])).max(maxSteps),
+}).strict().refine(({ url, elementRevision, steps: items }) =>
+  orderedSteps(items.map(item => item.step)) && items.every(item => {
+    if (!("element" in item)) return true;
+    const source = item.step.targetSourceUrl;
+    return source ? source !== url && new URL(source).origin === new URL(url).origin &&
+      !!item.element.identityFingerprint && !item.element.positionTarget : elementRevision > 0;
+  }));
+export const resolvedManualFlowSchema = resolvedJourneyPageSchema.refine(({ steps }) =>
+  steps.length > 0 && steps.every(item => !("element" in item) || !item.step.targetSourceUrl));
 export type ResolvedManualFlow = z.infer<typeof resolvedManualFlowSchema>;
 
 function resolveSteps<T extends { id: string; elementId: string; action: Action }>(items: T[], elements: SavedDiscoveryElement[],
@@ -163,20 +172,23 @@ function resolveSteps<T extends { id: string; elementId: string; action: Action 
   const byId = new Map(elements.map(element => [element.id, element]));
   return items.map(item => {
     const element = byId.get(item.elementId);
-    if (!element) throw new DiscoveryElementStoreError(409, "A step refers to an element that is no longer saved for this page.");
+    if (!element) throw new DiscoveryElementStoreError(409, "A step refers to an element that is no longer saved for this page.", "discovery-target-missing");
     const action = choices(element).find(action => action.id === item.action);
     if (!action) throw new DiscoveryElementStoreError(400, "A step uses an interaction that is unavailable for its saved element.");
     return { step: item, element, actionLabel: action.label };
   });
 }
 
-function resolveOrdinarySteps(steps: OrdinaryStep[], elements: SavedDiscoveryElement[]): ResolvedManualFlow["steps"] {
-  const interactions = resolveSteps(steps.filter(step => "elementId" in step), elements);
-  const byId = new Map(interactions.map(item => [item.step.id, item]));
+function resolveOrdinarySteps(steps: OrdinaryStep[], elements: SavedDiscoveryElement[],
+  sourceCatalogs: ReadonlyMap<string, SavedDiscoveryElement[]> = new Map()): ResolvedManualFlow["steps"] {
   return steps.map(step => {
     if (step.action === "find-text") return { step, actionLabel: findTextLabel };
     if (step.action === "assert-new-text") return { step, actionLabel: textCheckLabel };
-    return byId.get(step.id)!;
+    const source = step.targetSourceUrl;
+    const [resolved] = resolveSteps([step], source ? sourceCatalogs.get(source) ?? [] : elements);
+    if (source && (!resolved.element.identityFingerprint || resolved.element.positionTarget))
+      throw new DiscoveryElementStoreError(400, "Choose a control with a verified identity before reusing it on another page.");
+    return resolved;
   });
 }
 
@@ -194,6 +206,8 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
   const visibleCollection = (collection: Collection) => ({ ...collection, flows: collection.flows.filter(visibleFlow) });
   const pickerElements = (items: SavedDiscoveryElement[]) => items.map(element => ({
     id: element.id, name: element.name, type: element.type, actions: actionsFor(element),
+    ...(element.identityFingerprint && !element.positionTarget && { canReuseAcrossPages: true }),
+    ...(element.positionTarget && { positionTarget: element.positionTarget }),
     credentialActions: credentialsEnabled ? credentialActionsFor(element) : [], availabilityNote: availabilityNote(element),
   }));
 
@@ -232,19 +246,27 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
     });
   }
 
-  async function verificationSnapshot(input: unknown) {
+  function verificationSelection(input: unknown) {
     const parsed = verifyInput.safeParse(input);
     if (!parsed.success) throw new DiscoveryElementStoreError(400, "Select a saved flow and load its saved elements before verifying.");
     const { url: address, id, expectedRevision, expectedElementRevision } = parsed.data;
-    const url = pageURL(address);
-    return elements.withPageWrite(url, async () => loadSnapshot(url, id, expectedRevision, expectedElementRevision));
+    return { url: pageURL(address), id, expectedRevision, expectedElementRevision };
+  }
+
+  async function withVerificationSnapshot<T>(input: unknown, apply: (snapshot: ResolvedManualFlow | CredentialFlowSnapshot) => Promise<T>) {
+    const { url, id, expectedRevision, expectedElementRevision } = verificationSelection(input);
+    return elements.withPageWrite(url, async () => apply(await loadSnapshot(url, id, expectedRevision, expectedElementRevision)));
+  }
+
+  async function verificationSnapshot(input: unknown) {
+    return withVerificationSnapshot(input, async snapshot => snapshot);
   }
 
   async function loadSnapshot(url: string, id: string, expectedRevision: number, expectedElementRevision: number):
     Promise<ResolvedManualFlow | CredentialFlowSnapshot> {
     const [saved, available] = await Promise.all([read(url), elements.recall({ url })]);
     if (saved.revision !== expectedRevision || available.revision !== expectedElementRevision)
-      throw new DiscoveryElementStoreError(409, "Saved flows or elements changed. Apply the page and reselect the flow before verifying again.");
+      throw new DiscoveryElementStoreError(409, "Saved flows or elements changed. Apply the page and reselect the flow before verifying again.", "discovery-entry-stale");
     const flow = saved.flows.find(item => item.id === id && visibleFlow(item));
     if (!flow) throw new DiscoveryElementStoreError(409, "This flow is no longer saved for the page.");
     const snapshot = { url, flowId: id, title: flow.name, flowRevision: saved.revision, elementRevision: available.revision };
@@ -320,6 +342,37 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
       const snapshot = await verificationSnapshot(input);
       if ("account" in snapshot) throw new DiscoveryElementStoreError(400, "Credential-backed flows can only be verified in Discovery → Flows.");
       return snapshot;
+    },
+    async withOrdinarySnapshot<T>(input: unknown, apply: (snapshot: ResolvedManualFlow) => Promise<T>) {
+      return withVerificationSnapshot(input, async snapshot => {
+        if ("account" in snapshot) throw new DiscoveryElementStoreError(400, "Choose an ordinary flow for the two-page preview.");
+        return apply(snapshot);
+      });
+    },
+    // Used inside a catalog save when a return visit and the entry share its write lock.
+    async readOrdinarySnapshot(input: unknown) {
+      const { url, id, expectedRevision, expectedElementRevision } = verificationSelection(input);
+      const snapshot = await loadSnapshot(url, id, expectedRevision, expectedElementRevision);
+      if ("account" in snapshot) throw new DiscoveryElementStoreError(400, "Choose an ordinary flow for the two-page preview.");
+      return snapshot;
+    },
+    async prepareDestination(input: { url: string; id: string; name: string; expectedElementRevision: number; steps: OrdinaryStep[] }) {
+      const url = pageURL(input.url);
+      // A visit is a read of one atomic catalog revision. The caller can already hold the page's write lock.
+      const available = await elements.recall({ url });
+      if (available.revision !== input.expectedElementRevision)
+        throw new DiscoveryElementStoreError(409, "Saved destination elements changed. Reload the destination before continuing.", "discovery-snapshot-stale");
+      const sourceUrls = [...new Set(input.steps.flatMap(step => "targetSourceUrl" in step && step.targetSourceUrl ? [step.targetSourceUrl] : []))];
+      const sourceCatalogs = new Map(await Promise.all(sourceUrls.map(async source => {
+        if (source === url || new URL(source).origin !== new URL(url).origin)
+          throw new DiscoveryElementStoreError(400, "Choose a saved element from another page of this application.");
+        const catalog = await elements.recall({ url: source });
+        return [source, catalog.elements] as const;
+      })));
+      return resolvedJourneyPageSchema.parse({
+        url, flowId: input.id, title: input.name, flowRevision: 1, elementRevision: available.revision,
+        steps: resolveOrdinarySteps(input.steps, available.elements, sourceCatalogs),
+      });
     },
 
     async prepareObservation(input: unknown) {

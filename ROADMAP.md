@@ -1,6 +1,6 @@
 # TestLattice roadmap
 
-Updated 6 December 2026.
+Updated 8 December 2026.
 
 TestLattice is developing a complete browser-testing workflow: discover controls, reuse flows, review expectations, run tests, investigate results and maintain tests as applications change. Priorities are dependable execution, understandable evidence and accessible authoring. Approved tests should remain useful without AI.
 
@@ -8,20 +8,19 @@ This roadmap describes direction, not delivery dates. Small releases introduce f
 
 ## Current published release
 
-**v0.3.3 is released.** It adds reviewed same-page Rescan, configurable waits for a following step, and clearer verification results. See the [README](README.md) for the walkthrough and the [changelog](CHANGELOG.md) for release details.
+**v0.3.4 is released.** The experimental multi-page Discovery workflow supports up to six reviewed same-origin page visits in one browser session, including revisits. See the [README](README.md) for the walkthrough and the [changelog](CHANGELOG.md) for release details.
 
 ## Upcoming release sequence
 
 | Release | Status | Intended outcome |
 | --- | --- | --- |
-| **v0.3.4 — Reviewed page transitions** | Planned | End a page-specific flow with an explicitly reviewed same-origin navigation, verify the destination, and discover its controls without losing the reached application state. Save a separate flow for that destination page. |
-| **v0.3.5 — Small Test Management increment** | Planned | Make existing tests easier to edit and resume through the existing editor. Review and approve a working revision while preserving the previous approved test and historical run evidence. Keep current website grouping. |
+| **v0.3.5 — Named suites** | Planned | Introduce named suites and consistent membership across Test Management, New Test, Run Tests and relevant reports. Keep an execution URL per test. |
 | **Later v0.3.x — Composition preview** | Optional POC; number unassigned | Prove a complete build → review → save → execute journey using reusable whole flows. Two compatible flows on one page are the proposed first slice; exact preview scope still needs sizing. |
 | **v0.4.0 — Dependable composed tests and basic GUI** | Planned capability milestone | Select, order and inspect whole-flow components in a simple graphical builder, save an approved test, and execute supported multi-page journeys in one browser session with clear component and step results. |
 
-**Navigation and composition:** v0.3.4 verifies a final transition and supports destination-page authoring. Chaining page flows into one approved end-to-end test belongs to composition. v0.4.0 requires dependable supported multi-page execution.
+**Navigation and composition:** v0.3.4 verifies reviewed destinations and can run actions or checks on each reached page. v0.4.0 adds composition of reusable flows and broader verified compatibility.
 
-The v0.3.5 increment stays small. Named suites, hierarchy and broad management tools are separate follow-ons.
+The v0.3.5 increment stays focused on named suites. Suite hierarchy and safe revision editing with preserved results are separate follow-ons.
 
 ## Components, tests and suite context
 

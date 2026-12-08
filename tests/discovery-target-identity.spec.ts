@@ -183,6 +183,7 @@ test("a reviewed target requires explicit reselection and a fresh approval @sani
     await page.getByLabel("Flow page URL", { exact: true }).fill(url);
     await page.getByRole("button", { name: "Create/Edit Flows", exact: true }).click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(selection.id);
+    await page.getByRole("button", { name: "Expand all", exact: true }).click();
     await page.getByLabel("Step 1 element", { exact: true }).selectOption(reviewed.id);
     await page.getByLabel("Step 1 interaction", { exact: true }).selectOption("click");
     const [flowResponse] = await Promise.all([

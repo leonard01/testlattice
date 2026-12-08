@@ -2,6 +2,15 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.4] — Reviewed multi-page Discovery
+
+- **Switch page** lets an experimental Discovery flow follow reviewed same-origin destinations in one Chromium session. A flow can include up to six page visits, including return visits.
+- **Review destination** checks where the preceding click leads without a scan. You can discover new controls on arrival or deliberately reuse a compatible control saved on another page of the same site. The editor shows both the execution page and the saved-control source.
+- Compact step rows keep controls, Switch page settings, and Find text details available on demand. Verification, approved execution, and History retain the reviewed page sequence.
+- Discovery prioritizes visible controls within its inventory cap, improves labels for ARIA checkboxes and repeated links, and supports explicit positional review for repeated native buttons in ordinary single-page flows.
+
+Run `npm run start:demo` and open the [four-page practice site](http://127.0.0.1:3203/) to try the preview without AI. The documented limits on target identity, sensitive forms, frames, shadow DOM, and browser requests still apply. See [current limitations](README.md#limitations-and-known-gaps).
+
 ## [0.3.3] — Same-page Discovery and flow timing
 
 - Discovery scans distinguish observed visibility, disabled and read-only state. **Use suggested name** fills a saved alias from the captured control description for review.

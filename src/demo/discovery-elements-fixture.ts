@@ -7,7 +7,71 @@ export function createDiscoveryElementsFixture(variant: () => "original" | "appe
   replaceIdentityTarget = false) {
   return createServer((request, response) => {
     response.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (request.url === "/two-page/start") return response.end(`<!doctype html><h1>Choose an item</h1>
+      <p>Item added</p>
+      <button id="add-item" type="button" onclick="document.body.dataset.wrongPageAction = 'true'">Add item</button>
+      <a id="details-link" href="/two-page/details">Open details link</a>
+      <button id="details-button" type="button">Open details button</button>
+      <script>
+        document.getElementById('details-link').addEventListener('click', () => sessionStorage.setItem('two-page-item', 'link'));
+        document.getElementById('details-button').addEventListener('click', () => {
+          sessionStorage.setItem('two-page-item', 'button');
+          location.assign('/two-page/details');
+        });
+      </script>`);
+    if (request.url === "/two-page/details") return response.end(`<!doctype html><h1>Item details</h1>
+      <main id="item-details"><output id="item-result" role="status"></output></main>
+      <p id="item-echo"></p>
+      <script>
+        const source = sessionStorage.getItem('two-page-item');
+        const details = document.getElementById('item-details');
+        const result = document.getElementById('item-result');
+        const echo = document.getElementById('item-echo');
+        if (source) {
+          const button = document.createElement('button');
+          button.id = 'add-item';
+          button.type = 'button';
+          button.textContent = 'Add item';
+          const clear = document.createElement('button');
+          clear.id = 'clear-item';
+          clear.type = 'button';
+          clear.textContent = 'Clear item';
+          clear.onclick = () => {
+            result.textContent = 'Item cleared';
+            details.dataset.cleared = 'true';
+          };
+          button.onclick = () => {
+            details.dataset.addedFrom = source;
+            details.dataset.addCount = String(Number(details.dataset.addCount ?? 0) + 1);
+            result.textContent = 'Item added';
+            echo.textContent = 'Item added';
+            details.append(clear);
+          };
+          details.prepend(button);
+        } else result.textContent = 'Choose an item on the start page first';
+      </script>`);
     if (request.url === "/other") return response.end("<!doctype html><button>Other page</button>");
+    if (request.url === "/repeated-controls") return response.end(`<!doctype html><h1>Item queue</h1>
+      <button type="button" id="add-queue-item">Add item</button>
+      <ol id="queue-items" aria-label="Queued items"></ol>
+      <output id="queue-status" role="status">No items</output>
+      <script>
+        const list = document.getElementById('queue-items');
+        const status = document.getElementById('queue-status');
+        let nextId = 1;
+        document.getElementById('add-queue-item').onclick = () => {
+          const id = nextId++;
+          const row = document.createElement('li');
+          row.dataset.itemId = String(id);
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.textContent = 'Remove';
+          remove.onclick = () => { row.remove(); status.textContent = 'Removed item ' + id; };
+          row.append('Item ' + id + ' ', remove);
+          list.append(row);
+          status.textContent = 'Added item ' + id;
+        };
+      </script>`);
     if (request.url === "/element-identification") return response.end(`<!doctype html><h1>Element identification fixture</h1>
       <label>Task <input placeholder="Optional task" value="fixture-entered-task"></label>
       <section aria-labelledby="shipping-heading"><h2 id="shipping-heading">Shipping details</h2>

@@ -25,7 +25,7 @@ test("Discovery lifecycle ledger accounts for the current flow editor and assert
     const actionPairs = elements.flatMap(element => element.actions.map(action => `${element.type}/${action.id}`));
     assert.deepEqual(coverage.actions.map(({ element, action }) => `${element}/${action}`).sort(), actionPairs.sort());
 
-    const assertionVariants = resolvedManualFlowSchema.innerType().shape.steps.element.options.flatMap(item => {
+    const assertionVariants = resolvedManualFlowSchema.sourceType().shape.steps.element.options.flatMap(item => {
       if (!item.shape || item.shape.element) return [];
       const shape = (item.shape.step.innerType?.() ?? item.shape.step).shape;
       if (shape.action.value === "find-text") return ["page", ...(shape.target ? ["heading"] : []), ...(shape.region ? ["area"] : [])];
@@ -39,7 +39,8 @@ test("Discovery lifecycle ledger accounts for the current flow editor and assert
     const lengths = { short: 0, medium: 0, long: 0, extended: 0 };
     for (const scenario of coverage.scenarios) {
       assert.ok(!scenarios.has(scenario.id), `Duplicate scenario ${scenario.id}`);
-      assert.ok(spec.includes(JSON.stringify(scenario.id)), `Scenario ${scenario.id} has no matching browser case`);
+      const scenarioSpec = scenario.spec ? await readFile(new URL(scenario.spec, rootURL), "utf8") : spec;
+      assert.ok(scenarioSpec.includes(JSON.stringify(scenario.id)), `Scenario ${scenario.id} has no matching browser case`);
       assert.ok(Number.isInteger(scenario.steps) && scenario.steps >= 1 && scenario.steps <= 25, `${scenario.id}: invalid step count`);
       assert.ok(["passed", "assertion-failed", "execution-error"].includes(scenario.outcome), `${scenario.id}: unknown outcome`);
       assert.ok(scenario.oracle.trim(), `${scenario.id}: independent outcome check is missing`);

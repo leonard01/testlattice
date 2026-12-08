@@ -7,13 +7,16 @@
       "status": "covered",
       "evidence": [
         "tests/discovery-lifecycle.spec.ts",
-        "tests/manual-discovery-flow-verification.spec.ts"
+        "tests/manual-discovery-flow-verification.spec.ts",
+        "tests/two-page-discovery.spec.ts"
       ],
       "scenarios": [
         "task-list",
         "scan-pagination",
         "element-identification",
-        "target-identity-pair"
+        "target-identity-pair",
+        "two-page-stateful-journey",
+        "page-b-authoring-parity"
       ]
     },
     {
@@ -21,10 +24,12 @@
       "action": "click",
       "status": "covered",
       "evidence": [
-        "tests/discovery-lifecycle.spec.ts"
+        "tests/discovery-lifecycle.spec.ts",
+        "tests/two-page-discovery.spec.ts"
       ],
       "scenarios": [
-        "same-page-link"
+        "same-page-link",
+        "two-page-stateful-journey"
       ]
     },
     {
@@ -233,12 +238,14 @@
       "evidence": [
         "tests/discovery-lifecycle.spec.ts",
         "tests/manual-discovery-flow-verification.spec.ts",
-        "tests/prototype-discovery-controls.spec.ts"
+        "tests/prototype-discovery-controls.spec.ts",
+        "tests/two-page-discovery.spec.ts"
       ],
       "scenarios": [
         "task-list",
         "expanded-flow",
-        "element-identification"
+        "element-identification",
+        "two-page-stateful-journey"
       ]
     },
     {
@@ -258,11 +265,13 @@
       "status": "covered",
       "evidence": [
         "tests/discovery-lifecycle.spec.ts",
-        "tests/manual-discovery-flow-verification.spec.ts"
+        "tests/manual-discovery-flow-verification.spec.ts",
+        "tests/two-page-discovery.spec.ts"
       ],
       "scenarios": [
         "scoped-area",
-        "scoped-area-mismatch"
+        "scoped-area-mismatch",
+        "page-b-authoring-parity"
       ]
     },
     {
@@ -376,7 +385,10 @@
         "/text-areas",
         "/target-identity",
         "/target-identity-multiple",
-        "/other"
+        "/other",
+        "/repeated-controls",
+        "/two-page/start",
+        "/two-page/details"
       ],
       "status": "covered",
       "evidence": [
@@ -384,9 +396,11 @@
         "tests/element-discovery.spec.ts",
         "tests/manual-discovery-flow-verification.spec.ts",
         "tests/prototype-discovery-controls.spec.ts",
-        "tests/discovery-target-identity.spec.ts"
+        "tests/discovery-target-identity.spec.ts",
+        "tests/discovery-button-position.spec.ts",
+        "tests/two-page-discovery.spec.ts"
       ],
-      "note": "All listed bundled routes have initial-state UI journeys. Changed and ambiguous target variants supplement these through existing safety tests.",
+      "note": "Initial-state UI journeys cover the ordinary routes. Separate scenarios cover reviewed DOM order and a stateful destination reached through a reviewed switch.",
       "scenarios": [
         "scan-pagination",
         "element-identification",
@@ -401,8 +415,19 @@
         "dynamic-elements",
         "target-identity",
         "target-identity-pair",
-        "other-page"
+        "other-page",
+        "reviewed-button-position",
+        "two-page-stateful-journey",
+        "page-b-authoring-parity"
       ]
+    },
+    {
+      "family": "Four-page practice site",
+      "routes": ["/", "/catalog", "/details", "/review"],
+      "status": "covered",
+      "evidence": ["tests/multi-page-discovery.spec.ts", "tests/multi-page-fixture.spec.ts"],
+      "note": "The full product journey reaches each reviewed page in order and independently confirms the preserved project and cart selection.",
+      "scenarios": ["four-page-stateful-journey", "return-visits-share-controls-and-preserve-ordered-steps"]
     },
     {
       "family": "Capability lab",
@@ -704,6 +729,51 @@
       "steps": 2,
       "outcome": "passed",
       "oracle": "Exact-page link click changes the output without navigation"
+    },
+    {
+      "id": "two-page-stateful-journey",
+      "spec": "tests/two-page-discovery.spec.ts",
+      "fixture": "Discovery elements",
+      "page": "/two-page/start",
+      "steps": 2,
+      "outcome": "passed",
+      "oracle": "The Page A link preserves the session marker, the Page B control records one scoped click, and Page A-only text cannot satisfy a Page B assertion"
+    },
+    {
+      "id": "page-b-authoring-parity",
+      "spec": "tests/two-page-discovery.spec.ts",
+      "fixture": "Discovery elements",
+      "page": "/two-page/start",
+      "steps": 4,
+      "outcome": "passed",
+      "oracle": "The stateful destination reveals Clear item only after Add item. A scoped check fails after Clear item despite matching text outside its area. Approval and History retain the exact area and both independently recorded Page B clicks."
+    },
+    {
+      "id": "reviewed-button-position",
+      "spec": "tests/discovery-button-position.spec.ts",
+      "fixture": "Discovery elements",
+      "page": "/repeated-controls",
+      "steps": 4,
+      "outcome": "passed",
+      "oracle": "Discovery verification and approved execution leave original item IDs 1 and 3. A changed prefix with two items must leave both untouched and report the expected and actual match counts."
+    },
+    {
+      "id": "four-page-stateful-journey",
+      "spec": "tests/multi-page-discovery.spec.ts",
+      "fixture": "Four-page practice site",
+      "page": "/",
+      "steps": 9,
+      "outcome": "passed",
+      "oracle": "Three exact boundaries reach Catalog, Details and Review in one session. Page D Rescan and Find text replay the reviewed prefix, and the approved test independently confirms the original project reference and one selected item, including after an earlier page is edited."
+    },
+    {
+      "id": "return-visits-share-controls-and-preserve-ordered-steps",
+      "spec": "tests/multi-page-discovery.spec.ts",
+      "fixture": "Four-page practice site",
+      "page": "/",
+      "steps": 7,
+      "outcome": "passed",
+      "oracle": "Catalog, Setup and Catalog are reached in order. Shared control saves on return visits preserve the authored prefix. The observed final catalog has the updated project, diagnostics enabled and Analytics selected, while an adjacent same-URL transition is rejected."
     }
   ],
   "verification": {

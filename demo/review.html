@@ -396,14 +396,51 @@
     .catalog-status-options input { accent-color:var(--ui-primary); }
     .catalog-table-wrap { overflow-x:auto; margin:14px 0; }
     .element-result { margin:14px 0; }
+    .discovery-save-badge { display:inline-block; padding:5px 9px; border:1px solid var(--ui-control-border);
+      border-radius:6px; background:var(--ui-accent-surface); color:var(--ui-text); }
+    .discovery-save-badge[data-overlap] { background:var(--ui-warning-surface);
+      border-color:var(--ui-warning-border); color:var(--ui-warning); }
     .element-table-scroll { overflow-x:auto; }
     .element-table-scroll:focus-visible { outline:2px solid var(--ui-primary); outline-offset:2px; }
     .element-table-scroll .catalog-table { min-width:42rem; }
     .manual-flow-picker, .manual-flow-page-row { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
     :is(.manual-flow-picker,.manual-flow-page-row) > div { flex:1 1 210px; min-width:0; }
+    .manual-flow-step-heading, .manual-flow-footer, .manual-flow-footer-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+    .manual-flow-step-heading, .manual-flow-footer { justify-content:space-between; }
+    .manual-flow-step-heading { margin:14px 0 6px; }
+    .manual-flow-step-heading h3, .manual-flow-footer p { margin:0; }
+    .manual-flow-step-heading .actions { margin:0; }
+    .manual-flow-footer { margin-top:12px; padding:10px 12px; border:1px solid var(--ui-border);
+      border-radius:var(--ui-radius); background:var(--ui-raised); }
+    .manual-flow-footer-state { display:grid; gap:5px; flex:1 1 15rem; min-width:0; }
+    .manual-flow-footer-state button { justify-self:start; }
+    .manual-flow-footer-state > p:empty { display:none; }
+    .manual-flow-footer .flow-verify-blocked { padding:8px 10px; border:1px solid var(--ui-warning-border);
+      border-inline-start-width:4px; border-radius:6px; background:var(--ui-warning-surface); color:var(--ui-warning); }
+    .flow-recovery { color:var(--ui-warning); overflow-wrap:anywhere; }
     .manual-flow-step-scroll { container-type:inline-size; }
-    .manual-flow-table th:nth-child(2), .manual-flow-table th:nth-child(3) { min-width: 9rem; }
-    .manual-flow-table th:nth-child(4) { min-width: 12rem; }
+    .manual-flow-table { table-layout:fixed; }
+    .flow-step-number { inline-size:3rem; }
+    .manual-flow-table th[scope=row] { text-align:center; }
+    .catalog-table.manual-flow-table td.flow-compact-cell { padding:0; min-width:0; white-space:normal; }
+    button.flow-compact-toggle { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1.8fr) minmax(0,1.35fr) 9.5rem 1rem;
+      gap:2px 12px; align-items:center; inline-size:100%; min-block-size:44px; text-align:start; padding:7px 10px;
+      color:var(--ui-text); background:var(--ui-surface); border-color:transparent; border-radius:4px; font-weight:400; }
+    button.flow-compact-toggle:hover, button.flow-compact-toggle[aria-expanded=true] {
+      color:var(--ui-text); background:var(--ui-raised); border-color:var(--ui-border); }
+    button.flow-compact-toggle:focus-visible { outline-offset:-2px; }
+    .flow-compact-action, .flow-compact-target, .flow-compact-value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .flow-compact-value, .flow-compact-status, .flow-boundary-gutter { color:var(--ui-muted); }
+    .flow-compact-status { grid-column:4; font-size:.8rem; justify-self:end; text-align:end; overflow-wrap:anywhere; }
+    .flow-compact-status[data-attention] { color:var(--ui-warning); }
+    .flow-compact-chevron { grid-area:1 / 5; font-size:1.1rem; color:var(--ui-primary); justify-self:end; }
+    @container (max-width:620px) {
+      button.flow-compact-toggle { grid-template-columns:minmax(0,1fr) 1rem; gap:2px 8px; }
+      .flow-compact-toggle > :not(.flow-compact-chevron) { grid-column:1; }
+      .flow-compact-value:empty { display:none; }
+      .flow-compact-chevron { grid-area:1 / 2; }
+      .flow-compact-status { justify-self:start; text-align:start; }
+    }
     .manual-flow-step-controls { display:flex; flex-wrap:wrap; gap:6px; }
     .manual-flow-add-options { display:flex; flex-wrap:wrap; align-items:start; gap:4px; }
     .manual-flow-rescan { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
@@ -426,6 +463,11 @@
     .manual-flow-timeout-control { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
     .manual-flow-timeout-label { display:inline-block; padding:3px 7px; border-radius:6px; background:var(--ui-accent-surface);
       color:var(--ui-primary); font-size:.85rem; font-weight:650; white-space:nowrap; }
+    .catalog-table .flow-page-heading th { text-align:start; overflow-wrap:anywhere; white-space:normal;
+      padding-block:6px; text-transform:none; letter-spacing:normal; }
+    .flow-switch-fields { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,1fr); gap:12px; }
+    .flow-switch-candidates > div { padding-block:8px; border-block-end:1px solid var(--ui-border); }
+    @media (max-width:560px) { .flow-switch-fields { grid-template-columns:minmax(0,1fr); } }
     .manual-flow-timing-note { flex-basis:100%; max-inline-size:22rem; margin:2px 0; white-space:normal; }
     .catalog-table.manual-flow-table td.manual-flow-timing-cell { padding:0; white-space:normal; }
     .manual-flow-timing { position:sticky; inset-inline-start:0; inline-size:100cqi; padding:10px 14px;
@@ -438,20 +480,20 @@
         min-inline-size:44px; min-block-size:44px;
       }
     }
-    .catalog-table.manual-flow-table td.manual-flow-assertion-cell { padding:0; white-space:normal; }
-    /* Keep assertion controls within the visible scrollport while neighbouring action rows remain scrollable. */
-    .manual-flow-assertion { position:sticky; inset-inline-start:0; inline-size:100cqi; padding:14px;
-      display:grid; gap:12px; border:1px solid var(--ui-border); border-radius:var(--ui-radius);
-      background:var(--ui-surface); overflow-wrap:anywhere; }
-    .manual-flow-assertion h3, .manual-flow-refinement h4 { margin:0; }
-    .manual-flow-assertion-fields { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1.35fr) minmax(0,1fr); gap:12px; }
-    .manual-flow-assertion .manual-flow-field-label { font-size:1rem; }
+    .catalog-table.manual-flow-table td.flow-detail-cell { padding:0; white-space:normal; }
+    .flow-step-detail { padding:12px;
+      display:grid; gap:10px; border:1px solid var(--ui-border); border-radius:var(--ui-radius);
+      background:var(--ui-raised); box-shadow:none; overflow-wrap:anywhere; }
+    .flow-step-detail > :is(.actions,p) { margin:0; }
+    .flow-step-detail h3, .manual-flow-refinement h4 { margin:0; }
+    .flow-step-fields { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1.35fr) minmax(0,1fr); gap:12px; }
+    .flow-step-detail .manual-flow-field-label { font-size:1rem; }
     .manual-flow-assertion-summary { margin:0 0 8px; font-weight:650; }
     .manual-flow-replay { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
     .manual-flow-replay p { flex:1 1 16rem; margin:0; }
-    .manual-flow-assertion button { max-inline-size:100%; white-space:normal; }
+    .flow-step-detail button { max-inline-size:100%; white-space:normal; }
     .manual-flow-assertion-observation:empty { display:none; }
-    .manual-flow-assertion > .manual-flow-step-controls { padding-top:10px; border-top:1px solid var(--ui-border); }
+    .flow-step-detail > .manual-flow-step-controls { padding-top:10px; border-top:1px solid var(--ui-border); }
     .manual-flow-refinement { padding:12px; border:1px solid var(--ui-border); border-radius:var(--ui-radius); background:var(--ui-raised); }
     .manual-flow-refinement > p { margin:6px 0 12px; }
     .manual-flow-refinement ul { margin:0; padding:0; list-style:none; }
@@ -466,7 +508,7 @@
     .manual-flow-area-row + .manual-flow-area-row { border-top:1px solid var(--ui-border); }
     :is(.manual-flow-match-heading,.manual-flow-area-row) button { padding:7px 10px; min-height:36px; }
     @container (max-width:620px) {
-      .manual-flow-assertion-fields { grid-template-columns:minmax(0,1fr); }
+      .flow-step-fields { grid-template-columns:minmax(0,1fr); }
       .manual-flow-area-row { grid-template-columns:minmax(0,1fr) auto; }
       .manual-flow-area-kind { grid-area:2 / 1; }
       .manual-flow-area-count { grid-area:1 / 2; justify-self:end; }
@@ -476,6 +518,7 @@
     }
     .manual-flow-field-label { display:block; margin:0 0 5px; }
     .manual-flow-field-help { margin:5px 0 0; white-space:normal; }
+    .manual-flow-target-page { margin:0 0 6px; overflow-wrap:anywhere; white-space:normal; }
     .manual-flow-search-scope { font-size:1rem; font-weight:700; }
     .manual-flow-area-settings { margin-top:8px; }
     .manual-flow-area-settings label { margin-top:8px; }
@@ -484,7 +527,7 @@
     .manual-flow-verification h3 { margin:0 0 6px; }
     .manual-flow-verification-summary { font-weight:650; margin:0 0 10px; }
     .manual-flow-verification-issue { font-size:1rem; overflow-wrap:anywhere; color:var(--ui-text); border-inline-start:4px solid var(--ui-danger); }
-    .manual-flow-verification-issue:empty,.manual-flow-verification-summary:empty { display:none; }
+    .manual-flow-verification-issue:empty,.manual-flow-verification-summary:empty,#manual-flow-save-status:empty { display:none; }
     .manual-flow-verification-steps { list-style:none; display:grid; gap:6px; padding:0; margin:0; }
     .manual-flow-verification-step { border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-surface); }
     .manual-flow-verification-step[data-first-failure="true"] { border-inline-start:4px solid var(--ui-danger); }
@@ -512,6 +555,7 @@
     .element-table-scroll td.element-description:has(.discovery-suggested-name) { min-width:15rem; }
     .discovery-description-content { display:flex; align-items:center; gap:10px; }
     .discovery-description-text { min-width:0; }
+    .discovery-suggested-name { flex:none; margin-inline-start:auto; }
     .discovery-observed-state { display:flex; flex-wrap:wrap; gap:5px; }
     .discovery-state-badge { display:inline-flex; align-items:center; gap:5px; min-height:26px; padding:3px 7px; border:1px solid var(--ui-border);
       border-radius:6px; background:var(--ui-raised); color:var(--ui-text); font-weight:600; line-height:1.2; white-space:nowrap; }
@@ -803,18 +847,23 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               <input id="manual-flow-url" type="url" required maxlength="2048" autocomplete="off">
             </div>
             <button type="submit" aria-controls="manual-flow-workspace">Create/Edit Flows</button>
+            <button type="button" id="manual-flow-new" class="secondary" hidden disabled>New Flow</button>
           </div>
           <label for="manual-flow-history">Scanned pages for flows</label>
           <select id="manual-flow-history" aria-controls="manual-flow-workspace"><option value="">Choose a scanned page</option></select>
         </form>
         <p id="manual-flow-status" role="status" class="muted">Choose a scanned page or enter a URL and click Create/Edit Flows.</p>
+        <button type="button" id="manual-flow-retry-controls" class="secondary" hidden>Refresh saved controls</button>
         <div id="manual-flow-workspace" role="region" aria-label="Create or edit a flow" hidden>
           <div class="manual-flow-picker">
             <div>
               <label for="manual-flow-selection">Saved flow</label>
               <select id="manual-flow-selection" disabled><option value="" disabled>Choose a saved flow</option></select>
             </div>
-            <button type="button" id="manual-flow-new" disabled>New Flow</button>
+            <div id="manual-flow-name-field" hidden>
+              <label for="manual-flow-name">Flow name</label>
+              <input id="manual-flow-name" type="text" maxlength="120" autocomplete="off">
+            </div>
           </div>
           <dialog id="manual-flow-unsaved" aria-labelledby="manual-flow-unsaved-title" aria-describedby="manual-flow-unsaved-help">
             <h3 id="manual-flow-unsaved-title">Unsaved flow changes</h3>
@@ -826,10 +875,6 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             </form>
           </dialog>
           <div id="manual-flow-scope" hidden>
-            <p id="manual-flow-draft-state" aria-live="polite" class="muted"></p>
-            <p id="manual-flow-editing-note" class="muted" hidden>Save flow updates the selected flow. Choose New Flow to create another.</p>
-            <label for="manual-flow-name">Flow name</label>
-            <input id="manual-flow-name" type="text" maxlength="120" autocomplete="off">
             <div id="manual-flow-account-controls" hidden>
             <label for="manual-flow-environment">Flow environment</label>
             <select id="manual-flow-environment"></select>
@@ -851,11 +896,18 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <input id="manual-flow-outcome-name" maxlength="120" autocomplete="off">
               </div>
             </div>
-            <p class="muted" id="manual-flow-help">Use synthetic, non-secret text values. Test runs check whether the saved interactions complete.</p>
+            <p class="muted" id="manual-flow-help" hidden>Use synthetic, non-secret text values.</p>
+            <div class="manual-flow-step-heading">
+              <h3>Steps <span id="manual-flow-step-count" class="muted"></span></h3>
+              <div class="actions" id="manual-flow-disclosures" hidden>
+                <button type="button" class="secondary" id="manual-flow-expand-all">Expand all</button>
+                <button type="button" class="secondary" id="manual-flow-collapse-all">Collapse all</button>
+              </div>
+            </div>
             <p class="muted" id="manual-flow-element-help"></p>
             <div class="catalog-table-wrap manual-flow-step-scroll">
               <table class="catalog-table manual-flow-table" aria-label="Flow steps">
-                <thead><tr><th scope="col">Step</th><th scope="col">Saved element</th><th scope="col">Interaction</th><th scope="col">Value</th><th scope="col">Manage</th></tr></thead>
+                <colgroup><col class="flow-step-number"><col></colgroup>
                 <tbody id="manual-flow-steps"></tbody>
               </table>
             </div>
@@ -899,7 +951,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <h3 id="manual-element-observation-preview-heading">Run steps and scan for elements</h3>
                 <p>Experimental. Replay opens a fresh browser session and can repeat changes to test data. Confirm only on a test page you are authorised to use.</p>
                 <ol id="manual-element-observation-prefix"></ol>
-                <label for="manual-element-observation-window">Rescan observation window</label>
+                <label id="manual-element-observation-window-label" for="manual-element-observation-window">Rescan observation window</label>
                 <select id="manual-element-observation-window" aria-describedby="manual-element-observation-window-help">
                   <option value="1000">1 second (default)</option>
                   <option value="3000">3 seconds</option>
@@ -910,17 +962,32 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <p id="manual-element-observation-window-help" class="muted">Rescan samples the same page for this long after the last step. Verification and saved test runs use their own timeouts.</p>
                 <div class="actions">
                   <button type="submit" value="cancel" class="secondary" autofocus>Cancel</button>
-                  <button type="submit" value="scan">Run and scan</button>
+                  <button id="manual-element-observation-run" type="submit" value="scan">Run and scan</button>
                 </div>
               </form>
             </dialog>
             <div class="actions">
-              <div id="manual-flow-add-options" class="manual-flow-add-options"><button type="button" id="manual-flow-add" class="secondary">Add step</button></div>
-              <button type="button" id="manual-flow-save">Save flow</button>
-              <button type="button" id="manual-flow-verify" class="secondary" aria-describedby="manual-flow-verify-help" disabled>Verify with test run</button>
+              <div id="manual-flow-add-options" class="manual-flow-add-options">
+                <button type="button" id="manual-flow-add" class="secondary">Add step</button>
+                <button type="button" id="manual-flow-switch" class="secondary" aria-describedby="manual-flow-switch-help">Switch page</button>
+              </div>
               <button type="button" id="manual-flow-delete" class="danger" hidden>Delete flow</button>
             </div>
-            <p id="manual-flow-verify-help" class="muted"></p>
+            <p id="manual-flow-switch-help" class="muted" hidden></p>
+            <div class="manual-flow-footer">
+              <div class="manual-flow-footer-state">
+                <p id="manual-flow-draft-state" aria-live="polite" class="muted"></p>
+                <p id="manual-flow-save-status" role="status" tabindex="-1"></p>
+                <button type="button" id="manual-flow-reload-entry" class="secondary" hidden>Reload Page A flow</button>
+                <p id="manual-flow-verify-help" class="muted" role="status"></p>
+                <button type="button" id="manual-flow-fix-switch" class="secondary" hidden></button>
+              </div>
+              <div class="manual-flow-footer-actions">
+                <button type="button" id="manual-flow-save" aria-describedby="manual-flow-save-status manual-flow-verify-help">Save flow</button>
+                <button type="button" id="manual-flow-verify" class="secondary" aria-describedby="manual-flow-verify-help" disabled>Verify with test run</button>
+                <button type="button" id="manual-flow-review-journey" class="secondary" hidden>Review test</button>
+              </div>
+            </div>
           </div>
           <section id="manual-flow-run" class="manual-flow-verification" aria-labelledby="manual-flow-verdict" hidden>
             <h3 id="manual-flow-verdict" role="status"></h3>
@@ -2698,6 +2765,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
     }
     function savedFlowTestLabel() {
+      if (flowTestReview?.source.destinationUrl) return flowTestReview.source.steps.filter(step => step.destinationUrl).length > 1
+        ? "Experimental multi-page test" : "Experimental two-page test";
       return definition.steps.some(step => step.action.kind === "assert-text") ? "Flow test with text checks" : "Interaction-only test";
     }
     const flowTimeoutLabel = timeoutMs => `${timeoutMs / 1000} s timeout`;
@@ -2718,6 +2787,16 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           const card = make("article", null, "step");
           const source = flowTestReview.source.steps.find(item => item.id === step.id);
           card.append(make("strong", source ? `Step ${index} · ${source.action} — ${source.element}` : "Setup · Open saved page"));
+          if (source?.pageUrl) card.append(make("p", "Page · " + source.pageUrl, "muted"));
+          if (source?.destinationUrl) {
+            const boundary = make("div");
+            boundary.append(make("strong", "Switch page"), make("p", "Reviewed destination · " + source.destinationUrl));
+            card.append(boundary);
+          }
+          if (source?.positionTarget) {
+            const { label, groupId, position, count } = source.positionTarget;
+            card.append(make("p", `${label} · ${position} of ${count} in #${groupId}`));
+          }
           if (source?.timeoutMs !== undefined) card.append(make("p", flowTimeoutLabel(source.timeoutMs)));
           if (source?.waitForNextMs !== undefined) card.append(make("p", nextStepWaitLabel(source.waitForNextMs)));
           if (step.action.kind === "navigate") card.append(make("p", step.action.url));
@@ -3426,7 +3505,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           const result = await postSavedFlowTest("choices", { url: address });
           if (epoch !== flowChoiceEpoch) return;
           newTestFlows = result;
-          for (const flow of result.flows) select.append(new Option(flow.name, flow.id));
+          for (const flow of result.flows) select.append(new Option(flow.name +
+            (flow.destinationUrl ? ` · ${flow.pageCount ?? 2} pages` : flow.journeyUnavailable ? " · Review in Discovery" : ""), flow.id));
           select.disabled = !result.flows.length;
           if (result.flows.some(flow => flow.id === previous)) select.value = previous;
           status.textContent = manualCredentialDiscoveryEnabled && result.credentialFlowsExcluded
@@ -3460,7 +3540,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("saved").replaceChildren();
       $("save-error").textContent = "";
       $("draft-title").textContent = definition.title + " · " + savedFlowTestLabel();
-      $("draft-hint").textContent = `Fixed copy of “${data.flowSource.name}”, flow collection revision ${data.flowSource.revision} and element revision ${data.flowSource.elementRevision}. To change the steps, edit the flow in Discovery and generate a new test.`;
+      $("draft-hint").textContent = data.flowSource.destinationUrl
+        ? "Review the ordered steps and exact destination. Approval saves a fixed copy of both page contexts."
+        : `Fixed copy of “${data.flowSource.name}”, flow collection revision ${data.flowSource.revision} and element revision ${data.flowSource.elementRevision}. To change the steps, edit the flow in Discovery and generate a new test.`;
       if (approvedId) recordEditorSaved("approved");
       renderSteps();
     }
@@ -4266,6 +4348,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         const summary = make("summary",null,"execution-step-summary");
         summary.append(head);
         card.append(summary);
+        if (step.pageUrl) card.append(make("p", "Page · " + step.pageUrl, "muted"));
+        if (step.transition) appendJourneyTransition(card, step.transition);
         if (step.expected !== undefined) card.append(make("p", "Expected: " + step.expected));
         if (step.observed !== undefined) card.append(make("p", (step.observedIsDiagnostic ? "Diagnostic: " : "Observed: ") + step.observed));
         if (step.resolution) {
@@ -4279,10 +4363,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           if (step.flowText || step.actionKind === "assert-text" && /^Find text\b/.test(step.description)) {
             card.append(make("p", "Search scope: " + (step.flowText?.scope ?? "Not recorded")),
               make("p", "Observed: " + recordedFlowText(step.flowText?.evidence)));
-            const review = make("button", "Review assertion", "secondary");
-            review.type = "button";
-            review.onclick = () => void openDiscoveryAssertion?.(report.discoveryFlow, step.id);
-            card.append(review);
+            if (report.discoveryFlow) {
+              const review = make("button", "Review assertion", "secondary");
+              review.type = "button";
+              review.onclick = () => void openDiscoveryAssertion?.(report.discoveryFlow, step.id);
+              card.append(review);
+            }
           }
           container.append(card);
           continue;
@@ -6278,7 +6364,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       if ($("provider").value === "saved-flow") {
         const selection = $("new-test-saved-flow").value;
         const testName = $("test-name").value.trim();
-        const { url, revision, elementRevision } = newTestFlows;
+        const { url, revision, elementRevision, flows } = newTestFlows;
+        const expectedJourneyRevision = flows.find(flow => flow.id === selection)?.journeyRevision;
         const epoch = flowChoiceEpoch;
         generatingDraft = true;
         $("generation-error").textContent = "";
@@ -6286,7 +6373,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         updateGenerateReadiness();
         try {
           const data = await postSavedFlowTest("draft", { url, testName, id: selection, expectedRevision: revision,
-            expectedElementRevision: elementRevision });
+            expectedElementRevision: elementRevision, expectedJourneyRevision });
           if (epoch !== flowChoiceEpoch || selection !== $("new-test-saved-flow").value ||
               testName !== $("test-name").value.trim()) return;
           hideException();
@@ -6801,8 +6888,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         row.dataset.elementId = element.id;
         const existing = savedAtPosition(element);
         if (existing) {
-          selectCell.append(make("strong", "Saved position"));
           const matchesIdentity = element.identityFingerprint && element.identityFingerprint === existing.identityFingerprint;
+          const savedBadge = make("strong", matchesIdentity ? "Already saved" : "Saved position overlap", "discovery-save-badge");
+          savedBadge.toggleAttribute("data-overlap", !matchesIdentity);
+          selectCell.append(savedBadge);
           nameCell.append(make("span", (matchesIdentity ? "Saved as " : "Previously saved here as ") + existing.name));
           showFoundTargetNotices(element, matchesIdentity ? existing : undefined, nameCell);
           nameInput = renderTargetReview(element, nameCell);
@@ -7011,14 +7100,16 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         if (!history.value || busy) return;
         url.value = history.value;
         url.dispatchEvent(new Event("input"));
+        void recallCurrentPage();
       };
       if (!authenticationDiscoveryEnabled) void loadHistory();
-      recall.onclick = async () => {
+      recall.onclick = recallCurrentPage;
+      async function recallCurrentPage() {
         if (busy) return;
         setBusy(true);
         try { await loadSaved(url.value.trim()); }
         finally { setBusy(false); found.render(); }
-      };
+      }
       $("element-scan-form").addEventListener("submit", async event => {
         event.preventDefault();
         if (busy) return;
@@ -7063,6 +7154,13 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         } finally { setBusy(false); found.render(); }
       };
     })();
+    function appendJourneyTransition(container, transition) {
+      container.append(make("p", "Expected destination · " + transition.expectedUrl));
+      if (transition.actualUrl) container.append(make("p", "Reached · " + transition.actualUrl));
+      if (transition.timeoutMs !== undefined)
+        container.append(make("p", "Transition limit · " + transition.timeoutMs / 1000 + " s", "muted"));
+    }
+
     (() => {
       if (authenticationDiscoveryEnabled) return;
       const showElements = $("show-discovery-elements"), showFlows = $("show-manual-flows");
@@ -7070,9 +7168,13 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const history = $("manual-flow-history"), status = $("manual-flow-status");
       const workspace = $("manual-flow-workspace"), scope = $("manual-flow-scope");
       const selection = $("manual-flow-selection"), name = $("manual-flow-name"), steps = $("manual-flow-steps");
+      const disclosureState = new Map(), rowDisclosures = new Map();
+      const expandAll = $("manual-flow-expand-all"), collapseAll = $("manual-flow-collapse-all");
       const newFlow = $("manual-flow-new");
       const unsaved = $("manual-flow-unsaved"), draftState = $("manual-flow-draft-state");
       const add = $("manual-flow-add"), save = $("manual-flow-save"), remove = $("manual-flow-delete");
+      const saveStatus = $("manual-flow-save-status"), reloadEntry = $("manual-flow-reload-entry");
+      const switchPage = $("manual-flow-switch"), reviewJourney = $("manual-flow-review-journey");
       const verify = $("manual-flow-verify"), verifyHelp = $("manual-flow-verify-help");
       const runPanel = $("manual-flow-run"), verdict = $("manual-flow-verdict"), counts = $("manual-flow-run-counts");
       const setupError = $("manual-flow-setup-error"), runSteps = $("manual-flow-run-steps");
@@ -7095,17 +7197,35 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const post = (action, body, signal) => requestJSON("/api/manual-discovery-flows/" + action, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
       });
+      const postJourney = (action, body, signal) => requestJSON("/api/discovery-two-page/" + action, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
+      });
       const newStep = () => ({ id: crypto.randomUUID(), elementId: "", action: "" });
       let loaded, draft, original, textObservation, busy = false, verifying = false, verificationEpoch = 0, recallEpoch = 0;
+      let controlsNeedRefresh = false;
       let refinementStepId, refinementRequest;
       let pendingDiscovery, elementObservation, timingStepId;
+      let journey, journeyObservation, journeyConfirmation, journeyRequest;
+      const alternateCatalogs = new Map(), pickerCatalogs = new Map();
       let accounts = [];
-      const dirty = () => !!draft && JSON.stringify(draft) !== original;
+      const activeJourney = () => journey && !journey.suspended ? journey : undefined;
+      const destinations = () => journey ? [journey, ...(journey.following ?? [])] : [];
+      const lastDestination = () => destinations().at(-1);
+      const previousDestinations = page => destinations().slice(0, destinations().indexOf(page));
+      const pageBefore = page => previousDestinations(page).at(-1);
+      const pageLabel = page => "Page " + String.fromCharCode(66 + destinations().indexOf(page));
+      const segmentOffset = page => page ? draft.steps.length + previousDestinations(page).reduce((total, item) => total + item.steps.length, 0) : 0;
+      const switchControlId = (page, id) => page === journey ? id : id + "-" + page.id;
+      const sourceDirty = () => !!draft && JSON.stringify(draft) !== original;
+      const journeyState = () => journey && JSON.stringify([journey.suspended, destinations().map(page => [
+        page.destination, page.steps, page.catalog?.elementRevision, page.windowMs, entryReviewed(page),
+      ])]);
+      const dirty = () => sourceDirty() || !!journey && journeyState() !== journey.savedState;
       const currentAddress = (value = url.value) => {
         try { return new URL(value.trim()).href; } catch { return ""; }
       };
       const findElement = id => loaded.elements.find(element => element.id === id);
-      const choicesFor = element => !element ? [] : draft.account
+      const choicesFor = element => !element || element.positionTarget && activeJourney() ? [] : draft.account
         ? element.credentialActions.filter(action => action.id !== "submit" || draft.login)
         : element.actions;
       const isLegacyTextCheck = step => step?.action === "assert-new-text";
@@ -7119,8 +7239,430 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         ? `Verify ${JSON.stringify(step.value.trim())} is visible ${step.region ? "in " + step.region.alias : step.target === "heading" ? "in a heading" : "on the whole page"}.`
         : `Observation only · ${textScope(step)}`;
       const areaKindLabels = { list: "List", region: "Region", status: "Status message" };
+      const controlsFor = page => page ? page.catalog?.elements ?? [] : loaded.elements;
+      const stepPage = step => activeJourney() && destinations().find(page => page.steps.includes(step));
+      const executionUrl = page => page ? currentAddress(page.destination) : loaded.url;
+      const knownCatalog = address => address === loaded.url ? loaded :
+        destinations().find(visit => visit.catalog?.url === address)?.catalog ?? alternateCatalogs.get(address);
+      const elementForStep = step => (step.targetSourceUrl ? knownCatalog(step.targetSourceUrl)?.elements ?? [] :
+        controlsFor(stepPage(step))).find(item => item.id === step.elementId);
       const actionFor = step => isTextCheck(step) ? { id: step.action, needsValue: true }
-        : choicesFor(findElement(step.elementId)).find(action => action.id === step.action);
+        : choicesFor(elementForStep(step)).find(action => action.id === step.action);
+      const authoredSteps = () => [...draft.steps, ...(activeJourney() ? destinations().flatMap(page => page.steps) : [])];
+      const entrySelection = () => ({ url: loaded.url, id: draft.id, expectedRevision: loaded.revision,
+        expectedElementRevision: loaded.elementRevision });
+      const entryCanSwitch = page => {
+        const steps = page?.steps ?? draft?.steps ?? [];
+        const last = steps.at(-1);
+        const target = last && elementForStep(last);
+        return !draft?.account && last?.action === "click" && ["button", "link"].includes(target?.type) &&
+          !steps.some(step => elementForStep(step)?.positionTarget);
+      };
+      const segmentInput = page => ({ destination: page.catalog?.url ?? page.destination,
+        destinationRevision: page.catalog?.elementRevision ?? page.savedElementRevision, draftId: page.id,
+        steps: page.steps, windowMs: page.windowMs });
+      const reviewKey = page => JSON.stringify([entrySelection(), previousDestinations(page).map(segmentInput)]);
+      const entryReviewed = (page = lastDestination()) => !!draft?.id && !sourceDirty() && !!page?.reviewedKey &&
+        page.reviewedKey === reviewKey(page);
+      const prefixReviewed = page => [...previousDestinations(page), page].every(segment => segment.catalog && entryReviewed(segment));
+      const journeyPrefix = (page = lastDestination()) => {
+        const { steps: _steps, windowMs: _windowMs, ...address } = segmentInput(page);
+        const preceding = previousDestinations(page).map(segmentInput);
+        return { entry: entrySelection(), ...address, ...(preceding.length && { preceding }) };
+      };
+      const journeyInput = (page = lastDestination()) => ({ ...journeyPrefix(page), title: journey.title ?? draft.name.trim(), steps: page.steps });
+      const clearJourneyObservation = () => {
+        journeyRequest?.abort();
+        journeyRequest = journeyObservation = undefined;
+      };
+
+      switchPage.onclick = () => {
+        const previous = activeJourney() && lastDestination();
+        if (!entryCanSwitch(previous) || previous && (!entryReviewed(previous) || destinations().length >= 5)) return;
+        const page = { id: crypto.randomUUID(), destination: "", steps: [], windowMs: 1000 };
+        if (!journey) journey = { ...page, revision: 0, following: [] };
+        else if (previous) journey.following.push(page);
+        journey.suspended = false;
+        disclosureState.set("switch-" + lastDestination().id, true);
+        clearVerification();
+        render();
+        $(switchControlId(lastDestination(), "flow-destination-url")).focus();
+      };
+
+      async function recallJourney() {
+        if (!draft?.id || draft.account) return;
+        const saved = await postJourney("recallDraft", { url: loaded.url, id: draft.id });
+        if (!saved.draft) return;
+        const state = saved.draft;
+        const [first, ...following] = [...(state.preceding ?? []), state].map(page => ({
+          id: page.draftId, destination: page.destination, steps: page.steps, stepsUrl: page.destination,
+          savedElementRevision: page.destinationRevision, windowMs: page.windowMs ?? 1000,
+        }));
+        journey = { ...first, title: state.title, following, revision: saved.revision, suspended: !!state.suspended };
+        for (const page of destinations()) {
+          const catalog = await post("recall", { url: page.destination });
+          if (catalog.elementRevision === page.savedElementRevision) page.catalog = catalog;
+          else status.textContent = "Saved " + pageLabel(page) + " controls changed. Recall destination controls and review the saved steps.";
+          const wasReviewed = state.reviewedSegments?.includes(page.id) ?? !state.needsReview;
+          if (wasReviewed && JSON.stringify(state.entry) === JSON.stringify(entrySelection()))
+            page.reviewedKey = reviewKey(page);
+        }
+        await Promise.all([...new Set(destinations().flatMap(page => page.steps.map(step => step.targetSourceUrl).filter(Boolean)))]
+          .map(address => loadAlternateCatalog(address)));
+        journey.savedState = journeyState();
+        render();
+      }
+      function destinationProblem(page) {
+        const destination = currentAddress(page.destination);
+        const source = new URL(loaded.url);
+        const preceding = currentAddress(pageBefore(page)?.destination ?? source.href);
+        if (!page.destination.trim()) return "Enter the expected destination URL.";
+        if (!destination || destination === preceding || new URL(destination).origin !== source.origin || /[?#]/.test(destination))
+          return "Enter a URL different from the preceding page on the same origin, without a query or fragment.";
+        if (page.steps.length && page.stepsUrl && page.stepsUrl !== destination)
+          return "Restore the original destination or remove this page’s steps before choosing a different page.";
+        return "";
+      }
+      async function loadDestination(page) {
+        const problem = destinationProblem(page);
+        if (problem) throw new Error(problem);
+        const catalog = await post("recall", { url: currentAddress(page.destination) });
+        if (page.savedElementRevision !== undefined && page.savedElementRevision !== catalog.elementRevision)
+          page.reviewedKey = undefined;
+        page.destination = catalog.url;
+        page.catalog = catalog;
+        page.savedElementRevision = catalog.elementRevision;
+        if (!page.steps.length) page.stepsUrl = catalog.url;
+      }
+      async function loadAlternateCatalog(address) {
+        if (new URL(address).origin !== new URL(loaded.url).origin) throw new Error("Choose a saved page from this application.");
+        if (knownCatalog(address)) return;
+        const catalog = await post("recall", { url: address });
+        if (catalog.url !== address) throw new Error("Saved controls did not match the selected page.");
+        alternateCatalogs.set(address, catalog);
+      }
+      function observationMode(scan) {
+        for (const control of [$("manual-element-observation-window-label"), discoveryWindow, $("manual-element-observation-window-help")])
+          control.hidden = !scan;
+        $("manual-element-observation-run").textContent = scan ? "Run and scan" : "Run and review";
+      }
+      function useSavedDestinationCatalog(page, catalog, savedRevision) {
+        const previous = page.catalog.elementRevision;
+        const ownAddition = savedRevision === previous + 1 && catalog.elementRevision === savedRevision;
+        const entrySharesCatalog = catalog.url === loaded.url;
+        const entryMatches = !entrySharesCatalog || (loaded.elementRevision === previous && loaded.revision === catalog.revision);
+        const reviewed = ownAddition && entryMatches ? destinations().filter(segment => entryReviewed(segment)) : [];
+        if (ownAddition && entryMatches) {
+          if (entrySharesCatalog) {
+            loaded.elements = catalog.elements;
+            loaded.elementRevision = catalog.elementRevision;
+          }
+          for (const visit of destinations()) {
+            if (visit.destination !== catalog.url || visit.catalog?.elementRevision !== previous) continue;
+            visit.catalog = catalog;
+            visit.savedElementRevision = catalog.elementRevision;
+          }
+        } else {
+          page.catalog = catalog;
+          page.savedElementRevision = catalog.elementRevision;
+          page.reviewedKey = undefined;
+          if (entrySharesCatalog) journey.entryStale = true;
+        }
+        // An acknowledged additive save preserves the already reviewed step targets on every visit.
+        for (const visit of reviewed) visit.reviewedKey = reviewKey(visit);
+      }
+      async function reviewDestination(page, opener, scan = true) {
+        await change(async () => {
+          if (!draft.id || sourceDirty() || !entryCanSwitch(pageBefore(page)) || previousDestinations(page).some(previous => !entryReviewed(previous)))
+            throw new Error("Save Page A, review the preceding pages, and end the preceding page with a link or button Click.");
+          await loadDestination(page);
+          clearJourneyObservation();
+          journeyConfirmation = { prefix: structuredClone(journeyPrefix(page)), page, opener, scan };
+          observationMode(scan);
+          $("manual-element-observation-preview-heading").textContent = scan
+            ? "Replay preceding steps and discover " + pageLabel(page) : "Replay preceding steps and review " + pageLabel(page);
+          $("manual-element-observation-window-help").textContent = "This controls how long Discovery samples the destination after arrival. Verification and approved tests use the saved execution timings.";
+          const action = step => make("li", (actionFor(step)?.label ?? "Find text") + " · " +
+            (elementForStep(step)?.name ?? step.value ?? textScope(step)));
+          $("manual-element-observation-prefix").replaceChildren(...draft.steps.map(step => action(step)),
+            ...previousDestinations(page).flatMap(segment => [
+              make("li", "Reviewed destination · " + segment.destination), ...segment.steps.map(action),
+            ]), make("li", "Expected destination · " + page.destination));
+          discoveryWindow.value = String(page.windowMs);
+          discoveryPreview.returnValue = "cancel";
+          discoveryPreview.showModal();
+        });
+      }
+      async function captureDestination(confirmed) {
+        const { page, scan } = confirmed;
+        const controller = new AbortController();
+        journeyRequest = controller;
+        page.windowMs = Number(discoveryWindow.value);
+        journeyObservation = undefined;
+        clearVerification();
+        status.textContent = scan ? "Replaying preceding pages and observing the destination…" : "Replaying preceding pages and checking the destination…";
+        render();
+        try {
+          const result = await postJourney("capture", { ...confirmed.prefix, confirmed: true, windowMs: page.windowMs,
+            ...(!scan && { scan: false }) }, controller.signal);
+          if (journeyRequest !== controller || !activeJourney() || sourceDirty() || !page.catalog ||
+              JSON.stringify(confirmed.prefix) !== JSON.stringify(journeyPrefix(page))) return;
+          if (result.report.status !== "passed") {
+            showJourneyVerification(result.report);
+            status.textContent = "Destination review stopped before " + pageLabel(page) + " was confirmed.";
+            return;
+          }
+          page.reviewedKey = reviewKey(page);
+          if (scan) journeyObservation = { page, prefix: confirmed.prefix, scanId: result.scanId, confirmed: false,
+            candidates: result.elements.map(item => ({ ...item, selected: false, alias: (item.description?.text || item.name).slice(0, 120) })) };
+          status.textContent = "Verified destination · " + page.destination +
+            (result.captureStatus === "partial" ? " · Partial observation" : "");
+        } catch (error) {
+          if (journeyRequest === controller) showJourneyError(error);
+        } finally {
+          if (journeyRequest === controller) {
+            journeyRequest = undefined;
+            render();
+            ($(confirmed.opener.id) ?? add).focus();
+          }
+        }
+      }
+      function showJourneyError(error, feedback = status) {
+        feedback.textContent = error.message;
+        if (error.category === "discovery-entry-stale") {
+          if (feedback === saveStatus) feedback.textContent = destinations().length > 1
+            ? "Page A changed. Reload Page A flow and save again. Your destination edits are still here."
+            : "The two-page flow was not saved. Page A changed. Reload Page A flow, then save again. Your Page B edits are still here.";
+          clearJourneyObservation();
+          journey.entryStale = true;
+          render();
+        }
+      }
+      reloadEntry.onclick = async () => {
+        await change(async () => {
+          try { await refreshJourneySource(); }
+          catch (error) {
+            saveStatus.classList.add("error", "manual-flow-verification-issue");
+            saveStatus.textContent = error.message;
+          }
+        });
+        (journey?.entryStale ? saveStatus : verify.disabled ? save : verify).focus();
+      };
+      async function refreshJourneySource() {
+        const next = await post("recall", { url: loaded.url });
+        const flow = next.flows.find(flow => flow.id === draft.id && !flow.account);
+        if (!flow) throw new Error("The saved Page A flow is unavailable. Your Page B steps are still here.");
+        if (sourceDirty()) throw new Error("Save or discard the working Page A edits before reloading the saved flow.");
+        const sameSteps = JSON.stringify(flow.steps) === JSON.stringify(draft.steps);
+        const sameControls = loaded.elementRevision === next.elementRevision;
+        const reviewed = destinations().map(page => !!page.reviewedKey && page.reviewedKey === reviewKey(page));
+        loaded = next;
+        adopt(flow, true);
+        clearJourneyObservation();
+        destinations().forEach((page, index) => {
+          page.reviewedKey = sameSteps && sameControls && reviewed[index] ? reviewKey(page) : undefined;
+        });
+        journey.entryStale = false;
+        render();
+        const message = entryReviewed() ? dirty() ? "Page A reloaded. Save flow to keep your Page B changes before verifying."
+          : "Page A reloaded. Review the steps and verify again."
+          : "Page A reloaded. Review and discover the destination again before verifying.";
+        saveStatus.classList.remove("error", "manual-flow-verification-issue");
+        saveStatus.textContent = message;
+        status.textContent = "";
+      }
+      function pageHeading(text) {
+        const row = make("tr", null, "flow-page-heading"), cell = make("th", text);
+        cell.colSpan = 2;
+        row.append(cell);
+        return row;
+      }
+      function refreshFlowDisclosures() {
+        $("manual-flow-disclosures").hidden = !rowDisclosures.size;
+        expandAll.disabled = ![...rowDisclosures.values()].some(item => item.detail.hidden);
+        collapseAll.disabled = ![...rowDisclosures.values()].some(item => !item.detail.hidden);
+      }
+      expandAll.onclick = collapseAll.onclick = event => {
+        const open = event.currentTarget === expandAll;
+        for (const item of rowDisclosures.values()) item.open(open, false);
+        refreshFlowDisclosures();
+        (open ? collapseAll : expandAll).focus();
+      };
+      function flowRow(detail, key, number, describe, timing) {
+        const row = make("tr", null, "flow-compact-row"), gutter = make("th", number ?? "↳");
+        gutter.scope = "row";
+        if (!number) {
+          gutter.className = "flow-boundary-gutter";
+          gutter.setAttribute("aria-hidden", "true");
+        }
+        detail.id = "flow-step-detail-" + key;
+        const cell = make("td", null, "flow-compact-cell");
+        const label = number ? "step " + number : "Switch page";
+        const action = make("strong", null, "flow-compact-action"), target = make("span", null, "flow-compact-target");
+        const value = make("span", null, "flow-compact-value"), chevron = make("span", null, "flow-compact-chevron");
+        chevron.setAttribute("aria-hidden", "true");
+        const status = make("span", null, "flow-compact-status");
+        const disclosure = observationButton("", () => open(detail.hidden));
+        disclosure.classList.add("flow-compact-toggle");
+        disclosure.setAttribute("aria-controls", detail.id);
+        for (const [index, part] of [action, target, value, status].entries()) part.id = `${detail.id}-summary-${index}`;
+        disclosure.setAttribute("aria-describedby", [action, target, value, status].map(part => part.id).join(" "));
+        disclosure.append(action, target, value, status, chevron);
+        cell.append(disclosure);
+        row.append(gutter, cell);
+        function open(visible, refresh = true) {
+          if (!visible && (detail.contains(document.activeElement) || timing?.row.contains(document.activeElement))) disclosure.focus();
+          disclosureState.set(key, visible);
+          detail.hidden = !visible;
+          if (timing) timing.row.hidden = !visible;
+          disclosure.setAttribute("aria-expanded", String(visible));
+          disclosure.setAttribute("aria-label", `${visible ? "Collapse" : "Expand"} ${label}`);
+          chevron.textContent = visible ? "▾" : "▸";
+          update();
+          if (refresh) refreshFlowDisclosures();
+        }
+        const update = () => {
+          const description = describe();
+          for (const [part, text] of [[action, description.action], [target, description.target], [value, description.value]]) {
+            part.textContent = part.title = text ?? "";
+          }
+          status.textContent = description.status ?? "";
+          status.hidden = !status.textContent;
+          status.toggleAttribute("data-attention", !!description.attention);
+        };
+        rowDisclosures.set(key, { detail, disclosure, open, update });
+        open(disclosureState.get(key) ?? describe().incomplete, false);
+        return [row, detail, ...(timing && timingStepId === key ? [timing.row] : [])];
+      }
+      function switchIssue(page) {
+        const problem = destinationProblem(page);
+        if (problem) return { label: page.destination.trim() ? "Invalid destination" : "Destination required",
+          message: problem, control: "flow-destination-url" };
+        if (!entryCanSwitch(pageBefore(page))) return { label: "Click required",
+          message: "The preceding page must end with a saved link or button Click.", control: "flow-destination-url" };
+        if (!page.catalog || !entryReviewed(page)) return { label: "Review required",
+          message: "Review the destination before verifying. Scan it if you need new controls.", control: "flow-review-destination" };
+      }
+      function switchRow(page) {
+        const row = make("tr"), cell = make("td", null, "flow-detail-cell"), editor = make("section", null, "flow-step-detail flow-switch-editor");
+        editor.setAttribute("aria-label", "Switch to " + pageLabel(page));
+        cell.colSpan = 2;
+        const fields = make("div", null, "flow-switch-fields"), address = make("input"), windowField = make("select");
+        const label = (caption, control, id) => {
+          const field = make("label", caption);
+          control.id = id;
+          field.htmlFor = id;
+          const group = make("div");
+          group.append(field, control);
+          return group;
+        };
+        address.type = "url";
+        address.maxLength = 2048;
+        address.autocomplete = "off";
+        address.value = page.destination;
+        address.oninput = () => {
+          page.destination = address.value;
+          page.reviewedKey = undefined;
+          page.catalog = undefined;
+          clearJourneyObservation();
+          clearVerification();
+          updateControls();
+        };
+        windowField.append(...[1, 3, 5, 10, 15].map(seconds =>
+          new Option(seconds + (seconds === 1 ? " second" : " seconds"), String(seconds * 1000))));
+        windowField.value = String(page.windowMs);
+        windowField.onchange = () => { page.windowMs = Number(windowField.value); updateControls(); };
+        fields.append(label("Expected destination URL", address, switchControlId(page, "flow-destination-url")),
+          label("Destination observation window", windowField, switchControlId(page, "flow-destination-window")));
+        const actions = make("div", null, "actions");
+        const review = observationButton("Review destination", () => void reviewDestination(page, review, false));
+        review.id = switchControlId(page, "flow-review-destination");
+        const discover = observationButton("Review and discover destination elements", () => void reviewDestination(page, discover));
+        discover.id = switchControlId(page, "flow-discover-destination");
+        const recall = observationButton("Recall destination controls", () => void change(async () => {
+          clearJourneyObservation();
+          await loadDestination(page);
+          render();
+          status.textContent = "Destination controls recalled.";
+        }));
+        review.disabled = discover.disabled = recall.disabled = !!journeyRequest;
+        const remove = observationButton("Remove Switch page", () => {
+          const preserve = page === journey;
+          const prompt = preserve ? "Remove the page switch? Restore Switch page will bring back the destination steps."
+            : "Remove the destination and its steps from this draft?";
+          if (page.steps.length && !window.confirm(prompt)) return;
+          if (preserve) journey.suspended = true;
+          else journey.following.pop();
+          clearJourneyObservation();
+          clearVerification();
+          render();
+          (switchPage.disabled ? add : switchPage).focus();
+          status.textContent = preserve ? "Switch page removed. Choose Restore Switch page to restore the destination draft." : "Final destination removed.";
+        });
+        remove.disabled = page !== lastDestination();
+        actions.append(review, discover, recall, remove);
+        if (journeyRequest) actions.append(observationButton("Cancel destination replay", () => {
+          clearJourneyObservation();
+          status.textContent = "Destination replay cancelled.";
+          render();
+          $(switchControlId(page, "flow-review-destination")).focus();
+        }));
+        const issueMessage = make("p", null, "flow-recovery");
+        editor.append(fields, make("p", "Review where the previous click leads. Replay can repeat changes to test data.", "muted"), actions, issueMessage);
+        if (journeyObservation?.scanId && journeyObservation.page === page) {
+          const candidates = make("details");
+          candidates.open = true;
+          candidates.className = "flow-switch-candidates";
+          candidates.append(make("summary", "Observed destination controls"));
+          for (const item of journeyObservation.candidates) {
+            const entry = make("div"), check = make("input"), caption = make("label");
+            check.type = "checkbox";
+            check.checked = item.selected;
+            check.onchange = () => { item.selected = check.checked; confirmation.checked = journeyObservation.confirmed = false; };
+            const description = item.description?.text || item.name;
+            caption.append(check, " Select " + description);
+            const alias = make("input");
+            alias.value = item.alias;
+            alias.maxLength = 120;
+            alias.oninput = () => { item.alias = alias.value; confirmation.checked = journeyObservation.confirmed = false; };
+            entry.append(caption, label("Name for " + description, alias, "flow-candidate-" + item.id));
+            candidates.append(entry);
+          }
+          const confirmation = make("input"), confirmLabel = make("label");
+          confirmation.type = "checkbox";
+          confirmation.checked = journeyObservation.confirmed;
+          confirmation.onchange = () => { journeyObservation.confirmed = confirmation.checked; };
+          confirmLabel.append(confirmation, " I reviewed the selected destination controls");
+          candidates.append(confirmLabel, observationButton("Save selected destination controls", () => void change(async () => {
+            const observed = journeyObservation;
+            const selected = observed.candidates.filter(item => item.selected).map(item => ({ id: item.id, name: item.alias.trim() }));
+            if (!observed.confirmed || !selected.length) throw new Error("Select and confirm the destination controls before saving.");
+            if (sourceDirty() || !page.catalog || JSON.stringify(observed.prefix) !== JSON.stringify(journeyPrefix(page)))
+              throw new Error("The reviewed pages changed. Discover destination controls again before saving.");
+            try {
+              const saved = await postJourney("saveElements", { prefix: observed.prefix, scanId: observed.scanId, selected, confirmed: true });
+              clearJourneyObservation();
+              const catalog = await post("recall", { url: page.destination });
+              useSavedDestinationCatalog(page, catalog, saved.revision);
+              render();
+              status.textContent = "Saved destination controls.";
+            } catch (error) { showJourneyError(error); }
+          })));
+          editor.append(candidates);
+        }
+        cell.append(editor);
+        row.append(cell);
+        return flowRow(row, "switch-" + page.id, undefined, () => {
+          const issue = switchIssue(page);
+          issueMessage.textContent = journey.entryStale ? "Reload Page A flow before replaying." :
+            issue?.control === "flow-destination-url" ? issue.message :
+              !draft.id || sourceDirty() ? "Save the Page A steps before replaying them." : issue?.message ?? "";
+          issueMessage.hidden = !issueMessage.textContent;
+          return { action: "Switch page", target: page.destination.trim() || "Choose the destination",
+            incomplete: !page.destination.trim(), status: journey.entryStale ? "Reload Page A" : issue?.label ?? "Destination reviewed",
+            attention: !!(journey.entryStale || issue) };
+        });
+      }
       async function loadFlowAccounts() {
         if (!manualCredentialDiscoveryEnabled) { render(); return; }
         const origin = new URL(loaded.url).origin;
@@ -7178,24 +7720,74 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         updateControls();
       };
       function updateControls() {
-        form.inert = scope.inert = busy || verifying;
+        scope.inert = busy || verifying || controlsNeedRefresh;
+        form.inert = busy || verifying || !!journeyRequest;
+        history.disabled = form.inert;
         const matches = !!loaded && currentAddress() === loaded.url;
         workspace.hidden = !matches;
-        newFlow.disabled = !matches || busy || verifying;
+        newFlow.hidden = !matches;
+        $("manual-flow-retry-controls").hidden = !matches || !controlsNeedRefresh || busy;
+        newFlow.disabled = !matches || busy || verifying || controlsNeedRefresh || !!journeyRequest;
         selection.disabled = newFlow.disabled || !loaded.flows.length;
+        $("manual-flow-name-field").hidden = !draft;
+        name.disabled = scope.inert;
         scope.hidden = !matches || !draft;
         if (!draft) return;
-        draftState.textContent = draft.id ? dirty() ? "Unsaved changes" : "Saved" : "New unsaved flow";
-        $("manual-flow-editing-note").hidden = !draft.id;
-        add.disabled = !matches || draft.steps.length >= 50 || !!draft.account && !loaded.elements.some(element => choicesFor(element).length);
-        save.disabled = remove.disabled = !matches;
+        for (const item of rowDisclosures.values()) item.update();
+        if (journeyObservation && (!entryReviewed(journeyObservation.page) || !journeyObservation.page.catalog ||
+            JSON.stringify(journeyObservation.prefix) !== JSON.stringify(journeyPrefix(journeyObservation.page)))) {
+          journeyObservation = undefined;
+          const candidates = scope.querySelector(".flow-switch-candidates");
+          if (candidates) candidates.hidden = true;
+        }
+        const twoPages = activeJourney();
+        const destination = twoPages && lastDestination();
+        switchPage.hidden = !!draft.account;
+        switchPage.disabled = !entryCanSwitch(destination) || !!destination && (!entryReviewed(destination) || destinations().length >= 5);
+        switchPage.textContent = journey?.suspended ? "Restore Switch page" : "Switch page";
+        const switchHelp = $("manual-flow-switch-help");
+        switchHelp.textContent = destination && destinations().length >= 5 ? "This flow has reached the six-page limit." :
+          !entryCanSwitch(destination) ? "End the current page with a link or button Click to add a switch." :
+          destination && !entryReviewed(destination) ? "Review the current destination before adding a switch." : "";
+        switchHelp.hidden = switchPage.hidden || !switchHelp.textContent;
+        reviewJourney.hidden = !twoPages;
+        reloadEntry.hidden = !journey?.entryStale;
+        reloadEntry.disabled = busy || verifying || !!journeyRequest;
+        const hasUnsavedChanges = dirty();
+        draftState.textContent = draft.id ? hasUnsavedChanges ? "Unsaved changes" : "Saved" : "New unsaved flow";
+        const count = authoredSteps().length;
+        const pages = twoPages ? destinations().length + 1 : 1;
+        $("manual-flow-step-count").textContent = `· ${count} ${count === 1 ? "step" : "steps"} · ${pages} ${pages === 1 ? "page" : "pages"}`;
+        $("manual-flow-element-help").hidden = !!count;
+        add.disabled = !matches || authoredSteps().length >= 50 || !!journeyRequest || (!!destination && !destination.catalog) ||
+          !!draft.account && !loaded.elements.some(element => choicesFor(element).length);
+        save.disabled = remove.disabled = !matches || !!journeyRequest;
         remove.hidden = !draft.id;
         const reason = verifying ? "A test run is in progress." : !matches ? "Load the flow page before verifying." : !draft.id
-          ? "Save this flow before verifying." : dirty() ? "Save your changes before verifying." : "";
-        verifyHelp.textContent = reason || (draft.steps.some(step => step.action === "find-text" && !step.value.trim())
+          ? "Save this flow before verifying." : journey?.entryStale ? "Reload Page A flow before verifying."
+          : hasUnsavedChanges ? "Save your changes before verifying." : "";
+        const firstIssue = destination && destinations().find(page => switchIssue(page));
+        const issue = firstIssue && switchIssue(firstIssue);
+        const journeyReason = issue ? pageLabel(firstIssue) + " · " + issue.message : "";
+        const fixSwitch = $("manual-flow-fix-switch");
+        fixSwitch.hidden = !firstIssue || !!journey?.entryStale;
+        if (firstIssue) {
+          fixSwitch.textContent = "Open switch to " + pageLabel(firstIssue);
+          fixSwitch.onclick = () => {
+            rowDisclosures.get("switch-" + firstIssue.id)?.open(true);
+            $(switchControlId(firstIssue, issue.control))?.focus();
+          };
+        }
+        const hasBlankText = authoredSteps().some(step => step.action === "find-text" && !step.value?.trim());
+        const verificationBlocked = !!journeyReason || !!journey?.entryStale;
+        verifyHelp.classList.toggle("flow-verify-blocked", verificationBlocked);
+        const verificationMessage = [reason, journey?.entryStale ? "" : journeyReason].filter(Boolean).join(" ");
+        const nextVerifyHelp = verificationMessage ? (verificationBlocked ? "Verification blocked. " : "") + verificationMessage : (hasBlankText
           ? "Verification pauses at the first Find text step with a blank value." : "");
-        const inspecting = !!refinementRequest || !!elementObservation?.controller;
-        verify.disabled = !!reason || busy || verifying || inspecting;
+        if (verifyHelp.textContent !== nextVerifyHelp) verifyHelp.textContent = nextVerifyHelp;
+        const inspecting = !!refinementRequest || !!elementObservation?.controller || !!journeyRequest;
+        verify.disabled = !!(reason || journeyReason) || busy || verifying || inspecting;
+        reviewJourney.disabled = verify.disabled || hasBlankText;
         for (const button of scope.querySelectorAll("[data-refine-assertion], [data-discover-elements]"))
           button.disabled = !matches || busy || verifying || inspecting;
       }
@@ -7210,18 +7802,31 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
 
       function currentDiscovery(selection) {
-        const { payload, index } = selection;
+        const { payload, index, destination } = selection;
+        if (destination) return currentAddress() === loaded?.url && activeJourney() && prefixReviewed(destination) &&
+          JSON.stringify(payload) === JSON.stringify(destinationPrefix(index, destination));
         return currentAddress() === payload.url && loaded?.url === payload.url &&
           loaded.revision === payload.expectedRevision && loaded.elementRevision === payload.expectedElementRevision &&
           draft?.id === payload.id && JSON.stringify(draft?.steps.slice(0, index)) === JSON.stringify(payload.steps);
       }
 
-      function rescanControls(index) {
+      function destinationPrefix(index, page) {
+        const steps = page.steps.slice(0, index);
+        return { ...journeyInput(page), stepId: steps.at(-1)?.id, steps };
+      }
+
+      function rescanControls(index, destination = false) {
         const controls = make("div", null, "manual-flow-rescan");
         const buttons = make("div", null, "manual-flow-split-buttons");
-        const boundary = index === draft.steps.length ? "after all steps" : `after step ${index}`;
+        const number = index + segmentOffset(destination);
+        const boundary = number === authoredSteps().length ? "after all steps" : `after step ${number}`;
         const rescan = observationButton("Rescan", () => {
-          const prefix = draft.steps.slice(0, index);
+          if (destination && (!prefixReviewed(destination) || journey.entryStale)) {
+            saveStatus.textContent = "Save Page A and review the destination before rescanning " + pageLabel(destination) + ".";
+            saveStatus.focus();
+            return;
+          }
+          const prefix = (destination ? destination.steps : draft.steps).slice(0, index);
           if (prefix.some(step => {
             const action = actionFor(step);
             return !action || action.needsValue && !step.value?.trim();
@@ -7230,22 +7835,35 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             rescan.focus();
             return;
           }
-          const payload = { url: loaded.url, id: draft.id, expectedRevision: loaded.revision,
-            expectedElementRevision: loaded.elementRevision, stepId: prefix.at(-1).id, steps: structuredClone(prefix) };
-          pendingDiscovery = { payload, index, opener: rescan };
-          $("manual-element-observation-preview-heading").textContent = index === 1 ? "Run step 1 and scan for elements" : `Run steps 1–${index} and scan for elements`;
-          $("manual-element-observation-prefix").replaceChildren(...prefix.map(step => {
-            const target = isTextCheck(step) ? textScope(step) : findElement(step.elementId)?.name;
+          const payload = destination ? structuredClone(destinationPrefix(index, destination)) : {
+            url: loaded.url, id: draft.id, expectedRevision: loaded.revision,
+            expectedElementRevision: loaded.elementRevision, stepId: prefix.at(-1).id, steps: structuredClone(prefix),
+          };
+          pendingDiscovery = { payload, index, number, destination, opener: rescan };
+          observationMode(true);
+          $("manual-element-observation-preview-heading").textContent = number === 1 ? "Run step 1 and scan for elements" : `Run steps 1–${number} and scan for elements`;
+          $("manual-element-observation-window-help").textContent = destination
+            ? "After the reviewed switch, Rescan samples " + pageLabel(destination) + " for this long. Verification and saved tests use their own timeouts."
+            : "Rescan samples the same page for this long after the last step. Verification and saved test runs use their own timeouts.";
+          const actionItem = (step, elements) => {
+            const target = isTextCheck(step) ? textScope(step) : elements.find(item => item.id === step.elementId)?.name;
             const action = isTextCheck(step) ? (isLegacyTextCheck(step) ? "Verify new visible text" : "Find text") : actionFor(step)?.label;
             return make("li", `${action} · ${target}`);
-          }));
+          };
+          $("manual-element-observation-prefix").replaceChildren(...(destination ? [
+            ...draft.steps.map(step => actionItem(step, loaded.elements)),
+            ...previousDestinations(destination).flatMap(page => [
+              make("li", "Reviewed destination · " + page.destination), ...page.steps.map(step => actionItem(step, page.catalog.elements)),
+            ]),
+            make("li", "Expected destination · " + destination.destination), ...prefix.map(step => actionItem(step, destination.catalog.elements)),
+          ] : prefix.map(step => actionItem(step, loaded.elements))));
           discoveryWindow.selectedIndex = 0;
           discoveryPreview.returnValue = "cancel";
           discoveryPreview.showModal();
         }, `Rescan ${boundary}`);
-        rescan.dataset.discoverElements = String(index);
-        const explanation = make("p", `Rescan replays through step ${index} in a fresh browser and looks for controls on the same page. Review the steps before confirming. Replay can repeat changes to test data.`);
-        explanation.id = `manual-flow-rescan-help-${index}`;
+        rescan.dataset.discoverElements = String(number);
+        const explanation = make("p", `Rescan replays through step ${number} in a fresh browser and looks for controls ${destination ? "on " + pageLabel(destination) + " after the reviewed switch" : "on the same page"}. Review the steps before confirming. Replay can repeat changes to test data.`);
+        explanation.id = `manual-flow-rescan-help-${number}`;
         explanation.hidden = true;
         const help = observationButton("?", () => {
           explanation.hidden = !explanation.hidden;
@@ -7300,7 +7918,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         const show = () => {
           const open = timingStepId === step.id;
           if (!open) row.remove();
-          else if (stepRow.isConnected) stepRow.after(row);
+          else if (stepRow.isConnected) {
+            row.hidden = stepRow.hidden;
+            stepRow.after(row);
+          }
           toggle.setAttribute("aria-expanded", String(open));
           if (open) toggle.setAttribute("aria-controls", row.id);
           else toggle.removeAttribute("aria-controls");
@@ -7339,7 +7960,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             updateControls();
           };
         }
-        cell.colSpan = 5;
+        cell.colSpan = 2;
         label.append(field);
         if (hasNext) {
           waitLabel.append(wait);
@@ -7362,7 +7983,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       function updateDiscoverySave() {
         const selected = Array.from(elementObservation?.selections?.values() ?? []);
         const names = selected.map(({ name }) => name.value.trim().toLowerCase());
-        const savedNames = new Set(loaded?.elements.map(element => element.name.toLowerCase()));
+        const catalog = elementObservation?.destination?.catalog ?? loaded;
+        const savedNames = new Set(catalog?.elements.map(element => element.name.toLowerCase()));
         let invalid = false;
         selected.forEach(({ name, issue }, index) => {
           const value = names[index];
@@ -7391,35 +8013,43 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         discoveryReview.checked = false;
         discoverySave.hidden = discoverySelectedCount.hidden = $("manual-element-observation-review").hidden = !result.scanId;
         const relevant = result.elements.filter(element => !element.savedAs || element.changes.length);
-        discoveryHeading.textContent = `Elements observed after step ${selection.index}`;
+        discoveryHeading.textContent = `Elements observed after step ${selection.number}`;
+        const catalog = selection.destination?.catalog ?? loaded;
         discoveryContext(result, relevant.length);
         discoveryRows.show(relevant.map(element => {
           const row = make("tr"), selectCell = make("td"), nameCell = make("td");
           let nameInput;
           const displayName = element.description?.text || element.name;
+          const position = !selection.destination && element.canSavePosition ? element.positionCandidate : undefined;
           if (element.changes.length) selectCell.append(make("p", element.changes.join(" · ")));
           if (element.savedAs) nameCell.append(make("p", `Already saved as ${element.savedAs}. Choose that name in Flows.`));
           if (element.changedFrom) nameCell.append(make("p", `Previously saved here as ${element.changedFrom}. ` +
             (element.canReviewTarget ? "Save the observed control under a new name. Existing flows keep their original target." :
               "A complete, stable observation of a supported control is required to save it as a new target.")));
+          else if (position)
+            nameCell.append(make("p", `Position ${position.position} of ${position.count} in #${position.groupId}. Verify the current order before saving.`));
           else if (element.changes.includes("Identity needs review"))
-            nameCell.append(make("p", "Rescan when the control has a distinct label or identifier."));
-          if ((element.canSave || element.canReviewTarget) && result.scanId) {
+            nameCell.append(make("p", element.type === "textbox" && element.flowTextEntry && !element.identityFingerprint
+              ? "This text field has no distinct label or identifier the flow can verify. Add one on the page and rescan."
+              : "Rescan when the control has a distinct label or identifier."));
+          if ((element.canSave || element.canReviewTarget || position) && result.scanId) {
             const label = make("label"), check = make("input"), name = make("input");
-            const nameLabel = make("label", "Name for " + displayName), issue = make("p", null, "error");
+            const positionName = position && `${position.label} ${position.position} of ${position.count}`;
+            const nameLabel = make("label", "Name for " + (positionName || displayName)), issue = make("p", null, "error");
             check.type = "checkbox";
             if (element.canSave) check.dataset.rescanNew = "true";
-            label.append(check, element.canReviewTarget ? ` Save ${displayName} as a new target` : ` Select ${displayName}`);
+            label.append(check, position ? ` Save position for ${positionName}` :
+              element.canReviewTarget ? ` Save ${displayName} as a new target` : ` Select ${displayName}`);
             name.type = "text";
             name.maxLength = 120;
-            name.value = element.canReviewTarget ? displayName.slice(0, 120) : element.name;
-            if (element.canReviewTarget && loaded.elements.some(saved => saved.name.toLowerCase() === name.value.toLowerCase())) name.value = "";
+            name.value = positionName || (element.canReviewTarget ? displayName.slice(0, 120) : element.name);
+            if (element.canReviewTarget && catalog.elements.some(saved => saved.name.toLowerCase() === name.value.toLowerCase())) name.value = "";
             issue.id = "manual-element-name-issue-" + element.id;
             issue.hidden = true;
             name.setAttribute("aria-describedby", issue.id);
             nameLabel.append(name);
             check.onchange = () => {
-              if (check.checked) selection.selections.set(element.id, { name, issue, reviewChanged: element.canReviewTarget });
+              if (check.checked) selection.selections.set(element.id, { name, issue, reviewChanged: element.canReviewTarget, reviewPosition: !!position });
               else {
                 selection.selections.delete(element.id);
                 issue.textContent = "";
@@ -7459,7 +8089,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         inspection.selections?.clear();
         discoveryRows.show([]);
         discoverySave.hidden = discoverySelectedCount.hidden = $("manual-element-observation-review").hidden = true;
-        discoveryHeading.textContent = `Rescan after step ${inspection.index}`;
+        discoveryHeading.textContent = `Rescan after step ${inspection.number}`;
         discoveryStatus.textContent = "Saved flows or elements changed. Refresh saved items to keep your draft, then confirm Rescan again.";
         discoveryRefresh.textContent = "Refresh saved items";
         discoveryRefresh.hidden = false;
@@ -7469,6 +8099,19 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         const inspection = elementObservation;
         if (busy || !inspection || !currentDiscovery(inspection)) return;
         const focusTarget = await change(async () => {
+          if (inspection.destination) {
+            try {
+              if (journey.entryStale) await refreshJourneySource();
+              await loadDestination(inspection.destination);
+            } catch (error) {
+              discoveryStatus.textContent = error.message;
+              return discoveryRefresh;
+            }
+            clearVerification();
+            render();
+            status.textContent = "Saved " + pageLabel(inspection.destination) + " controls recalled. Your steps are still open. Confirm Rescan to run them again.";
+            return scope.querySelector(`[data-discover-elements="${inspection.number}"]`) ?? add;
+          }
           let fresh;
           try { fresh = await post("recall", { url: inspection.payload.url }); }
           catch (error) {
@@ -7497,12 +8140,19 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           status.textContent = editedElsewhere
             ? "Saved items refreshed. Your edits are in a new unsaved flow. Confirm Rescan to run the steps again."
             : "Saved items refreshed. Your draft is still open. Confirm Rescan to run the steps again.";
-          return scope.querySelector(`[data-discover-elements="${inspection.index}"]`) ?? add;
+          return scope.querySelector(`[data-discover-elements="${inspection.number}"]`) ?? add;
         });
         focusTarget?.focus();
       };
 
       discoveryPreview.onclose = async () => {
+        const destination = journeyConfirmation;
+        journeyConfirmation = undefined;
+        if (destination) {
+          if (discoveryPreview.returnValue === "scan") await captureDestination(destination);
+          else destination.opener.focus();
+          return;
+        }
         const selection = pendingDiscovery;
         pendingDiscovery = undefined;
         if (!selection || discoveryPreview.returnValue !== "scan" || !currentDiscovery(selection)) return;
@@ -7511,8 +8161,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         const controller = new AbortController();
         selection.controller = controller;
         elementObservation = selection;
-        discoveryHeading.textContent = "Rescan after step " + selection.index;
-        $("manual-element-observation-context").textContent = selection.payload.url;
+        discoveryHeading.textContent = "Rescan after step " + selection.number;
+        const pageUrl = selection.destination ? selection.payload.destination : selection.payload.url;
+        $("manual-element-observation-context").textContent = pageUrl;
         discoveryStatus.textContent = `Running the reviewed steps, then observing the page for ${windowMs / 1000} s…`;
         discoveryClose.textContent = "Cancel discovery";
         discoverySave.hidden = discoverySelectedCount.hidden = discoveryRefresh.hidden = $("manual-element-observation-review").hidden = true;
@@ -7520,14 +8171,15 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         discoveryHeading.focus();
         updateControls();
         try {
-          const result = await post("discover", { ...selection.payload, confirmed: true, windowMs }, controller.signal);
+          const result = await (selection.destination ? postJourney : post)("discover", { ...selection.payload, confirmed: true, windowMs }, controller.signal);
           if (elementObservation !== selection || !currentDiscovery(selection)) return;
           if (result.status === "failed") discoveryStatus.textContent = result.error;
-          else if (result.url === selection.payload.url && result.stepId === selection.payload.stepId) showDiscoveredElements(result, selection);
+          else if (result.url === pageUrl && result.stepId === selection.payload.stepId) showDiscoveredElements(result, selection);
           else discoveryStatus.textContent = "The result belongs to a different observation. Discover elements again.";
         } catch (error) {
           if (elementObservation === selection && !controller.signal.aborted && currentDiscovery(selection)) {
-            if (error.category === "discovery-snapshot-stale") showDiscoveryConflict(selection);
+            if (selection.destination && error.category === "discovery-entry-stale") journey.entryStale = true;
+            if (error.category === "discovery-snapshot-stale" || selection.destination && journey.entryStale) showDiscoveryConflict(selection);
             else discoveryStatus.textContent = error.message || "Could not discover elements after this step.";
           }
         } finally {
@@ -7549,20 +8201,26 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       discoverySave.onclick = () => {
         const selection = elementObservation;
         if (busy || discoverySave.disabled || !selection?.scanId || !currentDiscovery(selection)) return;
-        const selected = Array.from(selection.selections, ([id, { name, reviewChanged }]) =>
-          ({ id, name: name.value.trim(), ...(reviewChanged ? { reviewChanged: true } : {}) }));
+        const selected = Array.from(selection.selections, ([id, { name, reviewChanged, reviewPosition }]) =>
+          ({ id, name: name.value.trim(), ...(reviewChanged ? { reviewChanged: true } : {}), ...(reviewPosition ? { reviewPosition: true } : {}) }));
         void change(async () => {
           let result;
-          try { result = await post("saveDiscovered", { observation: selection.payload, scanId: selection.scanId, selected, confirmNew: true }); }
+          try { result = await (selection.destination ? postJourney : post)("saveDiscovered", { observation: selection.payload, scanId: selection.scanId, selected, confirmNew: true }); }
           catch (error) {
             if (elementObservation !== selection || !currentDiscovery(selection)) return;
-            if (error.category === "discovery-snapshot-stale") showDiscoveryConflict(selection);
+            if (selection.destination && error.category === "discovery-entry-stale") journey.entryStale = true;
+            if (error.category === "discovery-snapshot-stale" || selection.destination && journey.entryStale) showDiscoveryConflict(selection);
             else discoveryStatus.textContent = error.message || "Could not save the selected elements.";
             return;
           }
           if (elementObservation !== selection || !currentDiscovery(selection)) return;
-          loaded.elementRevision = result.elementRevision;
-          loaded.elements = result.elements;
+          if (selection.destination) {
+            useSavedDestinationCatalog(selection.destination, result, result.savedElementRevision);
+            journey.savedState = undefined;
+          } else {
+            loaded.elementRevision = result.elementRevision;
+            loaded.elements = result.elements;
+          }
           clearVerification();
           render();
           status.textContent = `${selected.length} ${selected.length === 1 ? "element" : "elements"} saved. Choose the next interaction in the flow editor.`;
@@ -7651,26 +8309,36 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         areas.append(make("summary", "Choose a search area"), list);
         refinementAreas.append(areas);
       }
-      async function refineAssertion(step, index) {
+      async function refineAssertion(step, index, destination = false) {
         if (refinementRequest || busy || verifying || currentAddress() !== loaded?.url) return;
+        if (destination && (!prefixReviewed(destination) || journey.entryStale)) {
+          saveStatus.textContent = "Save Page A and review the destination before finding " + pageLabel(destination) + " text.";
+          saveStatus.focus();
+          return;
+        }
+        if (destination && !window.confirm("Replay the preceding pages and steps to find text? Authored actions may repeat their side effects.")) return;
         clearElementDiscovery();
         clearRefinement();
         const controller = new AbortController();
         refinementRequest = controller;
         refinementStepId = step.id;
-        const payload = { url: loaded.url, id: draft.id, expectedRevision: loaded.revision, expectedElementRevision: loaded.elementRevision,
-          stepId: step.id, steps: draft.steps.slice(0, index + 1) };
+        const source = { url: loaded.url, id: draft.id, expectedRevision: loaded.revision, expectedElementRevision: loaded.elementRevision };
+        const payload = destination
+          ? { ...journeyInput(destination), stepId: step.id, steps: destination.steps.slice(0, index + 1), confirmed: true }
+          : { ...source, stepId: step.id, steps: draft.steps.slice(0, index + 1) };
+        rowDisclosures.get(step.id)?.open(true);
         $("manual-flow-assertion-observation-" + step.id).append(refinementPanel);
         refinementPanel.hidden = false;
         refinementClose.textContent = "Cancel inspection";
-        refinementStatus.textContent = index ? "Running preceding steps…" : "Opening the flow page…";
+        refinementStatus.textContent = destination || index ? "Running preceding steps…" : "Opening the flow page…";
         $("manual-flow-refinement-heading").focus();
         updateControls();
         try {
-          const result = await post("refine", payload, controller.signal);
+          const result = await (destination ? postJourney : post)("refine", payload, controller.signal);
           if (controller.signal.aborted || refinementStepId !== step.id) return;
-          if (result.url !== payload.url || result.flowId !== (payload.id ?? payload.stepId) || result.flowRevision !== payload.expectedRevision ||
-              result.elementRevision !== payload.expectedElementRevision) throw new Error("The observation no longer matches this flow. Run the preceding steps again.");
+          if (result.url !== source.url || result.flowId !== (source.id ?? step.id) || result.flowRevision !== source.expectedRevision ||
+              result.elementRevision !== source.expectedElementRevision || (destination && (result.destinationUrl !== payload.destination ||
+              result.destinationElementRevision !== payload.destinationRevision))) throw new Error("The observation no longer matches this flow. Run the preceding steps again.");
           if (result.status !== "observed" || result.textObservation?.afterStepId !== step.id) {
             const failed = result.steps.findIndex(item => item.status === "failed");
             refinementStatus.textContent = result.setupError || (failed >= 0 ? `Step ${failed + 1}: ${result.steps[failed].reason}` : "Text observation could not be completed.");
@@ -7678,7 +8346,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           }
           showRefinement(step, result.textObservation);
         } catch (error) {
-          if (!controller.signal.aborted) refinementStatus.textContent = error.message || "Text observation is unavailable.";
+          if (!controller.signal.aborted) {
+            if (destination && error.category === "discovery-entry-stale") showJourneyError(error);
+            refinementStatus.textContent = error.message || "Text observation is unavailable.";
+          }
         } finally {
           refinementRequest = undefined;
           refinementClose.textContent = "Close observation";
@@ -7691,6 +8362,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         verificationEpoch++;
         runPanel.hidden = true;
         verdict.textContent = counts.textContent = setupError.textContent = "";
+        saveStatus.textContent = "";
         $("manual-flow-authentication-result").textContent = "";
         runSteps.replaceChildren();
         textObservation = undefined;
@@ -7779,13 +8451,21 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         selection.replaceChildren(prompt, ...(loaded?.flows ?? []).map(item => new Option(item.name, item.id)));
         selection.value = draft?.id ?? "";
       }
-      function adopt(flow) {
+      function adopt(flow, keepJourney = false) {
+        if (!keepJourney) {
+          disclosureState.clear();
+          pickerCatalogs.clear();
+          clearJourneyObservation();
+          journey = journeyConfirmation = undefined;
+        }
         clearVerification();
         draft = flow ? structuredClone(flow) : undefined;
         original = JSON.stringify(draft);
         name.value = draft?.name ?? "";
         renderFlowChoices();
         if (!draft) {
+          rowDisclosures.clear();
+          refreshFlowDisclosures();
           steps.replaceChildren();
           updateControls();
           return;
@@ -7793,7 +8473,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         render();
       }
       function render() {
-        $("manual-flow-add-options").replaceChildren(add, ...(!draft.account && draft.steps.length ? [rescanControls(draft.steps.length)] : []));
+        const twoPages = activeJourney();
+        const currentPage = twoPages && lastDestination();
+        rowDisclosures.clear();
+        $("manual-flow-add-options").replaceChildren(add, switchPage,
+          ...(currentPage ? currentPage.steps.length ? [rescanControls(currentPage.steps.length, currentPage)] : [] :
+            !draft.account && draft.steps.length ? [rescanControls(draft.steps.length)] : []));
         account.replaceChildren(new Option("No account · ordinary flow", ""), ...accounts.map(item => new Option(item.alias, item.id)));
         if (draft.account && !accounts.some(item => item.id === draft.account.accountId))
           account.append(new Option("Bound account unavailable", draft.account.accountId));
@@ -7806,19 +8491,23 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         $("manual-flow-element-help").textContent = hasSupportedElements
           ? "Choose a saved control, or choose Visible page text or Visible heading to add Find text."
           : "Choose Visible page text or Visible heading, or save controls in Elements to add interactions.";
-        steps.replaceChildren(...draft.steps.flatMap((step, index) => {
-          const number = index + 1;
+        function renderStep(step, index, segment, destination = false) {
+          const number = index + 1 + segmentOffset(destination);
+          const runUrl = executionUrl(destination);
+          const sourceUrl = pickerCatalogs.get(step.id) ?? step.targetSourceUrl ?? runUrl;
+          const selectedSource = step.targetSourceUrl ?? runUrl;
+          const browsingSource = sourceUrl !== runUrl;
+          const availableElements = browsingSource ? knownCatalog(sourceUrl)?.elements ?? [] : controlsFor(destination);
           const textCheck = isTextCheck(step);
           const row = make("tr"), element = make("select"), interaction = make("select");
-          const fieldTag = textCheck ? "div" : "td";
-          const elementCell = make(fieldTag), actionCell = make(fieldTag), valueCell = make(fieldTag);
+          const elementCell = make("div"), actionCell = make("div"), valueCell = make("div");
           const assertionActions = textCheck ? make("div") : null;
           row.dataset.stepId = step.id;
           element.id = "manual-flow-element-" + step.id;
           interaction.id = "manual-flow-action-" + step.id;
           element.setAttribute("aria-label", `Step ${number} ${textCheck ? "search scope" : "element"}`);
           interaction.setAttribute("aria-label", `Step ${number} interaction`);
-          const available = findElement(step.elementId);
+          const available = elementForStep(step);
           const placeholder = textCheck ? "Clear step" : step.elementId && !available ? "Saved element unavailable" : "Choose a saved element";
           element.append(new Option(placeholder, ""));
           if (!draft.account) element.append(new Option(textCheck ? "Whole page" : "Visible page text", pageTextElement),
@@ -7826,15 +8515,18 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           if (step.region && !draft.account) element.append(new Option(areaScope(step.region), scopedTextElement));
           const elementOptions = textCheck ? make("optgroup") : element;
           if (textCheck) elementOptions.label = "Saved controls";
-          for (const item of loaded.elements) {
+          for (const item of availableElements) {
             const note = item.availabilityNote;
-            const option = new Option(choicesFor(item).length
+            const usable = choicesFor(item).length && (!browsingSource || item.canReuseAcrossPages);
+            const option = new Option(usable
               ? item.name + (note ? " (" + note + ")" : "")
               : item.name + " (unavailable: " + (note || "Interaction not supported yet") + ")", item.id);
-            option.disabled = !choicesFor(item).length;
+            option.disabled = !usable;
             elementOptions.append(option);
           }
-          if (textCheck && loaded.elements.length) element.append(elementOptions);
+          if (available && sourceUrl !== selectedSource)
+            elementOptions.append(new Option(available.name + " · current selection from " + selectedSource, available.id));
+          if (textCheck && availableElements.length) element.append(elementOptions);
           const textElement = step.region ? scopedTextElement : step.target === "heading" ? headingTextElement : pageTextElement;
           element.value = textCheck && !draft.account ? textElement : available?.id ?? "";
           if (textCheck) {
@@ -7852,7 +8544,13 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               step.action = "find-text";
               if (!textCheck) step.value = "";
               delete step.elementId;
+              delete step.targetSourceUrl;
+              pickerCatalogs.delete(step.id);
             } else {
+              if (element.value !== step.elementId) {
+                if (element.value && browsingSource) step.targetSourceUrl = sourceUrl;
+                else delete step.targetSourceUrl;
+              }
               step.elementId = element.value;
             }
             if (textCheck && !textTarget || !actionFor(step)) {
@@ -7905,6 +8603,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             value.setAttribute("aria-describedby", "manual-flow-help");
             value.oninput = () => { step.value = value.value; clearVerification(); updateControls(); };
             valueCell.append(value);
+            if (!textCheck)
+              valueCell.append(make("p", $("manual-flow-help").textContent, "muted manual-flow-field-help"));
             if (step.action === "find-text") {
               const help = make("p", "Leave blank to inspect captured text during verification.", "muted manual-flow-field-help");
               help.id = "manual-flow-expected-help-" + step.id;
@@ -7912,10 +8612,11 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               valueCell.append(help);
               const summary = make("p", assertionSummary(step), "manual-flow-assertion-summary");
               summary.id = "manual-flow-assertion-summary-" + step.id;
-              const replayHelp = make("p", index ? "Replays preceding steps in a fresh browser session and can repeat their side effects." :
+              const replayHelp = make("p", destination ? "Replays the reviewed page switch and preceding steps. Replay can repeat side effects." :
+                index ? "Replays preceding steps in a fresh browser session and can repeat their side effects." :
                 "Opens the saved page in a fresh browser session.", "muted manual-flow-field-help");
               replayHelp.id = "manual-flow-refine-help-" + step.id;
-              const refine = observationButton("Run preceding steps and find text", () => void refineAssertion(step, index));
+              const refine = observationButton("Run preceding steps and find text", () => void refineAssertion(step, index, destination));
               refine.id = "manual-flow-refine-" + step.id;
               refine.dataset.refineAssertion = "true";
               refine.setAttribute("aria-controls", "manual-flow-refinement");
@@ -7944,7 +8645,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               clearVerification();
               const focusId = change();
               render();
-              ($(focusId) ?? add).focus();
+              const field = $(focusId);
+              const item = rowDisclosures.get(field?.closest("[data-step-id]")?.dataset.stepId);
+              (item?.detail.hidden ? item.disclosure : field ?? add).focus();
             };
             return button;
           }
@@ -7958,28 +8661,29 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             return button;
           }
           function move(offset) {
-            [draft.steps[index], draft.steps[index + offset]] = [draft.steps[index + offset], draft.steps[index]];
+            [segment[index], segment[index + offset]] = [segment[index + offset], segment[index]];
             return element.id;
           }
           const controlGroup = make("div", null, "manual-flow-step-controls");
           const insert = control("Insert above", () => {
               const item = newStep();
-              draft.steps.splice(index, 0, item);
+              segment.splice(index, 0, item);
               return "manual-flow-element-" + item.id;
-            }, draft.steps.length >= 50 || !!draft.account && !hasSupportedElements);
+            }, authoredSteps().length >= 50 || !!draft.account && !hasSupportedElements);
           if (!draft.account && index) {
             const options = make("div", null, "manual-flow-add-options");
-            options.append(insert, rescanControls(index));
+            options.append(insert, rescanControls(index, destination));
             controlGroup.append(options);
           } else controlGroup.append(insert);
-          const timing = draft.account || textCheck || !actionFor(step) ? undefined : stepTiming(step, number, row, number < draft.steps.length);
+          const timing = draft.account || textCheck || !actionFor(step) ? undefined :
+            stepTiming(step, number, row, number < authoredSteps().length);
           if (timing) controlGroup.append(timing.wrapper);
           controlGroup.append(
             iconControl("Move up", "↑", "manual-flow-arrow", () => move(-1), index === 0),
-            iconControl("Move down", "↓", "manual-flow-arrow", () => move(1), index === draft.steps.length - 1),
+            iconControl("Move down", "↓", "manual-flow-arrow", () => move(1), index === segment.length - 1),
             iconControl("Remove", null, "manual-flow-trash", () => {
-              draft.steps.splice(index, 1);
-              return "manual-flow-element-" + draft.steps[Math.min(index, draft.steps.length - 1)]?.id;
+              segment.splice(index, 1);
+              return "manual-flow-element-" + segment[Math.min(index, segment.length - 1)]?.id;
             }),
           );
           if (textCheck) {
@@ -7987,6 +8691,43 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             scopeLabel.htmlFor = element.id;
             element.classList.add("manual-flow-search-scope");
             elementCell.append(scopeLabel);
+          } else {
+            const targetLabel = make("label", "Saved element", "manual-flow-field-label");
+            targetLabel.htmlFor = element.id;
+            const pageSummary = make("p", runUrl ? `Runs on ${runUrl}` : "Enter the expected destination URL.", "muted manual-flow-target-page");
+            pageSummary.id = "manual-flow-target-page-" + step.id;
+            element.setAttribute("aria-describedby", pageSummary.id);
+            elementCell.append(pageSummary);
+            if (destination) {
+              const sourceLabel = make("label", "Saved controls from", "manual-flow-field-label");
+              const source = make("select");
+              source.id = "manual-flow-target-source-" + step.id;
+              source.setAttribute("aria-label", `Step ${number} saved controls from`);
+              sourceLabel.htmlFor = source.id;
+              const sameOrigin = address => runUrl && URL.canParse(address) && new URL(address).origin === new URL(runUrl).origin;
+              const addresses = [...new Set([runUrl, loaded.url, sourceUrl, selectedSource,
+                ...destinations().map(executionUrl), ...Array.from(history.options, option => option.value)])];
+              source.append(...addresses.filter(sameOrigin).map(address => new Option(address, address)));
+              source.value = sourceUrl;
+              source.disabled = !runUrl;
+              source.onchange = () => void change(async () => {
+                const address = source.value;
+                source.disabled = element.disabled = true;
+                try {
+                  if (address !== runUrl) await loadAlternateCatalog(address);
+                  pickerCatalogs.set(step.id, address);
+                } finally {
+                  render();
+                  $(source.id)?.focus();
+                }
+              });
+              elementCell.append(sourceLabel, source);
+              if (sourceUrl !== selectedSource && available)
+                elementCell.append(make("p", "Current selection saved from " + selectedSource, "muted manual-flow-target-page"));
+            } else {
+              elementCell.append(make("p", "Saved controls from " + runUrl, "muted manual-flow-target-page"));
+            }
+            elementCell.append(targetLabel);
           }
           elementCell.append(element);
           if (step.region) {
@@ -8013,38 +8754,62 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             details.append(make("summary", "Area settings"), displayNameLabel, alias, locator);
             elementCell.append(details);
           }
-          if (textCheck) {
-            const interactionLabel = make("label", "Interaction", "manual-flow-field-label");
-            interactionLabel.htmlFor = interaction.id;
-            actionCell.append(interactionLabel);
-          }
+          const interactionLabel = make("label", "Interaction", "manual-flow-field-label");
+          interactionLabel.htmlFor = interaction.id;
+          actionCell.append(interactionLabel);
           actionCell.append(interaction);
-          if (isLegacyTextCheck(step) && draft.steps[index - 1]?.id !== step.afterStepId)
+          if (isLegacyTextCheck(step) && segment[index - 1]?.id !== step.afterStepId)
             actionCell.append(make("p", "Choose Find text to check here, or return this legacy check to its original position.", "muted"));
+          const cell = make("td", null, "flow-detail-cell");
+          cell.colSpan = 2;
+          const editor = make("section", null, "flow-step-detail" + (textCheck ? " manual-flow-assertion" : ""));
+          const fields = make("div", null, "flow-step-fields");
           if (textCheck) {
-            const cell = make("td", null, "manual-flow-assertion-cell");
-            cell.colSpan = 5;
-            const editor = make("section", null, "manual-flow-assertion");
             const title = make("h3", `Step ${number} · ${isLegacyTextCheck(step) ? "Legacy text check" : "Find text"}`);
             title.id = "manual-flow-assertion-title-" + step.id;
             editor.setAttribute("aria-labelledby", title.id);
-            const fields = make("div", null, "manual-flow-assertion-fields");
             fields.append(valueCell, elementCell, actionCell);
             const observation = make("div", null, "manual-flow-assertion-observation");
             observation.id = "manual-flow-assertion-observation-" + step.id;
             editor.append(title, fields);
             if (!isLegacyTextCheck(step)) editor.append(assertionActions, observation);
-            editor.append(controlGroup);
-            cell.append(editor);
-            row.append(cell);
-            return row;
+          } else {
+            editor.setAttribute("aria-label", `Step ${number} details`);
+            const valueField = valueCell.querySelector("input");
+            if (valueField) {
+              const valueLabel = make("label", "Value", "manual-flow-field-label");
+              valueLabel.htmlFor = valueField.id;
+              valueCell.prepend(valueLabel);
+            }
+            fields.append(elementCell, actionCell, valueCell);
+            editor.append(fields);
           }
-          const controls = make("td");
-          controls.append(controlGroup);
-          row.append(make("th", String(number)), elementCell, actionCell, valueCell, controls);
-          row.firstElementChild.scope = "row";
-          return timing && timingStepId === step.id ? [row, timing.row] : row;
-        }));
+          editor.append(controlGroup);
+          cell.append(editor);
+          row.append(cell);
+          return flowRow(row, step.id, number, () => {
+            const action = actionFor(step);
+            const missing = !!step.elementId && !available;
+            const incomplete = !action || action.needsValue && !step.value?.trim();
+            const failed = runSteps.querySelector(`[data-step-id="${step.id}"][data-status="failed"]`);
+            const position = available?.positionTarget;
+            const target = position ? `${available.name} · ${position.position} of ${position.count} in #${position.groupId}` :
+              textCheck ? step.value?.trim() || "No expected text" : available?.name ?? "Choose a saved element";
+            const actionLabel = textCheck ? isLegacyTextCheck(step) ? "Verify new visible text" : "Find text" : action?.label ?? "Choose interaction";
+            return { action: actionLabel, target,
+              value: textCheck ? textScope(step) : draft.account ? "" : step.value, incomplete,
+              status: missing ? "Saved element unavailable" : failed ? "Latest run failed" : incomplete ?
+                (step.action === "find-text" ? "Observation only" : "Incomplete") : undefined, attention: missing || !!failed || incomplete };
+          }, timing);
+        }
+        const rows = draft.steps.flatMap((step, index) => renderStep(step, index, draft.steps));
+        steps.replaceChildren(...(twoPages ? [
+          pageHeading("Page A · " + loaded.url), ...rows, ...destinations().flatMap(page => [
+            ...switchRow(page), pageHeading(pageLabel(page) + " · " + (page.destination || "Destination pending")),
+            ...page.steps.flatMap((step, index) => renderStep(step, index, page.steps, page)),
+          ]),
+        ] : [pageHeading("Page A · " + loaded.url), ...rows]));
+        refreshFlowDisclosures();
         if (refinementStepId) $("manual-flow-assertion-observation-" + refinementStepId)?.append(refinementPanel);
         updateControls();
       }
@@ -8085,6 +8850,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           if (!await change(canReplaceDraft)) return;
         }
         const epoch = ++recallEpoch;
+        alternateCatalogs.clear();
         loaded = undefined;
         accounts = [];
         url.value = address;
@@ -8096,6 +8862,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           if (epoch !== recallEpoch) return;
           if (result.url !== currentAddress(address)) throw new Error("Saved flows did not match the requested page.");
           loaded = result;
+          controlsNeedRefresh = false;
           url.value = result.url;
           syncHistory();
           adopt();
@@ -8128,17 +8895,48 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       showFlows.onclick = () => {
         if (!panel.hidden) return;
         showFlowWorkspace();
-        if (loaded && draft && !busy && !verifying) void change(async () => {
-          const fresh = await post("recall", { url: loaded.url });
-          if (fresh.url !== loaded.url) throw new Error("Saved controls did not match the loaded page.");
-          loaded.elements = fresh.elements;
-          loaded.elementRevision = fresh.elementRevision;
-          await loadFlowAccounts();
-        });
+        void refreshFlowControls();
       };
+      $("manual-flow-retry-controls").onclick = () => void refreshFlowControls();
+      async function refreshFlowControls() {
+        if (!loaded || currentAddress() !== loaded.url || verifying) return;
+        controlsNeedRefresh = true;
+        if (busy) { updateControls(); return; }
+        const source = loaded;
+        const pages = destinations().filter(page => page.catalog);
+        const addresses = [...new Set([source.url, ...pages.map(page => page.catalog.url), ...alternateCatalogs.keys()])];
+        await change(async () => {
+          status.textContent = "Refreshing saved controls…";
+          try {
+            const catalogs = new Map(await Promise.all(addresses.map(async address => {
+              const result = await post("recall", { url: address });
+              if (result.url !== address) throw new Error("Saved controls did not match the loaded page.");
+              return [address, result];
+            })));
+            if (loaded !== source || currentAddress() !== source.url) return;
+            const fresh = catalogs.get(source.url);
+            source.elements = fresh.elements;
+            source.elementRevision = fresh.elementRevision;
+            if (journey && source.revision !== fresh.revision) journey.entryStale = true;
+            for (const page of pages) {
+              const catalog = catalogs.get(page.catalog.url);
+              if (page.catalog.elementRevision !== catalog.elementRevision) page.reviewedKey = undefined;
+              page.catalog = catalog;
+              page.savedElementRevision = catalog.elementRevision;
+            }
+            for (const address of alternateCatalogs.keys()) alternateCatalogs.set(address, catalogs.get(address));
+            controlsNeedRefresh = false;
+            status.textContent = draft ? "" : source.flows.length ? "Choose a saved flow or start a new flow." : "No saved flows for this page.";
+            if (draft) await loadFlowAccounts();
+          } catch (error) {
+            throw new Error("Could not refresh saved controls. Choose Refresh saved controls to retry. " + error.message);
+          }
+        });
+      }
       function focusAssertion(stepId) {
-        const workingStep = draft?.steps.find(item => item.id === stepId && item.action === "find-text");
+        const workingStep = draft && authoredSteps().find(item => item.id === stepId && item.action === "find-text");
         if (!workingStep) return false;
+        rowDisclosures.get(stepId)?.open(true);
         $("manual-flow-value-" + stepId)?.focus();
         return true;
       }
@@ -8201,6 +8999,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           adopt(loaded.flows.find(item => item.id === requested.id));
           await loadFlowAccounts();
           status.textContent = "";
+          await recallJourney();
         });
       };
       newFlow.onclick = async () => {
@@ -8214,36 +9013,120 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         });
         if (created && !panel.hidden) name.focus();
       };
-      name.oninput = () => { draft.name = name.value; clearVerification(); updateControls(); };
+      name.oninput = () => {
+        draft.name = name.value;
+        if (journey) journey.title = undefined;
+        clearVerification();
+        updateControls();
+      };
       add.onclick = () => {
+        const segment = activeJourney() ? lastDestination().steps : draft.steps;
+        const previous = segment.at(-1);
+        const action = previous && actionFor(previous);
+        if (action && (!action.needsValue || previous.value?.trim()) &&
+            (!previous.region || previous.region.alias.trim()) &&
+            (!isLegacyTextCheck(previous) || segment.at(-2)?.id === previous.afterStepId))
+          disclosureState.set(previous.id, false);
         clearVerification();
         const item = newStep();
-        draft.steps.push(item);
+        segment.push(item);
         render();
         $("manual-flow-element-" + item.id).focus();
       };
-      save.onclick = () => void change(saveDraft);
+      save.onclick = async () => {
+        saveStatus.textContent = "";
+        const saved = await change(saveDraft);
+        saveStatus.classList.toggle("error", !saved);
+        saveStatus.classList.toggle("manual-flow-verification-issue", !saved);
+        if (saved) {
+          saveStatus.textContent ||= status.textContent;
+        } else {
+          saveStatus.textContent = "Could not save flow. " + (saveStatus.textContent || status.textContent);
+          saveStatus.focus();
+        }
+      };
       async function saveDraft() {
+        if (!journey) return saveSourceDraft();
+        saveStatus.textContent = "";
+        status.textContent = "";
+        try {
+          saveStatus.classList.add("error", "manual-flow-verification-issue");
+          if ((sourceDirty() || !draft.id) && !await saveSourceDraft(saveStatus)) return false;
+          const finalPage = lastDestination();
+          if (!finalPage.destination.trim()) {
+            if (journey.suspended && !finalPage.steps.length) {
+              journey = undefined;
+              render();
+              return true;
+            }
+            saveStatus.textContent = "Page A is saved. Enter the expected destination to save the Switch page step.";
+            return false;
+          }
+          for (const page of destinations()) await loadDestination(page);
+          const reviewedSegments = destinations().filter(page => prefixReviewed(page)).map(page => page.id);
+          const reviewed = reviewedSegments.length === destinations().length;
+          const result = await postJourney("saveDraft", { ...journeyInput(), expectedDraftRevision: journey.revision,
+            needsReview: !reviewed, reviewedSegments, suspended: journey.suspended, windowMs: finalPage.windowMs });
+          journey.revision = result.revision;
+          journey.savedState = journeyState();
+          journey.entryStale = false;
+          saveStatus.classList.remove("error", "manual-flow-verification-issue");
+          saveStatus.textContent = journey.suspended ? "Flow saved. Choose Restore Switch page to restore the destination steps."
+            : "Flow and destination steps saved.";
+          render();
+          return true;
+        } catch (error) {
+          showJourneyError(error, saveStatus);
+          return false;
+        }
+      }
+      async function saveSourceDraft(feedback = status) {
+        const missingSourceTarget = () => {
+          const index = draft.steps.findIndex(step => step.elementId && !findElement(step.elementId));
+          if (index < 0) return;
+          return `Step ${index + 1}${journey ? " on Page A" : ""} uses an element that is no longer saved. ` +
+            `Choose a saved element for that step. If needed, scan and save the control in Elements using ${loaded.url}, then return to this flow.`;
+        };
+        const missing = missingSourceTarget();
+        if (missing) {
+          feedback.textContent = missing;
+          return false;
+        }
         if (draft.steps.some(step => step.region && !step.region.alias.trim())) {
-          status.textContent = "Give each saved text area a name.";
+          feedback.textContent = "Give each saved text area a name.";
           return false;
         }
         if (draft.steps.some((step, index) => isLegacyTextCheck(step) && draft.steps[index - 1]?.id !== step.afterStepId)) {
-          status.textContent = "Choose Find text for a standalone check, or return each legacy check to its original position.";
+          feedback.textContent = "Choose Find text for a standalone check, or return each legacy check to its original position.";
           return false;
         }
         if (!draft.name.trim() || !draft.steps.length || draft.steps.some(step => {
           const action = actionFor(step);
           return !action || step.action !== "find-text" && action.needsValue && !step.value?.trim();
         })) {
-          status.textContent = "Give the flow a name and at least one complete step. Enter text requires a value. Select option requires its exact label. Enter number requires a number. Legacy text checks require expected text.";
+          feedback.textContent = "Give the flow a name and at least one complete step. Enter text requires a value. Select option requires its exact label. Enter number requires a number. Legacy text checks require expected text.";
           return false;
         }
         const editing = draft.id;
-        const result = await post("save", { url: loaded.url, expectedRevision: loaded.revision, ...draft });
+        let result;
+        try {
+          result = await post("save", { url: loaded.url, expectedRevision: loaded.revision, ...draft });
+        } catch (error) {
+          if (error.category !== "discovery-target-missing") throw error;
+          const fresh = await post("recall", { url: loaded.url });
+          loaded.elements = fresh.elements;
+          loaded.elementRevision = fresh.elementRevision;
+          if (journey) {
+            clearJourneyObservation();
+            for (const page of destinations()) page.reviewedKey = undefined;
+          }
+          render();
+          feedback.textContent = missingSourceTarget() ?? "Saved elements changed. Review the selected steps before saving again.";
+          return false;
+        }
         Object.assign(loaded, result);
-        adopt(editing ? loaded.flows.find(flow => flow.id === editing) : loaded.flows.at(-1));
-        status.textContent = "Flow saved as an authored draft.";
+        adopt(editing ? loaded.flows.find(flow => flow.id === editing) : loaded.flows.at(-1), true);
+        if (feedback === status) status.textContent = "Flow saved as an authored draft.";
         return true;
       }
       remove.onclick = () => {
@@ -8255,7 +9138,14 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           status.textContent = "Saved flow deleted.";
         });
       };
-      verify.onclick = () => void runFlow();
+      verify.onclick = () => void (activeJourney() ? runJourney() : runFlow());
+      reviewJourney.onclick = () => {
+        if (reviewJourney.disabled || !confirmReplaceWorkspace()) return;
+        void change(async () => {
+          try { openFlowTestReview(await postJourney("draft", journeyInput())); }
+          catch (error) { showJourneyError(error); }
+        });
+      };
       function renderVerificationSteps(result) {
         const labels = { passed: "Passed", failed: "Failed", observed: "Page text captured", "not-executed": "Not executed" };
         const firstFailure = result.steps.findIndex(step => step.status === "failed");
@@ -8267,14 +9157,16 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           const heading = make("span", null, "manual-flow-verification-row");
           heading.append(make("strong", `${index + 1}. ${step.action} — ${step.element}`),
             make("span", labels[step.status], "manual-flow-verification-status"));
-          const definition = draft.steps.find(item => item.id === step.id);
-          if (!step.reason && !step.flowText) {
+          const definition = authoredSteps().find(item => item.id === step.id);
+          if (!step.reason && !step.flowText && !step.transition && !step.pageUrl) {
             row.append(heading);
             return row;
           }
           const details = make("details"), summary = make("summary"), evidence = make("div", null, "manual-flow-verification-detail");
           summary.append(heading);
           details.open = index === firstFailure || step.status === "observed";
+          if (step.pageUrl) evidence.append(make("p", "Page · " + step.pageUrl, "muted"));
+          if (step.transition) appendJourneyTransition(evidence, step.transition);
           if (step.reason) evidence.append(make("p", step.reason));
           if (step.flowText) {
             const recordedScope = (definition?.region ? "Saved area · " : "") + step.flowText.scope;
@@ -8288,6 +9180,44 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           row.append(details);
           return row;
         }));
+      }
+
+      function showJourneyVerification(report) {
+        runPanel.hidden = false;
+        verdict.textContent = "Latest test run · " + (report.status === "passed" ? "Passed" : "Failed");
+        const passed = report.steps.filter(step => step.status === "passed").length;
+        const skipped = report.steps.filter(step => step.status === "skipped").length;
+        counts.textContent = passed + " passed · " + (report.steps.length - passed - skipped) + " failed · " +
+          skipped + " not executed · " + (report.durationMs / 1000).toFixed(2) + " s";
+        setupError.textContent = report.error ? "Page setup: " + report.error : "";
+        renderVerificationSteps({ steps: report.steps.map(step => {
+          const [action, element] = step.description.split(" — ");
+          return { ...step, action, element: element ?? "Visible text", reason: step.error,
+            status: step.status === "passed" ? "passed" : step.status === "skipped" ? "not-executed" : "failed" };
+        }) });
+      }
+      async function runJourney() {
+        if (verify.disabled) return;
+        const blank = authoredSteps().find(step => step.action === "find-text" && !step.value?.trim());
+        if (blank) {
+          const page = stepPage(blank);
+          return refineAssertion(blank, (page?.steps ?? draft.steps).indexOf(blank), page);
+        }
+        if (!window.confirm("Replay the flow in a fresh browser session? Authored actions may repeat their side effects.")) return;
+        clearVerification();
+        verifying = true;
+        updateControls();
+        runPanel.hidden = false;
+        verdict.textContent = "Latest test run · Running";
+        try { showJourneyVerification(await postJourney("verify", journeyInput())); }
+        catch (error) {
+          showJourneyError(error);
+          verdict.textContent = "Test run could not start";
+          setupError.textContent = error.message;
+        } finally {
+          verifying = false;
+          updateControls();
+        }
       }
 
       async function runFlow() {
@@ -8329,6 +9259,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
       for (const button of document.querySelectorAll(".app-nav button[data-view]")) {
         if (button.dataset.view !== "discovery") button.addEventListener("click", clearVerification);
+        else button.addEventListener("click", () => { if (!panel.hidden) void refreshFlowControls(); });
       }
       window.addEventListener("beforeunload", event => {
         if (dirty()) { event.preventDefault(); event.returnValue = ""; }

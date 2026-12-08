@@ -3,6 +3,7 @@ import { lstat, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { discoveryElementActions, discoveryLimits, type scanPageElements } from "./application-discovery.js";
+import { savedButtonPosition } from "./discovery-button-position.js";
 import { replaceDiscoveryJSON } from "./discovery-local-json.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
 
@@ -23,6 +24,7 @@ const savedElement = z.object({
   flowUsernameInput: z.literal(true).optional(),
   flowFieldFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   identityFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  positionTarget: savedButtonPosition.optional(),
   credentialField: z.literal("username").optional(),
   locator: z.object({ strategy: z.literal("css"), matches: z.literal(1), selector: z.string().max(1024)
     .regex(/^html(?: > (?:[a-z][a-z0-9-]*:nth-of-type|:nth-child)\([1-9][0-9]*\))+$/) }).strict(),
@@ -30,6 +32,7 @@ const savedElement = z.object({
 }).strict().refine(element => {
   const actions = discoveryElementActions[element.type];
   return (!(element.flowTextEntry || element.flowFieldEvidence) || element.type === "textbox") &&
+    (!element.positionTarget || element.type === "button" && !element.identityFingerprint) &&
     (element.flowNativeFormControl === undefined || ["dropdown", "radio", "number", "switch", "disclosure", "file"].includes(element.type) || isFlowNativeValueType(element.type)) &&
     (!element.flowFieldEvidence || !!element.flowTextEntry === (element.flowFieldEvidence === "text")) &&
     (!element.flowFieldFingerprint || ["text", "username", "password"].includes(element.flowFieldEvidence ?? "")) &&
@@ -41,13 +44,14 @@ export { savedElement as savedDiscoveryElementSchema };
 const collection = z.object({ schemaVersion: z.literal(1), url: z.string(), revision: revision.min(1),
   elements: z.array(savedElement).max(maxStoredElements) }).strict().refine(saved =>
   new Set(saved.elements.map(element => element.id)).size === saved.elements.length &&
-  new Set(saved.elements.map(element => JSON.stringify([element.locator.selector, element.identityFingerprint]))).size === saved.elements.length);
+  new Set(saved.elements.map(element => JSON.stringify(element.positionTarget ?? [element.locator.selector, element.identityFingerprint]))).size === saved.elements.length);
 type Collection = z.infer<typeof collection>;
 export type SavedDiscoveryElement = Collection["elements"][number];
 type ScanReport = Awaited<ReturnType<typeof scanPageElements>>;
 const recallInput = z.object({ url: z.string() }).strict();
 const saveInput = recallInput.extend({ scanId: uuid, expectedRevision: revision, confirmNew: z.boolean().optional(),
-  selected: z.array(z.object({ id: uuid, name: z.string().trim().pipe(name), reviewChanged: z.literal(true).optional() }).strict())
+  selected: z.array(z.object({ id: uuid, name: z.string().trim().pipe(name), reviewChanged: z.literal(true).optional(),
+    reviewPosition: z.literal(true).optional() }).strict())
     .min(1).max(discoveryLimits.controls) });
 const changeInput = recallInput.extend({ id: uuid, expectedRevision: revision });
 const renameInput = changeInput.extend({ name: z.string().trim().pipe(name) });
@@ -61,7 +65,7 @@ const writes = new Set<string>();
 
 export class DiscoveryElementStoreError extends Error {
   constructor(public readonly status: 400 | 409 | 500, message: string,
-    public readonly category?: "discovery-snapshot-stale") { super(message); }
+    public readonly category?: "discovery-snapshot-stale" | "discovery-entry-stale" | "discovery-target-missing") { super(message); }
 }
 
 export function canonicalDiscoveryPageURL(input: string): string | undefined {
@@ -75,7 +79,7 @@ export function canonicalDiscoveryPageURL(input: string): string | undefined {
 }
 
 function checkNewTarget(elements: SavedDiscoveryElement[], observed: ScanReport["elements"][number], targetName: string) {
-  const overlapping = elements.filter(element => element.locator.selector === observed.locator.selector);
+  const overlapping = elements.filter(element => !element.positionTarget && element.locator.selector === observed.locator.selector);
   if (!overlapping.length)
     throw new DiscoveryElementStoreError(409, "This position no longer overlaps a saved target. Scan the page again.");
   if (overlapping.some(element => element.identityFingerprint === observed.identityFingerprint))
@@ -168,8 +172,15 @@ export function createDiscoveryElementStore(root: string) {
         throw new DiscoveryElementStoreError(409, "Scan this page again before saving elements.");
 
       const selectedById = new Map(selected.map(item => [item.id, item]));
-      const additions = scan.report.elements.filter(element => selectedById.has(element.id)).map(element =>
-        ({ ...element, name: selectedById.get(element.id)!.name, observedAt: scan.report.observedAt }));
+      const additions = scan.report.elements.filter(element => selectedById.has(element.id)).map(({ positionCandidate, ...element }) => {
+        const selected = selectedById.get(element.id)!;
+        if (observation && positionCandidate && !selected.reviewPosition)
+          throw new DiscoveryElementStoreError(400, "Explicitly review the repeated button position before saving it.");
+        if (selected.reviewPosition && (!positionCandidate || !observation || scan.report.status !== "observed" || selected.reviewChanged))
+          throw new DiscoveryElementStoreError(400, "Review a position from a complete Rescan before saving the repeated button.");
+        return { ...element, ...(selected.reviewPosition && { positionTarget: positionCandidate! }),
+          name: selected.name, observedAt: scan.report.observedAt };
+      });
       if (selectedById.size !== selected.length || additions.length !== selected.length)
         throw new DiscoveryElementStoreError(400, "Some selected elements do not belong to this scan.");
 
@@ -183,9 +194,14 @@ export function createDiscoveryElementStore(root: string) {
             names.add(key);
           }
         }
-        const positions = new Set(elements.map(element => element.locator.selector));
+        const positions = new Set(elements.filter(element => !element.positionTarget).map(element => element.locator.selector));
+        const reviewedPositions = new Set(elements.flatMap(element => element.positionTarget ? [JSON.stringify(element.positionTarget)] : []));
         for (const element of additions) {
-          if (selectedById.get(element.id)?.reviewChanged) {
+          if (element.positionTarget) {
+            const key = JSON.stringify(element.positionTarget);
+            if (reviewedPositions.has(key)) throw new DiscoveryElementStoreError(409, "That button position is already saved for this page.");
+            reviewedPositions.add(key);
+          } else if (selectedById.get(element.id)?.reviewChanged) {
             checkNewTarget(elements, element, element.name);
           } else if (positions.has(element.locator.selector)) {
             throw new DiscoveryElementStoreError(409, "A selected position overlaps a saved element. Review the saved list and select only new elements.");

@@ -29,6 +29,7 @@ import { createManualDiscoveryFlowStore } from "./manual-discovery-flow-store.js
 import { discoverManualFlowElements, runMappedManualFlow, verifyManualDiscoveryFlow } from "./manual-discovery-flow-verification.js";
 import { flowRunMessage } from "./discovery-flow-run-policy.js";
 import { createSavedFlowTests, isSavedFlowTest, savedFlowTestView } from "./saved-flow-tests.js";
+import { createTwoPageDiscovery, journeyPages } from "./two-page-discovery.js";
 import { createDiscoveryScanHistory } from "./discovery-scan-history.js";
 import { createGuidedDiscovery } from "./guided-discovery.js";
 import { readDiscoveryFlowWorkspace, saveDiscoveryFlowWorkspace, DiscoveryFlowStorageError } from "./discovery-flow-storage.js";
@@ -282,7 +283,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   const discoveryElements = createDiscoveryElementStore(savedDir);
   const manualCredentials = createManualDiscoveryCredentialStore(savedDir, discoveryVaultKey);
   const manualFlows = createManualDiscoveryFlowStore(savedDir, discoveryElements, manualCredentials, manualCredentialDiscovery);
-  const savedFlowTests = createSavedFlowTests(savedDir, manualFlows);
+  const twoPage = createTwoPageDiscovery(savedDir, manualFlows, discoveryElements, suppliedBrowser);
+  const savedFlowTests = createSavedFlowTests(savedDir, manualFlows, twoPage);
   let flowVerificationRunning = false;
   const discoveryScanHistory = createDiscoveryScanHistory(savedDir);
   const discoveryCredentials = createDiscoveryCredentials(savedDir, discoveryVaultKey);
@@ -1060,7 +1062,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         "recall" | "save" | "remove" | "verify" | "observe" | "refine" | "discover" | "saveDiscovered" | undefined;
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|draft|approve)$/.exec(path)?.[1];
-      if (req.method !== "POST" || (!credentialAction && !authAction && !elementAction && !manualFlowAction && !accountAction && !flowTestAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
+      const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft)$/.exec(path)?.[1];
+      if (req.method !== "POST" || (!credentialAction && !authAction && !elementAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
       }
@@ -1154,8 +1157,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
                     else {
                       await manualFlows.prepareElementObservation(body);
                       if (controller.signal.aborted) return;
-                      const candidates = result.elements.filter(element => element.canSave || element.canReviewTarget)
-                        .map(({ canSave, changes, savedAs, changedFrom, canReviewTarget, ...element }) => element);
+                      const candidates = result.elements.filter(element => element.canSave || element.canReviewTarget || element.canSavePosition)
+                        .map(({ canSave, changes, savedAs, changedFrom, canReviewTarget, canSavePosition, ...element }) => element);
                       const scan = discoveryElements.registerScan(flow.url, { ...result, elements: candidates }, workingPrefix);
                       json(res, 200, { ...result, ...scan, url: flow.url, stepId: flow.steps.at(-1)?.step.id });
                     }
@@ -1198,6 +1201,34 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           else if (error instanceof TestNameConflict) json(res, 409, { error: error.message });
           else json(res, 500, { error: "Could not read or save the saved-flow test." });
         }
+        return;
+      }
+      if (twoPageAction) {
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        try {
+          if (twoPageAction === "saveElements" || twoPageAction === "saveDiscovered" || twoPageAction === "recallDraft" || twoPageAction === "saveDraft")
+            json(res, 200, await twoPage[twoPageAction](body));
+          else if (twoPageAction === "draft") json(res, 200, await savedFlowTests.draftJourney(body));
+          else {
+            if (flowVerificationRunning) throw new DiscoveryElementStoreError(409, "A flow verification is already running.");
+            flowVerificationRunning = true;
+            res.once("close", cancel);
+            try {
+              const result = twoPageAction === "capture" || twoPageAction === "refine" || twoPageAction === "discover" ?
+                await twoPage[twoPageAction](body, controller.signal) : await (async () => {
+                const { flow, destination, continuation, title } = await twoPage.resolve(body);
+                return runMappedManualFlow(flow, { id: destination.flowId, title, version: 1 },
+                  suppliedBrowser, undefined, { signal: controller.signal }, continuation);
+              })();
+              if (!controller.signal.aborted) json(res, 200, result);
+            } finally { flowVerificationRunning = false; }
+          }
+        } catch (error) {
+          if (!controller.signal.aborted) json(res, error instanceof DiscoveryElementStoreError ? error.status : 500,
+            error instanceof DiscoveryElementStoreError ? { error: error.message, category: error.category }
+              : { error: "The two-page preview could not complete." });
+        } finally { res.off("close", cancel); }
         return;
       }
       if (accountAction || credentialAction || authAction) {
@@ -2282,7 +2313,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         // Execute only when explicitly requested, using the *saved* approved test.
         // Runs are serialized to avoid opening several Chromiums on old laptops.
         const execution = saved.flowTest
-          ? runMappedManualFlow(saved.flowTest.flow, saved.definition, suppliedBrowser, timeoutMs)
+          ? runMappedManualFlow(saved.flowTest.flow, saved.definition, suppliedBrowser, timeoutMs, undefined, journeyPages(saved.flowTest.journey))
             .then((report): RunReport => ({ ...report, executionKind: "saved-flow" }))
           : runTest(saved.definition, {
           ...learningOptions(job),
