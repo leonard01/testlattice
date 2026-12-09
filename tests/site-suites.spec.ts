@@ -168,9 +168,10 @@ test("deleting website suite removes scripts but retains completed run evidence"
   await page.getByLabel("Test suite (website URL)").selectOption(local);
   const denied = await post("/api/delete-site", { siteUrl: local, confirmed: false });
   expect(denied.status).toBe(400);
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Delete this website test suite" }).click();
-  await expect(page.locator("#run-management-status")).toContainText("Website suite and its approved test scripts deleted");
+  await expect(page.getByRole("button", { name: "Delete this website test suite" })).toHaveCount(0);
+  const deleted = await post("/api/delete-site", { siteUrl: local, confirmed: true });
+  expect(deleted.status).toBe(200);
+  expect(deleted.body.message).toContain("Website suite and its approved test scripts deleted");
   const after = await list();
   expect(after.tests.filter((item) => item.siteUrl === local)).toHaveLength(0);
   expect(after.sites).toHaveLength(0);
@@ -203,7 +204,7 @@ test("existing flat JSON scripts stay visible under unassigned suite and can be 
   await expect(page.locator("#execution-panel").getByLabel("Test", { exact: true }).locator('option[value="' + other + '"]')).toHaveCount(0);
   await expect(page.locator("#suite-test-list input[type=checkbox]")).toHaveCount(1);
   await expect(page.locator("#suite-site-note")).toContainText("Older saved scripts");
-  await expect(page.getByRole("button", { name: "Delete this website test suite" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Delete this website test suite" })).toHaveCount(0);
   const remove = await post("/api/delete-test", { id: legacyID, confirmed: true });
   expect(remove.status).toBe(200);
   const surviving = await list();

@@ -95,8 +95,8 @@ test("prototype native values are verified on the fixture and retained in an app
   const f = await setup(browser, request);
   try {
     const inputs = [
-      ["slider1", "Set slider value", "6"], ["date1", "Set date", "2026-08-12"],
-      ["time1", "Set time", "12:30"], ["color1", "Set colour", "#336699"], ["button1", "Click"],
+      ["slider1 (Slider)", "Set slider value", "6"], ["date1 (Date input)", "Set date", "2026-08-12"],
+      ["time1 (Time input)", "Set time", "12:30"], ["color1 (Color input)", "Set colour", "#336699"], ["button1 (Button)", "Click"],
       ["Visible page text", "Find text", "6 / 2026-08-12 / 12:30 / #336699"],
     ];
     const saved = await authorFlow(page, f, "Prototype values", inputs);
@@ -132,10 +132,10 @@ test("native disclosure and switch keep the requested state across repeated acti
   const f = await setup(browser, request);
   try {
     const saved = await authorFlow(page, f, "Prototype states", [
-      ["disclosure1", "Expand"], ["switch1", "Turn on"], ["disclosure1", "Expand"], ["switch1", "Turn on"],
-      ["button2", "Click"], ["Visible page text", "Find text", "Expanded / On"],
-      ["disclosure1", "Collapse"], ["switch1", "Turn off"], ["disclosure1", "Collapse"], ["switch1", "Turn off"],
-      ["button2", "Click"], ["Visible page text", "Find text", "Collapsed / Off"],
+      ["disclosure1 (Disclosure)", "Expand"], ["switch1 (Switch)", "Turn on"], ["disclosure1 (Disclosure)", "Expand"], ["switch1 (Switch)", "Turn on"],
+      ["button2 (Button)", "Click"], ["Visible page text", "Find text", "Expanded / On"],
+      ["disclosure1 (Disclosure)", "Collapse"], ["switch1 (Switch)", "Turn off"], ["disclosure1 (Disclosure)", "Collapse"], ["switch1 (Switch)", "Turn off"],
+      ["button2 (Button)", "Click"], ["Visible page text", "Find text", "Collapsed / Off"],
     ]);
     await approveAndRun(page, request, f, saved.flows[0].id, "Approved prototype states", async () => {
       const cards = page.locator("#step-list .step");
@@ -152,7 +152,7 @@ test("bundled file attachment is approved and replayed without a user-supplied p
   const f = await setup(browser, request);
   try {
     const saved = await authorFlow(page, f, "Prototype attachment", [
-      ["file1", "Attach demo file"], ["Visible page text", "Find text", "discovery-demo.txt / Discovery demo sample"],
+      ["file1 (File input)", "Attach demo file"], ["Visible page text", "Find text", "discovery-demo.txt / Discovery demo sample"],
     ]);
     const source = saved.flows[0];
     expect(source.steps[0]).not.toHaveProperty("value");

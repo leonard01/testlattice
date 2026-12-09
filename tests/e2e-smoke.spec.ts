@@ -179,7 +179,7 @@ test.describe("@e2e-smoke application smoke", () => {
     await appearance.selectOption("light");
     await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
     const nav = page.getByRole("navigation", { name: "Main navigation" });
-    for (const label of ["Discovery", "Existing Tests", "Run Tests", "Test Execution History", "AI Usage Analytics", "New Test"]) {
+    for (const label of ["Discovery", "Test Management", "Run Tests", "Test Execution History", "AI Usage Analytics", "New Test"]) {
       const button = nav.getByRole("button", { name: label, exact: true });
       await button.click();
       await expect(button).toHaveAttribute("aria-current", "page");
@@ -239,20 +239,20 @@ test.describe("@e2e-smoke application smoke", () => {
     const navigation = page.getByRole("navigation", { name: "Main navigation" });
     const visit = (name: string) => navigation.getByRole("button", { name, exact: true }).click();
     await expect(navigation.getByRole("button")).toHaveText([
-      "Discovery", "New Test", "Run Tests", "Existing Tests", "Test Execution History", "AI Usage Analytics",
+      "Discovery", "New Test", "Run Tests", "Test Management", "Test Execution History", "AI Usage Analytics",
     ]);
     await navigation.getByRole("button", { name: "New Test", exact: true }).focus();
     await page.keyboard.press("Tab");
     await expect(navigation.getByRole("button", { name: "Run Tests", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(navigation.getByRole("button", { name: "Existing Tests", exact: true })).toBeFocused();
+    await expect(navigation.getByRole("button", { name: "Test Management", exact: true })).toBeFocused();
     await expect(active()).toHaveAccessibleName("1. Instructions");
     await expect(workflow.getByRole("button", { name: "2. Draft" })).toBeDisabled();
     await expect(workflow.getByRole("button", { name: "3. Results" })).toBeDisabled();
     for (const theme of ["light", "dark"]) {
       await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
       if (theme === "dark") await page.setViewportSize({ width: 390, height: 850 });
-      for (const view of ["Discovery", "Existing Tests", "Run Tests", "Test Execution History", "AI Usage Analytics"]) {
+      for (const view of ["Discovery", "Test Management", "Run Tests", "Test Execution History", "AI Usage Analytics"]) {
         await visit(view);
         await expect(workflow).toHaveCount(0);
         await expect(page.locator(".workflow-nav")).toHaveCSS("display", "none");
@@ -351,7 +351,7 @@ test.describe("@e2e-smoke application smoke", () => {
   test("existing error panels are readable and wrap long messages in both themes", async ({ page }, testInfo) => {
     const detail = "Unable to refresh saved drafts. Reference " + "unbroken".repeat(24);
     await page.goto(url);
-    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Existing Tests", exact: true }).click();
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Test Management", exact: true }).click();
     const refresh = page.getByRole("button", { name: "Refresh", exact: true });
     const error = page.locator("#catalog-error");
     await expect(error).toBeHidden();
@@ -699,7 +699,7 @@ test.describe("@e2e-smoke application smoke", () => {
     await script.selectOption(second);
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toHaveAttribute("data-record-id",second);
-    await suite.selectOption(demoURL);
+    await suite.selectOption("default:" + demoURL);
     await expect(script).toHaveValue("");
     await expect(rows).toHaveCount(2);
     await expect(page.locator("#catalog-summary")).toHaveText("2 of 3 saved test records · 1 approved · 1 draft");
@@ -719,7 +719,7 @@ test.describe("@e2e-smoke application smoke", () => {
     await expect(rows).toHaveCount(1);
     await script.selectOption(draftId);
     await expect(rows.first()).toHaveAttribute("data-record-id",draftId);
-    await suite.selectOption(otherSite);
+    await suite.selectOption("default:" + otherSite);
     await expect(script).toHaveValue("");
     await expect(rows).toHaveCount(0);
     await page.locator('#catalog-status input[value="approved"]').check();
@@ -731,7 +731,7 @@ test.describe("@e2e-smoke application smoke", () => {
     await expect(page.locator("#test-name")).toHaveValue("Shared name");
     await expect(page.locator("#context-url")).toHaveText(otherSite+"/");
     await page.locator("#nav-existing").click();
-    await expect(suite).toHaveValue(otherSite);
+    await expect(suite).toHaveValue("default:" + otherSite);
     await expect(script).toHaveValue(second);
     await page.reload();
     await page.locator("#nav-existing").click();
@@ -748,7 +748,7 @@ test.describe("@e2e-smoke application smoke", () => {
     await page.locator("#nav-existing").click();
     await expect(page.locator("#catalog-rows tr")).toHaveCount(2);
     await expect(page.locator("#working-drafts-panel, #draft-select, #edit-load")).toHaveCount(0);
-    await page.locator("#edit-suite").selectOption(demoURL);
+    await page.locator("#edit-suite").selectOption("default:" + demoURL);
     await page.locator('#catalog-status input[value="draft"]').check();
     await page.locator("#catalog-search").fill("refresh");
     await expect(page.locator("#catalog-rows tr")).toHaveCount(1);
@@ -759,7 +759,7 @@ test.describe("@e2e-smoke application smoke", () => {
     expect(draft.status()).toBe(200);
     await page.locator("#catalog-refresh").click();
     await expect(page.locator("#catalog-refresh-status")).toHaveText("Tests and drafts refreshed.");
-    await expect(page.locator("#edit-suite")).toHaveValue(demoURL);
+    await expect(page.locator("#edit-suite")).toHaveValue("default:" + demoURL);
     await expect(page.locator('#catalog-status input[value="draft"]')).toBeChecked();
     await expect(page.locator("#catalog-search")).toHaveValue("refresh");
     await expect(page.locator("#catalog-rows tr")).toHaveCount(2);

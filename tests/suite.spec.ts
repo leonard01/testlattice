@@ -204,10 +204,11 @@ test("Run Tests panel contains both one-script tools and multi-script execution 
   // edit/delete/export/traceability, single run and batch selection.
   for (const id of ["suite-site", "approved-tests", "run-timeout", "run-test",
     "edit-saved", "delete-script", "assign-legacy", "saved-traceability",
-    "export-playwright", "suite-test-list", "suite-run", "delete-site"]) {
+    "export-playwright", "suite-test-list", "suite-run"]) {
     await expect(panel.locator("#" + id)).toHaveCount(1);
   }
   await expect(page.locator("#execution-panel > #approved-tests")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Delete this website test suite" })).toHaveCount(0);
   await expect(panel.locator("#suite-test-list input[type=checkbox]")).toHaveCount(3);
 
   await selectSavedScript(page, fileIds[0]);

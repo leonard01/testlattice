@@ -32,7 +32,7 @@ test("the default Discovery workspace manages write-only test accounts without a
     await page.goto(await listen(server));
     await page.getByRole("button", { name: "Discovery", exact: true }).click();
     await page.getByRole("button", { name: "Credentials", exact: true }).click();
-    const website = page.getByLabel("Website URL", { exact: true });
+    const website = page.locator("#manual-credentials").getByLabel("Website URL", { exact: true });
     await website.fill(origin.replace("://", "://synthetic-url-user@") + "/flow");
     await page.getByRole("button", { name: "Load accounts", exact: true }).click();
     await expect(page.locator("#manual-account-status")).toHaveText("Enter an HTTP or HTTPS website URL without a username or password.");
@@ -187,7 +187,7 @@ test("session credentials verify a protected outcome and can be restored to the 
     await page.goto(reviewURL);
     await button("Discovery").click();
     await button("Credentials").click();
-    await page.getByLabel("Website URL", { exact: true }).fill(origin);
+    await page.locator("#manual-credentials").getByLabel("Website URL", { exact: true }).fill(origin);
     await button("Load accounts").click();
     await page.getByLabel("Test account", { exact: true }).selectOption(second.id);
     await expect(page.locator("#manual-account-selection option:checked")).toHaveText("Admin profile (credentials needed)");

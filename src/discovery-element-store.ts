@@ -214,7 +214,12 @@ export function createDiscoveryElementStore(root: string) {
 
         return [...elements, ...additions];
       });
-      scans.delete(scanId);
+      if (observation) {
+        scans.delete(scanId);
+      } else {
+        scan.report.elements = scan.report.elements.filter(element => !selectedById.has(element.id));
+        if (!scan.report.elements.length) scans.delete(scanId);
+      }
       return next;
     },
 

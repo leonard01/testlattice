@@ -215,7 +215,7 @@ export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, s
         await refresh.click();
         await expect(rescan).toBeFocused();
         await expect(page.locator("#manual-flow-name")).toHaveValue(id);
-        await expect(field("Step 2 element").locator("option:checked")).toHaveText("Continue editing");
+        await expect(field("Step 2 element").locator("option:checked")).toHaveText("Continue editing (Button)");
         expect(discoveryRequests).toBe(1);
 
         await rescan.click();

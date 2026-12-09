@@ -42,20 +42,25 @@ test("only selected live observations are saved, and rediscovery requires explic
   await assert.rejects(store.save({ ...request(scan, 0, [choice(first)]), selected: [{ ...choice(first), locator: second.locator }] }), { status: 400 });
   const saved = await store.save(request(scan, 0, [choice(first, "First button")]));
   assert.deepEqual(saved.elements, [{ ...first, name: "First button", observedAt }]);
-  await assert.rejects(store.save(request(scan, 1, [choice(second)], true)), { status: 409 });
-  assert.deepEqual(await createDiscoveryElementStore(root).recall({ url }), saved);
+  await assert.rejects(store.save(request(scan, 1, [choice(first)], true)), { status: 400 });
+  await assert.rejects(store.save(request(scan, 0, [choice(second)], true)), { status: 409 });
+  await assert.rejects(store.save(request(scan, 1, [choice(second)])), { status: 409 });
+  const continued = await store.save(request(scan, saved.revision, [choice(second)], true));
+  assert.deepEqual(continued.elements, [...saved.elements, { ...second, observedAt }]);
+  await assert.rejects(store.save(request(scan, continued.revision, [choice(second)], true)), { status: 409 });
+  assert.deepEqual(await createDiscoveryElementStore(root).recall({ url }), continued);
   assert.deepEqual((await store.recall({ url: url + "/other" })).elements, []);
 
   const overlap = element(1), addition = element(3);
   const rediscovery = store.registerScan(url, report(overlap, addition));
-  await assert.rejects(store.save(request(rediscovery, 1, [choice(overlap), choice(addition)], true)), { status: 409 });
-  await assert.rejects(store.save(request(rediscovery, 1, [choice(addition)])), { status: 409 });
-  assert.deepEqual(await store.recall({ url }), saved);
+  await assert.rejects(store.save(request(rediscovery, continued.revision, [choice(overlap), choice(addition)], true)), { status: 409 });
+  await assert.rejects(store.save(request(rediscovery, continued.revision, [choice(addition)])), { status: 409 });
+  assert.deepEqual(await store.recall({ url }), continued);
   assert.equal(store.registerScan(url + "#fragment", report(addition)).scanId, undefined);
   assert.equal(store.registerScan(url, { ...report(addition), requestedPageMatched: false }).scanId, undefined);
   assert.equal(store.registerScan(url, { ...report(addition), status: "unavailable" }).scanId, undefined);
-  const appended = await store.save(request(rediscovery, 1, [choice(addition)], true));
-  assert.deepEqual(appended.elements, [...saved.elements, { ...addition, observedAt }]);
+  const appended = await store.save(request(rediscovery, continued.revision, [choice(addition)], true));
+  assert.deepEqual(appended.elements, [...continued.elements, { ...addition, observedAt }]);
 });
 
 test("failed atomic replacement and invalid saved data leave the original file in place", async t => {

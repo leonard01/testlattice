@@ -22,7 +22,7 @@ import type { RunReport, TestAction, StepResult } from "./domain.js";
 import { makeControlObservation, resolvedIntentLocator, type ControlObservation } from "./control-memory.js";
 import { captureExecutionDiscovery, type ApplicationDiscovery } from "./application-discovery.js";
 import { makeExecutionTransition, type ExecutionTransition } from "./execution-transition-memory.js";
-import { attachFlowDemoFile, clickReviewedButtonPosition, DiscoveryRunFailure, discoveryStepTimeout, fillNativeFlowValue, flowRunMessage, pinFlowTarget, restrictFlowPage, selectFlowOption, setFlowDisclosure, validateFlowNumber, type FlowTarget } from "./discovery-flow-run-policy.js";
+import { attachFlowDemoFile, clickReviewedButtonPosition, DiscoveryRunFailure, discoveryStepTimeout, fillNativeFlowValue, flowRunMessage, pinFlowTarget, reviewedTransitionEntry, restrictFlowPage, selectFlowOption, setFlowCheckbox, setFlowDisclosure, validateFlowNumber, type FlowTarget } from "./discovery-flow-run-policy.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
 import { canonicalDiscoveryPageURL } from "./discovery-element-store.js";
 import { captureVisibleFlowText, observeFlowText, type DiscoveryTextObservation } from "./discovery-visible-text.js";
@@ -264,12 +264,14 @@ async function executeTest(
           await elementObservation.before(page);
           await flowPage?.check();
         }
-        const deadline = performance.now() + (targetTimeoutMs ?? timeout);
-        const remainingTimeout = targetTimeoutMs === undefined ? undefined : () => {
+        const stepTimeoutMs = targetTimeoutMs ?? timeout;
+        const deadline = performance.now() + stepTimeoutMs;
+        const remainingStepTime = () => {
           const remaining = Math.ceil(deadline - performance.now());
-          if (remaining <= 0) throw discoveryStepTimeout(targetTimeoutMs);
+          if (remaining <= 0) throw discoveryStepTimeout(stepTimeoutMs);
           return remaining;
         };
+        const remainingTimeout = targetTimeoutMs === undefined ? undefined : remainingStepTime;
         if (action.kind === "assert-text") {
           result.expected = action.expected;
           result.exactTextRequired = requiresExactText(definition, step);
@@ -398,10 +400,12 @@ async function executeTest(
           if (flowPage) {
             await flowPage.check();
             const attachmentWaitMs = index > 1 ? Math.min(timeout, 1000) : 0;
-            const wait = targetTimeoutMs === undefined ? undefined : { deadline, timeoutMs: targetTimeoutMs, checkPage: flowPage.check, signal };
+            const wait = targetTimeoutMs === undefined ? undefined : { deadline, timeoutMs: targetTimeoutMs, checkPage: flowPage.check, signal, waitForIdentity: readinessWaitMs !== undefined };
             if (flowTarget?.positionTarget) {
               if (action.kind !== "click" || transition) throw new DiscoveryRunFailure("positionChanged");
-            } else pinned = await pinFlowTarget(target, flowTarget!, action.kind, flowPage.url(), attachmentWaitMs, wait, transition?.destination);
+            } else pinned = await pinFlowTarget(target,
+              { ...flowTarget!, targetSourceUrl: flowTarget!.targetSourceUrl ?? flowPage.scope() },
+              action.kind, flowPage.url(), attachmentWaitMs, wait, transition?.destination);
             await flowPage.check();
             const next = definition.steps[index + 1];
             if (textCapture?.afterStepId === step.id || next?.action.kind === "assert-text" && !textCapture?.findSteps?.has(next.id)) {
@@ -450,17 +454,23 @@ async function executeTest(
                 }
               }catch{/* Optional observation never changes the action. */}
             }
-            const click = () => (pinned ?? target).click({ timeout: remainingTimeout?.() });
+            const click = (clickTimeout?: number) => (pinned ?? target).click({ timeout: clickTimeout ?? remainingTimeout?.() });
             if (flowPage && flowTarget?.positionTarget) {
               if (!remainingTimeout) throw new DiscoveryRunFailure("positionChanged");
               await clickReviewedButtonPosition(page, flowTarget.positionTarget, flowPage.url(), remainingTimeout);
             } else if (flowPage && transition && remainingTimeout) {
-              await flowPage.follow(transition.destination, click, remainingTimeout, transition.source);
+              const submitted = pinned && flowTarget?.type === "button" &&
+                await flowPage.clickNativeDocument(pinned, "button", click, remainingTimeout, stepTimeoutMs, transition.destination);
+              if (!submitted) {
+                const entry = await reviewedTransitionEntry(pinned, flowPage.url(), transition.destination);
+                await flowPage.follow(transition.destination, click, remainingTimeout, transition.source, entry, pinned);
+              }
               result.transition!.actualUrl = flowPage.url();
               visibleTextAtStart = undefined;
               visibleTextBeforeAction = undefined;
               initialRegionText.clear();
-            } else await click();
+            } else if (!flowPage || !pinned || !(flowTarget?.type === "button" || flowTarget?.type === "link") ||
+                !await flowPage.clickNativeDocument(pinned, flowTarget.type, click, remainingStepTime, stepTimeoutMs)) await click();
             if(before?.status==="observed"&&observedName){
               try{
                 const after=await captureExecutionDiscovery(page,base.origin,observedDocumentStatus(page.url()));
@@ -475,11 +485,14 @@ async function executeTest(
             if (pinned && type && isFlowNativeValueType(type)) await fillNativeFlowValue(pinned, type, action.value, remainingTimeout);
             else {
               if (pinned && type === "number") await validateFlowNumber(pinned, action.value);
+              if (pinned && type === "textbox") await flowPage?.rememberTextFill(pinned, action.value);
               await (pinned ?? target).fill(action.value, { timeout: remainingTimeout?.() });
             }
           }
           else if (pinned && flowTarget?.type === "disclosure" && (action.kind === "check" || action.kind === "uncheck"))
             await setFlowDisclosure(pinned, action.kind === "check", remainingTimeout);
+          else if (pinned && flowTarget?.type === "checkbox" && (action.kind === "check" || action.kind === "uncheck"))
+            await setFlowCheckbox(pinned, action.kind === "check", remainingTimeout);
           else if (action.kind === "check") await (pinned ?? target).check({ timeout: remainingTimeout?.() });
           else if (action.kind === "uncheck") await (pinned ?? target).uncheck({ timeout: remainingTimeout?.() });
           else if (action.kind === "select-option") {
@@ -593,7 +606,9 @@ async function executeTest(
             (error.reason === "newTextMissing" || error.reason === "visibleTextMissing" || error.reason === "textCaptureLimit" ||
              error.reason === "visibleHeadingMissing" || error.reason === "textRegionMissing" || error.reason === "textRegionAmbiguous");
           result.status = report.status = failedTextCheck && !flowPage?.blocked() ? "assertion-failed" : "execution-error";
-          result.error = flowPage?.blocked() ? flowRunMessage[transition ? "transition" : "navigation"] : error instanceof DiscoveryRunFailure ? error.message
+          result.error = error instanceof DiscoveryRunFailure && error.reason === "timeout" ? error.message
+            : flowPage?.blocked() ? flowRunMessage[transition ? "transition" : "navigation"] : error instanceof DiscoveryRunFailure ? error.message
+            : error instanceof errors.TimeoutError && /intercepts pointer events|intercepting pointer events/i.test(error.message) ? flowRunMessage.pointerIntercepted
             : targetTimeoutMs !== undefined && error instanceof errors.TimeoutError ? discoveryStepTimeout(targetTimeoutMs).message
             : step.action.kind === "navigate" ? flowRunMessage.setup : flowRunMessage.action;
           continue;

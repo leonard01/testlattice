@@ -95,7 +95,7 @@ test("two-page-stateful-journey", async ({ page, browser, request }) => {
     await button("New Flow").click();
     await page.locator("#manual-flow-name").fill("Continuous entry flow");
     await button("Add step").click();
-    await label("Step 1 element").selectOption({ label: "Open details link" });
+    await label("Step 1 element").selectOption({ label: "Open details link (Link)" });
     await label("Step 1 interaction").selectOption("click");
     await button("Switch page").click();
     const title = "Continuous entry flow";
@@ -156,7 +156,24 @@ test("two-page-stateful-journey", async ({ page, browser, request }) => {
       pageUrl: f.source, transition: { expectedUrl: f.destination, actualUrl: f.destination, timeoutMs: 5000 },
     });
     expect(scanned.elements).toHaveLength(1);
+    const destinationTable = page.getByRole("table", { name: "Discovered destination elements" });
+    const addItem = destinationTable.getByRole("row").filter({ has: label("Select Add item") });
     await label("Select Add item").check();
+    await expect(destinationTable.getByRole("columnheader")).toHaveText([
+      "Select / status", "Name", "On the page", "Type", "Observed state", "Potential interactions",
+    ]);
+    await expect(addItem.getByLabel("Name for Add item")).toHaveValue("button1");
+    await expect(addItem).toContainText("Visible");
+    await expect(addItem).toContainText("Click");
+    const saveDestination = button("Save selected destination controls");
+    const reviewedDestination = label("I reviewed the selected destination controls");
+    await expect(saveDestination).toBeDisabled();
+    await reviewedDestination.check();
+    await expect(saveDestination).toBeEnabled();
+    await addItem.getByRole("button", { name: "Use suggested name" }).click();
+    await expect(addItem.getByLabel("Name for Add item")).toHaveValue("Add item");
+    await expect(reviewedDestination).not.toBeChecked();
+    await expect(saveDestination).toBeDisabled();
     await label("I reviewed the selected destination controls").check();
     const destCatalog = await submit("discovery-two-page/saveElements", "Save selected destination controls");
     const entryCatalog = await f.post("discovery-elements/recall", { url: f.source }).then(response => response.json());
@@ -171,7 +188,7 @@ test("two-page-stateful-journey", async ({ page, browser, request }) => {
     expect(f.effects.at(-1)).toEqual({ source: "", count: "", wrongPage: "" });
 
     await button("Add step").click();
-    await label("Step 2 element").selectOption({ label: "Add item" });
+    await label("Step 2 element").selectOption({ label: "Add item (Button)" });
     await label("Step 2 interaction").selectOption("click");
     await expect(button("Move up step 2")).toBeDisabled();
     await label("Destination observation window").selectOption("3000");
@@ -242,7 +259,7 @@ test("two-page-stateful-journey", async ({ page, browser, request }) => {
     await label("Step 3 element").selectOption({ label: "Visible page text" });
     await label("Step 3 expected text").fill("Choose an item");
     await button("Add step").click();
-    await label("Step 4 element").selectOption({ label: "Add item" });
+    await label("Step 4 element").selectOption({ label: "Add item (Button)" });
     await label("Step 4 interaction").selectOption("click");
     await submit("discovery-two-page/saveDraft", "Save flow");
     confirm();
@@ -319,7 +336,7 @@ test("page-b-authoring-parity", async ({ page, browser, request }) => {
     await button("New Flow").click();
     await page.locator("#manual-flow-name").fill(title);
     await button("Add step").click();
-    await label("Step 1 element").selectOption({ label: "Open details link" });
+    await label("Step 1 element").selectOption({ label: "Open details link (Link)" });
     await label("Step 1 interaction").selectOption("click");
     await button("Switch page").click();
     await label("Expected destination URL").fill(f.destination);
@@ -330,11 +347,14 @@ test("page-b-authoring-parity", async ({ page, browser, request }) => {
     expect(capture.report.status).toBe("passed");
     expect(capture, JSON.stringify({ status: capture.captureStatus, limitations: capture.limitations, count: capture.elements?.length }))
       .toMatchObject({ scanId: expect.any(String) });
+    const destinationTable = page.getByRole("table", { name: "Discovered destination elements" });
+    const addItem = destinationTable.getByRole("row").filter({ has: label("Select Add item") });
     await label("Select Add item").check();
+    await addItem.getByRole("button", { name: "Use suggested name" }).click();
     await label("I reviewed the selected destination controls").check();
     await submit("discovery-two-page/saveElements", "Save selected destination controls");
     await button("Add step").click();
-    await label("Step 2 element").selectOption({ label: "Add item" });
+    await label("Step 2 element").selectOption({ label: "Add item (Button)" });
     await label("Step 2 interaction").selectOption("click");
     await button("Add step").click();
     await label("Step 3 element").selectOption({ label: "Visible page text" });
@@ -366,7 +386,13 @@ test("page-b-authoring-parity", async ({ page, browser, request }) => {
     expect(stale.status()).toBe(409);
     const beforeSave = await f.post("discovery-elements/recall", { url: f.destination }).then(response => response.json());
     expect(beforeSave.elements.map((element: { name: string }) => element.name)).toEqual(["Add item"]);
-    await label("Name for Clear item").fill("Clear item");
+    const rescanTable = page.getByRole("table", { name: "Discovered elements from Rescan" });
+    await expect(rescanTable.getByRole("columnheader")).toHaveText([
+      "Select / status", "Name", "On the page", "Type", "Observed state", "Potential interactions",
+    ]);
+    await rescanTable.getByRole("row").filter({ has: label("Select Clear item") })
+      .getByRole("button", { name: "Use suggested name" }).click();
+    await expect(label("Name for Clear item")).toHaveValue("Clear item");
     await label("Select Clear item").check();
     await expect(button("Save selected elements")).toBeDisabled();
     await label("I reviewed the selected controls").check();
@@ -376,7 +402,7 @@ test("page-b-authoring-parity", async ({ page, browser, request }) => {
     expect(afterSource.elements.map((element: { name: string }) => element.name)).toEqual(["Open details link"]);
 
     await button("Add step").click();
-    await label("Step 4 element").selectOption({ label: "Clear item" });
+    await label("Step 4 element").selectOption({ label: "Clear item (Button)" });
     await label("Step 4 interaction").selectOption("click");
     await button("Move up step 4").click();
     await submit("discovery-two-page/saveDraft", "Save flow");

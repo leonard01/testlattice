@@ -351,6 +351,19 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           }
         }
 
+        function adjacentSelectCaption(element: HTMLElement) {
+          if (!(element instanceof HTMLSelectElement) || element.multiple || element.size > 1 ||
+              element.closest("[data-sensitive],[data-private],[aria-hidden=true]")) return;
+          const parent = element.parentElement;
+          if (!parent?.matches("div,span,p") || parent.childElementCount !== 1 ||
+              parent.childNodes.length > 8 || !captionVisible(parent)) return;
+          // Use only the direct caption of a single native select. Option text
+          // and other controls cannot provide identity for this dropdown.
+          const text = Array.from(parent.childNodes).filter(node => node instanceof Text)
+            .map(node => node.textContent ?? "").join(" ").replace(/\s+/g, " ").trim();
+          if (text.length <= 80 && displayText(text) === text) return text || undefined;
+        }
+
         function observedDescription(element: HTMLElement, type: ElementType, purpose?: ElementObservation["flowFieldEvidence"]): ElementDescription | undefined {
           if (element.closest("[data-sensitive],[data-private],[aria-hidden=true]") || element.matches("input[type=hidden]")) return;
           const name = element.getAttribute("name") ?? "";
@@ -385,6 +398,11 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
               ["Title", displayText(element.getAttribute("title"))],
               ["Alternative text", displayText(element.getAttribute("alt"))],
               ["Element ID", stableIdentifier(element.id)],
+              ["Nearby text", type === "radio" && element instanceof HTMLInputElement &&
+                  element.nextElementSibling instanceof HTMLLabelElement && !element.nextElementSibling.control &&
+                  !element.nextElementSibling.htmlFor
+                ? observedCaption(element.nextElementSibling)
+                : type === "dropdown" ? adjacentSelectCaption(element) : undefined],
               ["Element name", stableIdentifier(name)],
             );
           }
@@ -437,6 +455,10 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           if (hints.some(value => value.length > 512)) return [];
           const material = [node.localName, type, inputType, role, hints];
           const identities = hints.some(Boolean) ? [JSON.stringify(material)] : [];
+          if (!identities.length && type === "dropdown") {
+            const adjacent = adjacentSelectCaption(node);
+            if (adjacent) identities.push(JSON.stringify(["adjacent-select-caption", material, adjacent]));
+          }
           if (type === "link" && node instanceof HTMLAnchorElement && node.hasAttribute("href") &&
               URL.canParse(node.href) && !node.hasAttribute("download")) {
             const destination = new URL(node.href);

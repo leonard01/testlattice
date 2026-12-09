@@ -116,7 +116,7 @@ test.describe("Run trends", () => {
       await through.fill("2026-07-12");
       const dayCell = chart.locator('button[data-date="2026-07-11"]');
       await expect(dayCell).toHaveAttribute("data-count", "3");
-      await trends.getByLabel("Website", { exact: true }).selectOption(site);
+      await trends.getByLabel("Test suite or website", { exact: true }).selectOption(site);
       await expect(dayCell).toHaveAttribute("data-count", "2");
       await dayCell.click();
       await expect(dayCell).toHaveAttribute("aria-pressed", "true");
@@ -136,7 +136,7 @@ test.describe("Run trends", () => {
       await expect(trends.getByRole("radio", { name: "Failed", exact: true })).toBeChecked();
       await expect(trends.getByLabel("Inspect day")).toHaveValue("2026-07-11");
       await expect(through).toHaveValue("2026-07-12");
-      await expect(trends.getByLabel("Website", { exact: true })).toHaveValue(site);
+      await expect(trends.getByLabel("Test suite or website", { exact: true })).toHaveValue(site);
 
       const chartType = trends.getByLabel("Chart type");
       await chartType.selectOption("bars");

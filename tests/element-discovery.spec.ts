@@ -522,21 +522,31 @@ test("save across found pages, recall offline after restart, and review addition
     expect(await readSaved()).toEqual(firstSave);
     await save.click();
     await expect(saveStatus).toHaveText("Saved 1 element.");
-    await expect(summary).toHaveText("24 found · 13 at saved positions · Scan again to add more");
+    await expect(summary).toHaveText("24 found · 13 at saved positions · 11 available to add");
     const secondSave = await readSaved();
     expect(secondSave.elements.slice(0, 12)).toEqual(firstSave.elements);
     expect(secondSave.elements.at(-1)).toMatchObject({ name: "button24", type: "button", actions: ["Click"] });
+    const requestsBeforeNextSave = siteRequests;
+    await found.getByRole("checkbox", { name: "Select button22", exact: true }).check();
+    await expect(save).toBeDisabled();
+    await page.getByRole("checkbox", { name: "I confirm each selected control is new" }).check();
+    await save.click();
+    await expect(summary).toHaveText("24 found · 14 at saved positions · 10 available to add");
+    expect(siteRequests).toBe(requestsBeforeNextSave);
+    const thirdSave = await readSaved();
+    expect(thirdSave.elements.slice(0, 13)).toEqual(secondSave.elements);
+    expect(thirdSave.elements.at(-1)).toMatchObject({ name: "button22", type: "button", actions: ["Click"] });
 
     variant = "remove";
     await scanFromWorkspace(page);
     await expect(scanRange).toHaveText("1–10 of 22");
-    expect(await readSaved()).toEqual(secondSave);
+    expect(await readSaved()).toEqual(thirdSave);
     variant = "failed";
     await scanFromWorkspace(page);
     await expect(page.locator("#element-scan-status")).toContainText("HTTP error");
     await expect(savedRows.first()).toHaveAttribute("data-element-id", firstId!);
     await expect(found).toBeHidden();
-    expect(await readSaved()).toEqual(secondSave);
+    expect(await readSaved()).toEqual(thirdSave);
     expect(providerCalls).toBe(0);
   } finally {
     await close(review);

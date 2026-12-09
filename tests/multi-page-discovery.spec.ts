@@ -81,6 +81,8 @@ async function openEditor(browser: Browser, page: Page, flowName: string, paths:
       for (const [name, alias] of controls) {
         await label("Select " + name).check();
         if (alias) await label("Name for " + name).fill(alias);
+        else await page.getByRole("table", { name: "Discovered destination elements" }).getByRole("row")
+          .filter({ has: label("Select " + name) }).getByRole("button", { name: "Use suggested name" }).click();
       }
       await label("I reviewed the selected destination controls").check();
       await step("Save selected destination controls", "discovery-two-page/saveElements");
@@ -241,13 +243,16 @@ test("saved controls stay pinned to their catalog while steps run on the selecte
     const target = label("Step 2 element");
     await expect(source).toHaveValue(catalog);
     await expect(page.getByText("Runs on " + catalog, { exact: true })).toBeVisible();
+    const interaction = label("Step 2 interaction");
+    await expect(interaction).toBeVisible();
+    expect((await target.boundingBox())?.y).toBe((await interaction.boundingBox())?.y);
     await source.selectOption(url);
-    await target.selectOption({ label: "Show current page" });
+    await target.selectOption({ label: "Show current page (Button)" });
     const sourceTarget = await target.inputValue();
     await label("Step 2 interaction").selectOption("click");
     if (!await label("Step 1 element").isVisible()) await button("Expand step 1").click();
     await expect(page.getByText("Saved controls from " + url, { exact: true })).toBeVisible();
-    await expect(label("Step 1 element").locator("option:checked")).toHaveText("Open catalog");
+    await expect(label("Step 1 element").locator("option:checked")).toHaveText("Open catalog (Link)");
     await button("Collapse step 1").click();
     await page.setViewportSize({ width: 390, height: 900 });
     await source.focus();
@@ -265,7 +270,7 @@ test("saved controls stay pinned to their catalog while steps run on the selecte
     await button("Discovery").click();
     await button("Flows").click();
     if (!await target.isVisible()) await button("Expand step 2").click();
-    await target.selectOption({ label: "Reset demo" });
+    await target.selectOption({ label: "Reset demo (Button)" });
     await label("Step 2 interaction").selectOption("click");
     await step("Save flow", "discovery-two-page/saveDraft");
     const wrong = await verify();
@@ -278,11 +283,15 @@ test("saved controls stay pinned to their catalog while steps run on the selecte
     await button("Review and discover destination elements").click();
     const capture = await step("Run and scan", "discovery-two-page/capture");
     expect(capture.scanId).toBeTruthy();
-    for (const name of ["Show current page", "Back to setup"]) await label("Select " + name).check();
+    for (const name of ["Show current page", "Back to setup"]) {
+      await label("Select " + name).check();
+      await page.getByRole("table", { name: "Discovered destination elements" }).getByRole("row")
+        .filter({ has: label("Select " + name) }).getByRole("button", { name: "Use suggested name" }).click();
+    }
     await label("I reviewed the selected destination controls").check();
     await step("Save selected destination controls", "discovery-two-page/saveElements");
     await source.selectOption(catalog);
-    await target.selectOption({ label: "Show current page" });
+    await target.selectOption({ label: "Show current page (Button)" });
     expect(await target.inputValue()).not.toBe(sourceTarget);
     await label("Step 2 interaction").selectOption("click");
     await addAction(3, "Back to setup", "click");

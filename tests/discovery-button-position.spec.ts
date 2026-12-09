@@ -69,7 +69,7 @@ test("reviewed-button-position", async ({ browser, page, request }) => {
     await page.locator("#manual-flow-name").fill("Review a repeated button");
     for (let step = 1; step <= 3; step++) {
       await button("Add step").click();
-      await label(`Step ${step} element`).selectOption({ label: "Add item" });
+      await label(`Step ${step} element`).selectOption({ label: "Add item (Button)" });
       await label(`Step ${step} interaction`).selectOption("click");
     }
 
@@ -99,7 +99,7 @@ test("reviewed-button-position", async ({ browser, page, request }) => {
     ]);
 
     await button("Add step").click();
-    await label("Step 4 element").selectOption({ label: "Second queue button" });
+    await label("Step 4 element").selectOption({ label: "Second queue button (Button)" });
     await label("Step 4 interaction").selectOption("click");
     const flow = await clickAndRead("Save flow", "manual-discovery-flows/save");
     const verify = await clickAndRead("Verify with test run", "manual-discovery-flows/verify");

@@ -46,6 +46,7 @@ import { searchCapturedAssertionText, searchCapturedElements, type ElementSearch
 import { runTest, type RunOptions } from "./runner.js";
 import { renderRunReportHtml, runReportContentPolicy } from "./run-report-html.js";
 import { historySiteOf, runTrends } from "./run-trends.js";
+import { createTestSuiteStore, suiteChoiceSchema, TestSuiteStoreError } from "./test-suite-store.js";
 import {makeExecutionApproval,executionStepFingerprint} from "./execution-approval.js";
 import {makeGenerationMemoryTrace,saveGenerationMemoryTrace,readGenerationMemoryTrace,memoryTraceEntry,memoryTraceSource} from "./generation-memory-trace.js";
 import {readExecutionQuarantine,isExecutionQuarantined,quarantineExecutionStep} from "./execution-memory-quarantine.js";
@@ -83,13 +84,19 @@ type RunJob = {
   assertionSearchIndex?: Map<string, AssertionSearchEntry[]>;
   elementSearchIndex?: { capturedAt: number; entries: Map<string, ElementSearchEntry[]> };
   suiteId?: string;
+  testSuite?: SuiteIdentity;
   baseURL?: string;
+  version?: number;
   learning?: {capturedAt:number;controls:Map<string,ControlObservation>;transitions:Map<string,ExecutionTransition>;labels:Map<string,string>;approved:Set<string>};
 };
+
+type SuiteIdentity = { id: string; name: string; kind: "named" | "default" };
 
 type SuiteEntry = {
   fileId: string;
   title: string;
+  baseURL?: string;
+  version?: number;
   state: "queued" | "running" | "finished" | "error";
   runId?: string;
   verdict?: RunReport["status"];
@@ -103,6 +110,7 @@ type SuiteJob = {
   startedAt: string;
   finishedAt?: string;
   baseURL: string;
+  testSuite?: SuiteIdentity;
   entries: SuiteEntry[];
 };
 
@@ -280,6 +288,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const experimentalMemoryEnabled = false;", "const experimentalMemoryEnabled = " + experimentalMemory + ";")
     .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";");
   const savedDir = resolve(outputDir);
+  const testSuites = createTestSuiteStore(savedDir, () => listApproved(true));
   const discoveryElements = createDiscoveryElementStore(savedDir);
   const manualCredentials = createManualDiscoveryCredentialStore(savedDir, discoveryVaultKey);
   const manualFlows = createManualDiscoveryFlowStore(savedDir, discoveryElements, manualCredentials, manualCredentialDiscovery);
@@ -402,12 +411,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     job.elementSearchIndex.entries.set(stepId, entries);
     pruneElementEvidence();
   }
-  function registerRun(fileId: string, suiteId?: string, baseURL?: string): RunJob {
+  function registerRun(fileId: string, suiteId?: string, baseURL?: string, testSuite?: SuiteIdentity, version?: number): RunJob {
     pruneElementEvidence();
     const id = randomUUID();
     const job: RunJob = {
       id, fileId, state: "running", startedAt: new Date().toISOString(),
-      outputDir: join(resultsDir, id), assertionSearchIndex: new Map(), suiteId, baseURL,
+      outputDir: join(resultsDir, id), assertionSearchIndex: new Map(), suiteId, baseURL, testSuite, version,
     };
     jobs.set(id, job);
     while (jobs.size > MAX_RUN_HISTORY) {
@@ -427,7 +436,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     const errors = suite.entries.filter((entry) => entry.state === "error").length;
     return {
       id: suite.id, state: suite.state, startedAt: suite.startedAt,
-      finishedAt: suite.finishedAt, baseURL: suite.baseURL,
+      finishedAt: suite.finishedAt, baseURL: suite.baseURL, testSuite: suite.testSuite,
       verdict: suite.state === "running" ? "running" :
         passed === suite.entries.length ? "passed" : "failed",
       summary: {
@@ -456,8 +465,15 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     }
     await writeFile(join(job.outputDir, "run-metadata.json"), JSON.stringify({
       schemaVersion: 1, fileId: job.fileId, suiteId: job.suiteId,
-      startedAt: job.startedAt, state, error: job.error, baseURL: job.baseURL,
+      startedAt: job.startedAt, state, error: job.error, baseURL: job.baseURL, testSuite: job.testSuite, version: job.version,
     }, null, 2) + "\n");
+  }
+
+  function suiteIdentity(value: unknown): SuiteIdentity | undefined {
+    if (!value || typeof value !== "object") return;
+    const { id, name, kind } = value as Partial<SuiteIdentity>;
+    if (typeof id === "string" && id.length <= 2060 && typeof name === "string" && name.length <= 2048 &&
+        (kind === "named" || kind === "default")) return { id, name, kind };
   }
 
   function validISO(value: unknown): value is string {
@@ -508,7 +524,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         id,
         fileId: typeof details.fileId === "string" && SAVED_NAME.test(details.fileId)
           ? details.fileId : "",
-        state, startedAt, outputDir: folder,
+        state, startedAt, outputDir: folder, testSuite: suiteIdentity(details.testSuite),
+        version: typeof details.version === "number" ? details.version : undefined,
         ...(typeof details.baseURL === "string" ? { baseURL: details.baseURL } : {}),
         ...(report && state === "finished" ? { report } : {}),
         ...(state === "error" && typeof details.error === "string"
@@ -555,6 +572,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           }
           entries.push({
             fileId: entry.fileId, title: entry.title,
+            baseURL: typeof entry.baseURL === "string" ? entry.baseURL : undefined,
+            version: typeof entry.version === "number" ? entry.version : undefined,
             state: entry.state,
             ...(typeof entry.runId === "string" ? { runId: entry.runId } : {}),
             ...(typeof entry.verdict === "string"
@@ -566,7 +585,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         if (!valid) continue;
         restoredSuites.push({
           id, state: "finished", startedAt: saved.startedAt,
-          finishedAt: saved.finishedAt, baseURL: saved.baseURL,
+          finishedAt: saved.finishedAt, baseURL: saved.baseURL, testSuite: suiteIdentity(saved.testSuite),
           entries,
         });
       } catch { /* Ignore corrupt or interrupted suite snapshots */ }
@@ -576,10 +595,33 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   }
   await restoreHistory();
 
-  // A website is the saved test suite, whether the user executed one
-  // script or a sequential batch. Expose one unified history per website.
-  // Individual reports remain available inside a batch, not in a second list.
-  function historySnapshot(requestedSite = "", requestedPage = 1, verdict = "", search = "") {
+  const asRunKey = (suite: SuiteIdentity) => "as-run:" + JSON.stringify([suite.id, suite.name]);
+  async function historySuites() {
+    // Historical reports remain readable even if the current catalogue fails.
+    const current = await testSuites.list().catch(() => ({ suites: [] }));
+    const byTest = new Map<string, string>();
+    const filters = current.suites.map(suite => {
+      const key = "current:" + suite.id;
+      for (const test of suite.tests) byTest.set(test.id, key);
+      return { key, label: "Current · " + suite.name };
+    });
+    const recorded = new Map<string, string>();
+    const record = (suite?: SuiteIdentity) => {
+      if (suite?.kind === "named") recorded.set(asRunKey(suite), "As run · " + suite.name);
+    };
+    for (const suite of suites.values()) if (suite.state === "finished") record(suite.testSuite);
+    for (const run of jobs.values()) if (run.state !== "running") record(run.testSuite);
+    for (const [key, label] of recorded) filters.push({ key, label });
+    return { byTest, filters };
+  }
+
+  // Batch members appear under the batch once, with their own reports retained.
+  async function historySnapshot(requestedSite = "", requestedPage = 1, verdict = "", search = "", scope = "") {
+    const catalogue = await historySuites();
+    const selectedScope = catalogue.filters.some(filter => filter.key === scope) ? scope : "";
+    const inScope = (fileId: string, testSuite?: SuiteIdentity) =>
+      !scope || (selectedScope.startsWith("current:") ? catalogue.byTest.get(fileId) === selectedScope
+        : testSuite && asRunKey(testSuite) === selectedScope);
     type HistoryEntry = {
       kind: "batch" | "single";
       id: string;
@@ -587,29 +629,33 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       startedAt: string;
       verdict: "passed" | "failed";
       title: string;
+      testSuite?: SuiteIdentity;
       summary: { total: number; passed: number; failed: number; errors: number };
     };
     const entries: HistoryEntry[] = [];
     for (const suite of suites.values()) {
       if (suite.state !== "finished") continue;
-      const data = suiteSnapshot(suite);
       const siteUrl = historySiteOf(suite.baseURL);
+      const members = suite.entries.filter(entry => inScope(entry.fileId, suite.testSuite));
+      if (!members.length) continue;
+      const passed = members.filter(entry => entry.verdict === "passed").length;
       entries.push({
-        kind: "batch", id: suite.id, siteUrl,
-        startedAt: suite.startedAt, verdict: data.verdict === "passed" ? "passed" : "failed",
-        title: siteUrl, summary: {
-          total: data.summary.total, passed: data.summary.passed,
-          failed: data.summary.failed, errors: data.summary.errors,
+        kind: "batch", id: suite.id, siteUrl, testSuite: suite.testSuite,
+        startedAt: suite.startedAt, verdict: passed === members.length ? "passed" : "failed",
+        title: suite.testSuite?.name ?? siteUrl, summary: {
+          total: members.length, passed,
+          failed: members.filter(entry => entry.verdict === "assertion-failed" || entry.verdict === "execution-error").length,
+          errors: members.filter(entry => entry.state === "error").length,
         },
       });
     }
     for (const run of jobs.values()) {
       // Batch members are counted exclusively under their suite execution.
-      if (run.suiteId || run.state === "running") continue;
+      if (run.suiteId || run.state === "running" || !inScope(run.fileId, run.testSuite)) continue;
       const siteUrl = historySiteOf(run.baseURL);
       const passed = run.report?.status === "passed";
       entries.push({
-        kind: "single", id: run.id, siteUrl,
+        kind: "single", id: run.id, siteUrl, testSuite: run.testSuite,
         startedAt: run.startedAt, verdict: passed ? "passed" : "failed",
         title: run.report?.title ?? "One test script",
         summary: { total: 1, passed: passed ? 1 : 0,
@@ -631,12 +677,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     const term = search.trim().toLowerCase();
     const scoped = entries.filter(entry =>
       (selectedSiteUrl === "__all__" || entry.siteUrl === selectedSiteUrl) &&
-      (!term || (entry.title + " " + entry.siteUrl).toLowerCase().includes(term)));
+      (!term || (entry.title + " " + entry.siteUrl + " " + (entry.testSuite?.name ?? "")).toLowerCase().includes(term)));
     const matching = scoped.filter(entry => !verdict || entry.verdict === verdict);
     const pages = Math.max(1, Math.ceil(matching.length / HISTORY_PAGE_SIZE));
     const page = Math.min(requestedPage, pages);
     return {
-      sites, selectedSiteUrl, page, pages,
+      sites, selectedSiteUrl, suiteFilters: catalogue.filters, selectedScope: scope, page, pages,
       pageSize: HISTORY_PAGE_SIZE, total: matching.length,
       overallTotal: entries.length,
       scopedTotal: scoped.length,
@@ -731,6 +777,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     replacesId?: string,
     base?: URL,
     draftId?: string,
+    suiteChoice?: unknown,
   ): Promise<{ id: string; file: string; replacedId?: string }> {
     return serializePersistence(async () => {
     let replacedPath: string | undefined;
@@ -753,9 +800,16 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     if (draftId) {
       const draft = await readDraft(savedDir, draftId);
       if (draft.sourceApprovedId !== replacesId || !sourceUrl || websiteOrigin(draft.baseURL) !== websiteOrigin(sourceUrl)) throw new Error("Working draft does not match the test being approved");
+      if (suiteChoice === undefined) suiteChoice = draft.suiteChoice;
     }
+    const placement = await testSuites.prepareApproval(suiteChoice, sourceUrl, replacesId);
     await assertUniqueName(approved.title, sourceUrl, replacesId, draftId);
     const { id, file } = await writeNewApproved(sourceUrl, () => approved);
+    try { await placement?.assign(id); }
+    catch (error) {
+      await unlink(file);
+      throw error;
+    }
     if (replacesId && replacedPath) {
       try {
         await unlink(replacedPath);
@@ -763,12 +817,13 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       } catch (error) {
         // Never leave a new duplicate if removing the superseded test failed.
         await unlink(file).catch(() => {});
+        await placement?.restore();
         throw error;
       }
       // Stale failing executions for the replaced script should not clutter
       // current-session history. Remove their report/trace/screenshot files too.
       for (const [runId, job] of jobs) {
-        if (job.fileId !== replacesId || job.state === "running") continue;
+        if (job.fileId !== replacesId || job.state === "running" || job.testSuite?.kind === "named") continue;
         jobs.delete(runId);
         await rm(job.outputDir, { recursive: true, force: true }).catch(() => {
           // A disk cleanup error must not roll back an already saved revision.
@@ -780,10 +835,21 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     });
   }
 
+  function executeSavedCase(job: RunJob, saved: Awaited<ReturnType<typeof readApproved>>, base: URL, timeoutMs: number) {
+    if (saved.flowTest) return runMappedManualFlow(saved.flowTest.flow, saved.definition, suppliedBrowser, timeoutMs,
+      undefined, journeyPages(saved.flowTest.journey)).then((report): RunReport => ({ ...report, executionKind: "saved-flow" }));
+    return runTest(saved.definition, {
+      ...learningOptions(job), baseURL: base.href, outputDir: job.outputDir, timeoutMs,
+      onAssertionSearchIndex: (stepId, entries) => job.assertionSearchIndex?.set(stepId, entries),
+      onElementSearchIndex: (stepId, entries) => retainElementEvidence(job, stepId, entries),
+    }, suppliedBrowser);
+  }
+
   async function snapshot(job: RunJob) {
     const diagnosis = job.report ? diagnoseRun(job.report) : undefined;
     return {
       id: job.id, fileId: job.fileId, state: job.state, startedAt: job.startedAt, baseURL: job.baseURL,
+      testSuite: job.testSuite, version: job.version,
       report: job.report, error: job.error,
       learningCandidates: experimentalMemory ? await learningSummary(job) : [],
       learningQuarantine: experimentalMemory ? await learningQuarantineSummary(job) : [],
@@ -861,22 +927,29 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       if (req.method === "GET" && path === "/api/history") {
         const query = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
         const siteUrl = query.get("siteUrl") ?? "";
+        const scope = query.get("suite") ?? "";
         const page = Number(query.get("page") ?? 1);
         const verdict = query.get("verdict") ?? "";
         const search = query.get("search") ?? "";
         if (!Number.isSafeInteger(page) || page < 1 || page > 100_000 ||
-            siteUrl.length > 2048 || search.length > 200 || !["", "passed", "failed"].includes(verdict)) {
+            siteUrl.length > 2048 || scope.length > 2300 || search.length > 200 || !["", "passed", "failed"].includes(verdict)) {
           json(res, 400, { error: "Invalid history page or website filter" });
           return;
         }
-        json(res, 200, historySnapshot(siteUrl, page, verdict, search));
+        json(res, 200, await historySnapshot(siteUrl, page, verdict, search, scope));
         return;
       }
       if (req.method === "GET" && path === "/api/history/trends") {
         const query = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
-        const trends = runTrends(jobs.values(), query);
-        if (!trends) json(res, 400, { error: "Invalid trends date range, time zone or website filter" });
-        else json(res, 200, trends);
+        const scope = query.get("suite") ?? "";
+        const catalogue = await historySuites();
+        const valid = catalogue.filters.some(filter => filter.key === scope);
+        const source = scope ? [...jobs.values()].filter(job => valid && (scope.startsWith("current:")
+          ? catalogue.byTest.get(job.fileId) === scope
+          : job.testSuite && asRunKey(job.testSuite) === scope)) : jobs.values();
+        const trends = scope.length <= 2300 && runTrends(source, query);
+        if (!trends) json(res, 400, { error: "Invalid trends date range, time zone or suite filter" });
+        else json(res, 200, { ...trends, suiteFilters: catalogue.filters });
         return;
       }
       const suitePath = /^\/api\/suites\/([a-f0-9-]{36})(?:\/(report\.json))?$/.exec(path);
@@ -925,9 +998,17 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         }
         return;
       }
+      if (req.method === "GET" && path === "/api/test-suites") {
+        try { json(res, 200, await testSuites.list()); }
+        catch (error) {
+          json(res, 500, { error: error instanceof TestSuiteStoreError ? error.message : "Could not list test suites." });
+        }
+        return;
+      }
       if (req.method === "GET" && path === "/api/tests") {
         try {
-          const tests = await listApproved();
+          const tests = await listApproved(true);
+          const catalogue = await testSuites.list(tests);
           const counts = new Map<string, number>();
           for (const test of tests) {
             const key = test.siteUrl ?? "";
@@ -935,7 +1016,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           }
           const sites = [...counts.entries()].sort(([a], [b]) => a.localeCompare(b))
             .map(([siteUrl, scripts]) => ({ siteUrl: siteUrl || null, scripts }));
-          json(res, 200, { tests, sites });
+          json(res, 200, { tests, sites, suites: catalogue.suites, suiteRevision: catalogue.revision });
         } catch {
           json(res, 500, { error: "Could not list approved test scripts" });
         }
@@ -1063,7 +1144,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|draft|approve)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft)$/.exec(path)?.[1];
-      if (req.method !== "POST" || (!credentialAction && !authAction && !elementAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
+      if (req.method !== "POST" || (!credentialAction && !authAction && !elementAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
       }
@@ -1080,6 +1161,21 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         body = await readJSON(req);
       } catch (error) {
         json(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+      if (path === "/api/test-suites") {
+        try {
+          const snapshot = await serializePersistence(() => {
+            if (activeDeletion) throw new TestSuiteStoreError(409, "Finish the active deletion before changing suite membership.");
+            return testSuites.change(body);
+          });
+          json(res, 200, snapshot);
+        }
+        catch (error) {
+          json(res, error instanceof TestSuiteStoreError ? error.status : 500, {
+            error: error instanceof TestSuiteStoreError ? error.message : "Could not update test suites.",
+          });
+        }
         return;
       }
       if (!authenticationDiscoveryEnabled && (credentialAction || authAction || path === "/api/discovery-flows/read" || path === "/api/discovery-flows/save")) {
@@ -1187,10 +1283,17 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           } else {
             const approved = await serializePersistence(async () => {
               if (activeDeletion) throw new DiscoveryElementStoreError(409, "Cannot save a test while deleting a website suite.");
-              const candidate = await savedFlowTests.forApproval(body);
+              const { suiteChoice, ...approval } = (body ?? {}) as Record<string, unknown>;
+              const candidate = await savedFlowTests.forApproval(approval);
               const sourceUrl = candidate.flow.url;
+              const placement = await testSuites.prepareApproval(suiteChoice, sourceUrl);
               await assertUniqueName(candidate.title, sourceUrl);
               const stored = await writeNewApproved(sourceUrl, fileId => savedFlowTests.seal({ ...candidate, fileId }));
+              try { await placement?.assign(stored.id); }
+              catch (error) {
+                await unlink(stored.file);
+                throw error;
+              }
               savedFlowTests.forget(candidate.testId);
               return { ...stored, sourceUrl, siteUrl: websiteOrigin(sourceUrl) };
             });
@@ -1198,6 +1301,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           }
         } catch (error) {
           if (error instanceof DiscoveryElementStoreError) json(res, error.status, { error: error.message });
+          else if (error instanceof TestSuiteStoreError) json(res, error.status, { error: error.message });
           else if (error instanceof TestNameConflict) json(res, 409, { error: error.message });
           else json(res, 500, { error: "Could not read or save the saved-flow test." });
         }
@@ -1365,6 +1469,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             approvedStepIds: data.approvedStepIds,
             sourceApprovedId: existing
               ? existing.sourceApprovedId : data.sourceApprovedId,
+            suiteChoice: data.suiteChoice === null ? undefined : data.suiteChoice ?? existing?.suiteChoice,
             updatedAt: new Date().toISOString(),
           });
           const stored = await serializePersistence(async () => {
@@ -1512,28 +1617,36 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
                 input.siteUrl !== websiteOrigin(input.siteUrl)) {
               throw new Error("Select a valid website test suite URL");
             }
-            const folder = websiteDirectory(savedDir, input.siteUrl);
-            const matching = (await listSavedFiles(savedDir))
-              .filter((entry) => dirname(entry.path) === folder);
-            if (!matching.length) throw new Error("Website suite is empty or does not exist");
-            // Never recursively remove arbitrary contents from a directory:
-            // only remove approved JSON filenames belonging to this website.
-            for (const entry of matching) {
-              const { definition } = await readApprovedFile(entry.path, entry.id);
-              if (!definition.sourceUrl ||
-                  websiteOrigin(definition.sourceUrl) !== input.siteUrl) {
-                throw new Error("Website suite contains scripts with mismatched metadata");
+            const siteUrl = input.siteUrl;
+            await serializePersistence(async () => {
+              const snapshot = await testSuites.list();
+              if (snapshot.suites.some(suite => suite.kind === "named" && suite.origin === siteUrl && suite.tests.length)) {
+                throw new TestSuiteStoreError(409, "This website has approved tests in named suites. Manage their membership in Test Management.");
               }
-            }
-            for (const entry of matching) await unlink(entry.path);
-            await rmdir(folder).catch(() => {});
-            json(res, 200, {
-              deletedSiteUrl: input.siteUrl, scriptsDeleted: matching.length,
-              message: "Website suite and its approved test scripts deleted; historical reports retained.",
+              const folder = websiteDirectory(savedDir, siteUrl);
+              const matching = (await listSavedFiles(savedDir))
+                .filter((entry) => dirname(entry.path) === folder);
+              if (!matching.length) throw new Error("Website suite is empty or does not exist");
+              // Never recursively remove arbitrary contents from a directory:
+              // only remove approved JSON filenames belonging to this website.
+              for (const entry of matching) {
+                const { definition } = await readApprovedFile(entry.path, entry.id);
+                if (!definition.sourceUrl ||
+                    websiteOrigin(definition.sourceUrl) !== siteUrl) {
+                  throw new Error("Website suite contains scripts with mismatched metadata");
+                }
+              }
+              for (const entry of matching) await unlink(entry.path);
+              await rmdir(folder).catch(() => {});
+              json(res, 200, {
+                deletedSiteUrl: siteUrl, scriptsDeleted: matching.length,
+                message: "Website suite and its approved test scripts deleted; historical reports retained.",
+              });
             });
           }
         } catch (error) {
-          json(res, error instanceof TestNameConflict ? 409 : 400, { error: error instanceof Error ? error.message : "Deletion failed" });
+          json(res, error instanceof TestSuiteStoreError ? error.status : error instanceof TestNameConflict ? 409 : 400,
+            { error: error instanceof Error ? error.message : "Deletion failed" });
         } finally {
           activeDeletion = false;
         }
@@ -2172,8 +2285,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         return;
       }
       if (path === "/api/suites") {
-        let definitions: Array<{ fileId: string; definition: TestDefinition }>;
+        let definitions: Array<{ fileId: string; saved: Awaited<ReturnType<typeof readApproved>>; base: URL }>;
         let base: URL;
+        let testSuite: SuiteIdentity | undefined;
         let timeoutMs: number;
         try {
           if (!body || typeof body !== "object") throw new Error("Expected a request object");
@@ -2184,23 +2298,39 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               new Set(input.ids).size !== input.ids.length) {
             throw new Error("Choose 1–" + MAX_SUITE_CASES + " unique approved saved tests");
           }
-          base = validatedBaseURL(input.baseURL);
           timeoutMs = input.timeoutMs === undefined ? 5000 : Number(input.timeoutMs);
           if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60000) {
             throw new Error("Timeout must be between 100 and 60000 ms");
           }
-          // Validate every saved script BEFORE starting any execution.
+          const ids = input.ids as string[];
+          const catalogue = await testSuites.list();
+          const group = catalogue.suites.find(suite => suite.id === input.testSuiteId);
+          if (input.testSuiteId === undefined && catalogue.suites.some(suite => suite.kind === "named" &&
+              suite.tests.some(test => ids.includes(test.id))))
+            throw new TestSuiteStoreError(409, "Select the named suite before running its members.");
+          if (input.testSuiteId !== undefined &&
+              (!group || !ids.every(id => group.tests.some(test => test.id === id)))) {
+            throw new TestSuiteStoreError(409, "Suite membership changed. Refresh Run Tests and select the current members.");
+          }
+          testSuite = suiteIdentity(group);
+          // Capture and validate every approved member before the first action.
           definitions = [];
-          for (const fileId of input.ids as string[]) {
-            const definition = await readSaved(fileId);
-            verifyNavigations(definition, base);
-            if (definition.sourceUrl && websiteOrigin(definition.sourceUrl) !== base.origin) {
+          for (const fileId of ids) {
+            const saved = await readApproved(fileId);
+            if (!group && saved.flowTest) throw new Error("Choose the current suite to batch-run saved-flow tests.");
+            const start = validatedBaseURL(group && saved.definition.sourceUrl ? saved.definition.sourceUrl : input.baseURL);
+            if ((group?.origin && start.origin !== group.origin) ||
+                (!group && saved.definition.sourceUrl && websiteOrigin(saved.definition.sourceUrl) !== start.origin)) {
               throw new Error("All scripts in one website suite must match the selected URL origin");
             }
-            definitions.push({ fileId, definition });
+            if (saved.flowTest && saved.flowTest.flow.url !== start.href)
+              throw new Error("This saved-flow test must run at its exact saved application URL.");
+            verifyNavigations(saved.definition, start);
+            definitions.push({ fileId, saved, base: start });
           }
+          base = definitions[0].base;
         } catch (error) {
-          json(res, 400, { error: error instanceof Error ? error.message : "Invalid suite request" });
+          json(res, error instanceof TestSuiteStoreError ? error.status : 400, { error: error instanceof Error ? error.message : "Invalid suite request" });
           return;
         }
         if (activeRun || activePreflight || activeDeletion) {
@@ -2210,9 +2340,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         const id = randomUUID();
         const suite: SuiteJob = {
           id, state: "running", startedAt: new Date().toISOString(),
-          baseURL: base.href,
-          entries: definitions.map(({ fileId, definition }) => ({
-            fileId, title: definition.title, state: "queued",
+          baseURL: base.href, testSuite,
+          entries: definitions.map(({ fileId, saved, base }) => ({
+            fileId, title: saved.definition.title, version: saved.definition.version, baseURL: base.href, state: "queued",
           })),
         };
         suites.set(id, suite);
@@ -2225,19 +2355,13 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         json(res, 202, suiteSnapshot(suite));
         void (async () => {
           try {
-            for (const [index, { fileId, definition }] of definitions.entries()) {
+            for (const [index, { fileId, saved, base }] of definitions.entries()) {
               const entry = suite.entries[index];
               entry.state = "running";
-              const run = registerRun(fileId, id, base.href);
+              const run = registerRun(fileId, id, base.href, testSuite, saved.definition.version);
               entry.runId = run.id;
               try {
-                const report = await runTest(definition, {
-                  ...learningOptions(run),
-                  baseURL: base.href, outputDir: run.outputDir, timeoutMs,
-                  onAssertionSearchIndex: (stepId, evidence) =>
-                    run.assertionSearchIndex?.set(stepId, evidence),
-                  onElementSearchIndex: (stepId, entries) => retainElementEvidence(run, stepId, entries),
-                }, suppliedBrowser);
+                const report = await executeSavedCase(run, saved, base, timeoutMs);
                 run.report = report;
                 // Evidence remains transient until explicitly retained from results.
                 await persistRun(run, "finished").catch(() => {
@@ -2283,6 +2407,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       if (path === "/api/run") {
         let fileId: string;
         let saved: Awaited<ReturnType<typeof readApproved>>;
+        let testSuite: SuiteIdentity | undefined;
         let base: URL;
         let timeoutMs: number;
         try {
@@ -2296,31 +2421,30 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             throw new Error("Timeout must be between 100 and 60000 ms");
           }
           saved = await readApproved(fileId);
+          const catalogue = await testSuites.list();
+          const group = catalogue.suites.find(suite => suite.tests.some(test => test.id === fileId));
+          if (input.testSuiteId !== undefined && group?.id !== input.testSuiteId)
+            throw new TestSuiteStoreError(409, "Suite membership changed. Refresh Run Tests and select the test again.");
+          testSuite = suiteIdentity(group);
+          if (group?.kind === "named" && saved.definition.sourceUrl !== base.href)
+            throw new Error("Named-suite tests must run at their exact approved application URL.");
           if (saved.flowTest && saved.flowTest.flow.url !== base.href)
             throw new Error("This saved-flow test must run at its exact saved application URL.");
           verifyNavigations(saved.definition, base);
         } catch (error) {
-          json(res, 400, { error: error instanceof Error ? error.message : "Invalid test request" });
+          json(res, error instanceof TestSuiteStoreError ? error.status : 400, { error: error instanceof Error ? error.message : "Invalid test request" });
           return;
         }
         if (activeRun || activePreflight) {
           json(res, 409, { error: "A test or selector preflight is already running. Finish it before starting another." });
           return;
         }
-        const job = registerRun(fileId, undefined, base.href);
+        const job = registerRun(fileId, undefined, base.href, testSuite, saved.definition.version);
         const id = job.id;
         activeRun = id;
         // Execute only when explicitly requested, using the *saved* approved test.
         // Runs are serialized to avoid opening several Chromiums on old laptops.
-        const execution = saved.flowTest
-          ? runMappedManualFlow(saved.flowTest.flow, saved.definition, suppliedBrowser, timeoutMs, undefined, journeyPages(saved.flowTest.journey))
-            .then((report): RunReport => ({ ...report, executionKind: "saved-flow" }))
-          : runTest(saved.definition, {
-          ...learningOptions(job),
-          baseURL: base.href, outputDir: job.outputDir, timeoutMs,
-          onAssertionSearchIndex: (stepId, entries) => job.assertionSearchIndex?.set(stepId, entries),
-          onElementSearchIndex: (stepId, entries) => retainElementEvidence(job, stepId, entries),
-        }, suppliedBrowser);
+        const execution = executeSavedCase(job, saved, base, timeoutMs);
         void execution.then(async (report) => {
           job.report = report;
           // Evidence remains transient until explicitly retained from results.
@@ -2548,7 +2672,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         return;
       }
       try {
-        const data = body as { definition?: unknown; baseURL?: unknown; replaceId?: unknown; draftId?: unknown } | null;
+        const data = body as { definition?: unknown; baseURL?: unknown; replaceId?: unknown; draftId?: unknown; suiteChoice?: unknown } | null;
         const base = validatedBaseURL(data?.baseURL);
         const rawName = (data as Record<string, unknown> | null)?.testName;
         if (typeof rawName !== "string" || !rawName.trim() || rawName.trim().length > 200) {
@@ -2573,6 +2697,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         if (data?.draftId !== undefined && typeof data.draftId !== "string") throw new Error("Invalid working draft ID");
         const { id, file, replacedId } = await saveApproved(
           definition, data?.replaceId as string | undefined, base, data?.draftId as string | undefined,
+          data?.suiteChoice === null ? null : suiteChoiceSchema.optional().parse(data?.suiteChoice),
         );
         json(res, 200, {
           id, file, replacedId,
@@ -2583,7 +2708,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             : "Saved approved test definition; no test has been executed.",
         });
       } catch (error) {
-        json(res, error instanceof TestNameConflict ? 409 : 400, { error: error instanceof Error ? error.message : String(error) });
+        json(res, error instanceof TestSuiteStoreError ? error.status : error instanceof TestNameConflict ? 409 : 400,
+          { error: error instanceof Error ? error.message : String(error) });
       }
     })().catch(() => {
       if (!res.headersSent) json(res, 500, { error: "Internal review server error" });

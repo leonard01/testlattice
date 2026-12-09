@@ -2,11 +2,11 @@
 
 **Discover elements. Build reusable flows. Run approved tests. Investigate results.**
 
-TestLattice v0.3.4 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
+TestLattice v0.3.5 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
 
 **No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
 
-[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#034--reviewed-multi-page-discovery)
+[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#035--named-suites-and-discovery-reliability)
 
 > TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
 
@@ -18,15 +18,16 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What you can do in v0.3.4 |
+| Area | What you can do in v0.3.5 |
 | --- | --- |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
 | **Discovery — Flows** | Construct and save reusable single-page flows or experimental multi-page flows with reviewed same-origin switches. Replay the steps preceding a **Find text** assertion to review visible matches and select a search scope. Keep one working draft while visiting other workspaces. |
 | **Flow verification** | Execute a saved flow directly from Discovery, inspect step outcomes, correct the flow and verify again. |
 | **New Test** | Create a test from one saved flow (the default), review its resolved steps, approve and save it without AI. |
-| **Run Tests** | Select an approved test from its website catalog and execute it in Playwright Chromium. Ordinary supported tests can also run in sequential suites. |
+| **Test Management** | Create named suites, move approved tests between suites and keep recorded runs after membership changes. |
+| **Run Tests** | Run one approved test or a mixed batch of ordinary and saved-flow tests. Each test starts at its own approved URL. |
 | **Results** | Inspect passed, failed and skipped steps, first-failure details and available expected/observed evidence. Preview and download supported single-run HTML reports. |
-| **Reports and History** | Reopen recorded executions, investigate suite failures, inspect daily pass/fail trends and calendar heatmaps. |
+| **Reports and History** | Open recorded executions, distinguish current membership from the suite as run, and inspect pass/fail trends and heatmaps. |
 | **Optional AI authoring** | Generate proposed steps from natural-language instructions using GroqCloud, review/edit drafts and use incremental reinterpretation or current-run diagnostic suggestions. |
 | **Additional tooling** | Working drafts, website-based organisation, requirements traceability, supported ordinary-script Playwright export, CLI execution and local regression commands. |
 | **Interface** | Dark, Light and System appearance and a locally hosted workspace. |
@@ -54,7 +55,7 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 Requires Node.js **22+**, npm and Playwright Chromium. Run the following in Git Bash on Windows or a shell on macOS/Linux:
 
 ```bash
-git clone --branch v0.3.4 --depth 1 https://github.com/leonard01/testlattice.git
+git clone --branch v0.3.5 --depth 1 https://github.com/leonard01/testlattice.git
 cd testlattice
 npm ci
 npx playwright install chromium
@@ -216,6 +217,7 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 
 ## Limitations and known gaps
 
+- **Live-site compatibility.** Some reviewed switches can report a missed destination. Whole-page Find text can reach its capture limit on large pages.
 - **Reviewed multi-page Discovery.** The experimental preview supports up to six visits in one Chromium session, including revisits. Each switch follows a reviewed click to an exact same-origin URL. The editor shows the execution page and the saved-control source. Full composition of reusable flows is planned.
 - **Bounded DOM observations.** Initial scans show existing controls. Use **Rescan** after a reviewed flow prefix to find changes on the reached page. Query and fragment URLs have save and recall restrictions.
 - **Supported interactions only:** custom widgets, frames, shadow DOM and complex browser interactions are not comprehensively supported. Credential and sensitive forms are restricted. Dedicated authentication and advanced application memory are disabled.
@@ -223,7 +225,7 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 - **Local Chromium POC:** no API, mobile or load testing, manual interaction recorder or full component composer yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
 - **History retention.** Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
-See the [v0.3.4 release notes](CHANGELOG.md#034--reviewed-multi-page-discovery) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+See the [v0.3.5 release notes](CHANGELOG.md#035--named-suites-and-discovery-reliability) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
 
 ## What's next
 
@@ -231,7 +233,6 @@ Small, independently validated releases expand the complete test lifecycle:
 
 | Stage | Planned capability |
 | --- | --- |
-| v0.3.5 | Named suites and consistent test membership across Test Management, New Test, Run Tests and relevant reports |
 | Later v0.3.x — number unassigned | Optional experimental preview: compose existing flows using a basic test builder |
 | v0.4.0 | Dependable multi-page tests in one browser session, a basic graphical builder, and flow/step results |
 | Around stable composition — number unassigned | Reviewed deterministic sign-in using configured accounts and secure credential references |

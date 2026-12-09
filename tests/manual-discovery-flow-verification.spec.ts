@@ -343,6 +343,9 @@ test("Wait for next step is reviewed and pinned in an approved test", async ({ p
     await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(flowId);
     await button("Expand all").click();
+    const picker = page.getByLabel("Step 2 element", { exact: true });
+    await expect(picker.locator("option:checked")).toHaveText("textbox1 (Text field) (Disabled when scanned; must be enabled during execution)");
+    await expect(picker).toHaveAccessibleDescription(/Text field · Disabled when scanned/);
     const toggle = button("Wait for next step after step 1");
     const help = button("About Wait for next step after step 1");
     await expect(help.locator("..").getByRole("button", { name: "Wait for next step after step 1", exact: true })).toBeVisible();
@@ -1668,6 +1671,11 @@ test("verify a saved Discovery flow in the editor and rerun a manually corrected
 
     await button("Expand all").click();
     const value = page.getByLabel("Step 1 value", { exact: true });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const fieldTops = await page.getByRole("region", { name: "Step 1 details" })
+      .locator(".flow-step-fields :is(select,input)").evaluateAll(fields => fields.map(field => field.getBoundingClientRect().top));
+    expect(fieldTops).toHaveLength(3);
+    expect(new Set(fieldTops).size).toBe(1);
     await value.fill("Edited report");
     await expect(summary).toBeHidden();
     await expect(verify).toBeDisabled();
@@ -1702,7 +1710,7 @@ test("verify a saved Discovery flow in the editor and rerun a manually corrected
   } finally { await f.close(); }
 });
 
-test("verification explains why a saved same-site link cannot open another page @sanity", async ({ page, browser, request }) => {
+test("verification directs a cross-page same-site link to a reviewed Switch page @sanity", async ({ page, browser, request }) => {
   const f = await fixture(browser, request, { navigationLink: true });
   try {
     const click = f.step("link1", "click");
@@ -1724,7 +1732,7 @@ test("verification explains why a saved same-site link cannot open another page 
     expect(result).toMatchObject({ status: "failed", passed: 0, failed: 1, notExecuted: 1 });
     expect(f.events).toEqual([]);
     expect(f.visits).toEqual(["/flow"]);
-    const reason = "This link leads to another page on the same site. Discovery flows stay on the saved page in v0.3. Same-site page navigation is planned for v0.4.";
+    const reason = "This link opens a different page on the same site. End this page with the click, then add Switch page and review the destination URL.";
     expect(result.steps).toMatchObject([{ status: "failed", reason }, { status: "not-executed" }]);
     await expect(page.locator("#manual-flow-run-steps li").first()).toContainText(reason);
   } finally { await f.close(); }
@@ -1907,7 +1915,7 @@ test("New Test reviews one exact-URL saved flow, saves an approved copy and runs
     await expect(page.getByLabel("Execution URL")).toHaveValue(f.url);
     await expect(page.getByLabel("Execution URL")).toHaveAttribute("readonly", "");
     await expect(page.locator("#export-playwright")).toBeHidden();
-    await expect(page.locator("#suite-test-list")).toContainText("Saved-flow tests run individually");
+    await expect(page.locator("#suite-test-list").getByRole("checkbox", { name: /Reviewed task case/ })).toBeEnabled();
     await button("Run selected test").click();
     await expect(page.locator("#run-summary")).toContainText(/PASSED.*Reviewed task case.*Interaction-only test/);
     await expect(page.locator("#run-totals")).toContainText("5 passed, 0 not executed");
@@ -2040,7 +2048,7 @@ test("rediscover three initially unavailable textboxes and a checkbox after savi
       confirmNew: true, selected: additions.map(({ id, name }) => ({ id, name })) });
     expect(saved.ok()).toBe(true);
     await button("Flows").click();
-    await expect(page.getByLabel("Step 1 element", { exact: true }).locator("option").filter({ hasText: "textbox2 (Disabled when scanned" })).toBeEnabled();
+    await expect(page.getByLabel("Step 1 element", { exact: true }).locator("option").filter({ hasText: "textbox2 (Text field) (Disabled when scanned" })).toBeEnabled();
     for (let index = 0; index < additions.length; index++) {
       await button("Add step").click();
       const number = index + 2;

@@ -68,9 +68,9 @@
     .appearance-control label { margin:0; }
     #appearance { width:auto; min-height:40px; padding:7px 9px; }
     #help-open { min-height:40px; white-space:nowrap; }
-    #help-dialog, #manual-flow-unsaved, #manual-element-observation-preview { width:min(620px,calc(100vw - 32px)); max-height:85vh; overflow:auto; border:1px solid var(--ui-border); border-radius:12px; padding:0; box-shadow:0 18px 50px #10253b55; background:var(--ui-surface); color:var(--ui-text); }
+    #help-dialog, #manual-flow-unsaved, #manual-element-observation-preview, #suite-catalog-dialog { width:min(620px,calc(100vw - 32px)); max-height:85vh; overflow:auto; border:1px solid var(--ui-border); border-radius:12px; padding:0; box-shadow:0 18px 50px #10253b55; background:var(--ui-surface); color:var(--ui-text); }
     #manual-flow-unsaved { width:min(28rem,calc(100vw - 32px)); padding:18px; }
-    #help-dialog::backdrop, #manual-flow-unsaved::backdrop, #manual-element-observation-preview::backdrop { background:#10243ca8; }
+    #help-dialog::backdrop, #manual-flow-unsaved::backdrop, #manual-element-observation-preview::backdrop, #suite-catalog-dialog::backdrop { background:#10243ca8; }
     #manual-element-observation-preview form { padding:16px; overflow-wrap:anywhere; }
     .help-inner { padding:25px 27px; }
     .help-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
@@ -309,7 +309,6 @@
     .run-script-actions button, .run-script-actions a { margin:0; max-width:100%; }
     .run-script-actions a.secondary { display:inline-block; padding:11px 16px; border:1px solid var(--ui-control-border); border-radius:8px; text-decoration:none; font-size:14px; }
     .run-script-actions a[hidden] { display:none; }
-    .run-suite-management { margin-top:18px; padding-top:16px; border-top:1px solid var(--ui-border); }
     @media (max-width:760px) {
       .run-test-selectors { grid-template-columns:1fr; }
       .run-split-controls { width:100%; }
@@ -388,6 +387,21 @@
     .editor-state { font-size:11px; font-weight:650; padding:4px 8px; border-radius:6px; color:var(--ui-muted); background:var(--ui-raised); }
     .editor-state[data-state="dirty"] { background:var(--ui-warning-surface); color:var(--ui-warning); }
     .editor-state[data-state="saved"] { background:var(--ui-success-surface); color:var(--ui-success); }
+    .catalog-heading, .catalog-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
+    .catalog-heading { justify-content:space-between; }
+    .catalog-heading > :first-child { min-width:0; overflow-wrap:anywhere; }
+    .suite-management-layout { display:grid; grid-template-columns:minmax(12rem,17rem) minmax(0,1fr); gap:clamp(16px,2vw,28px); }
+    .suite-catalog-sidebar, .suite-catalog-records { min-width:0; }
+    .suite-catalog-sidebar label { margin-top:0; }
+    #edit-suite { width:100%; padding:6px; }
+    #edit-suite option { padding:6px; }
+    .suite-catalog-records h4 { margin:0; }
+    .suite-catalog-table td:first-child, #suite-catalog-form { overflow-wrap:anywhere; }
+    #suite-catalog-form { padding:18px; }
+    #suite-dialog-confirm.danger { color:var(--ui-danger); background:var(--ui-danger-surface); border-color:var(--ui-danger-border); }
+    @media (max-width:760px) {
+      .suite-management-layout, .catalog-filters { grid-template-columns:minmax(0,1fr); }
+    }
     .catalog-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
     .catalog-status { border:0; padding:0; margin:14px 0 0; min-width:0; }
     .catalog-status legend { font-size:13px; font-weight:650; }
@@ -466,7 +480,7 @@
     .catalog-table .flow-page-heading th { text-align:start; overflow-wrap:anywhere; white-space:normal;
       padding-block:6px; text-transform:none; letter-spacing:normal; }
     .flow-switch-fields { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,1fr); gap:12px; }
-    .flow-switch-candidates > div { padding-block:8px; border-block-end:1px solid var(--ui-border); }
+    .flow-switch-candidates { min-inline-size:0; }
     @media (max-width:560px) { .flow-switch-fields { grid-template-columns:minmax(0,1fr); } }
     .manual-flow-timing-note { flex-basis:100%; max-inline-size:22rem; margin:2px 0; white-space:normal; }
     .catalog-table.manual-flow-table td.manual-flow-timing-cell { padding:0; white-space:normal; }
@@ -518,7 +532,11 @@
     }
     .manual-flow-field-label { display:block; margin:0 0 5px; }
     .manual-flow-field-help { margin:5px 0 0; white-space:normal; }
-    .manual-flow-target-page { margin:0 0 6px; overflow-wrap:anywhere; white-space:normal; }
+    .manual-flow-target-context { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; }
+    .manual-flow-target-page { margin:0; min-inline-size:0; overflow-wrap:anywhere; white-space:normal; }
+    .manual-flow-target-source { display:flex; flex:0 1 32rem; flex-wrap:wrap; align-items:center; min-inline-size:0; gap:5px 10px; }
+    .manual-flow-target-source label { margin:0; }
+    .manual-flow-target-source select { flex:1 1 15rem; min-inline-size:0; }
     .manual-flow-search-scope { font-size:1rem; font-weight:700; }
     .manual-flow-area-settings { margin-top:8px; }
     .manual-flow-area-settings label { margin-top:8px; }
@@ -719,7 +737,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <button type="button" id="nav-discovery" data-view="discovery">Discovery</button>
       <button type="button" id="nav-new" data-view="instructions" aria-current="page">New Test</button>
       <button type="button" id="nav-run" data-view="run">Run Tests</button>
-      <button type="button" id="nav-existing" data-view="existing">Existing Tests</button>
+      <button type="button" id="nav-existing" data-view="existing">Test Management</button>
       <div class="report-nav-label" id="reports-nav-heading">Reports</div>
       <div role="group" aria-labelledby="reports-nav-heading" class="report-nav">
         <button type="button" id="nav-diagnostics" data-view="diagnostics">Test Execution History</button>
@@ -1109,6 +1127,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <form id="generate-form" novalidate>
         <label for="base-url">Application URL <span class="required-marker">(required)</span></label>
         <input id="base-url" type="url" required value="http://127.0.0.1:3000" autocomplete="off">
+        <label for="new-test-suite">Test suite</label>
+        <select id="new-test-suite"><option value="">Default website group</option></select>
         <label for="recent-url">Recent websites</label>
         <select id="recent-url" aria-label="Choose a previously used website"><option value="">Choose a previous URL (optional)</option></select>
         <p id="url-source-status" class="muted" role="status">Using the URL entered above. Select a recent website to switch.</p>
@@ -1253,27 +1273,80 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       </section>
       <div id="placeholder">
         <p id="generation-review-status" class="muted" role="status"></p>
-        <div class="catalog-heading" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px"><h3>Saved tests and drafts</h3><button type="button" id="catalog-refresh" class="secondary">Refresh</button></div>
-        <p class="muted">Browse approved tests or resume an unfinished draft. Only approved tests can run. Use New Test to create a separate test.</p>
-        <div class="catalog-filters">
-          <div><label for="edit-suite">Test suite</label><select id="edit-suite"><option value="">All suites</option></select></div>
-          <div><label for="edit-script">Test</label><select id="edit-script"><option value="">All tests</option></select></div>
-        </div>
-        <fieldset id="catalog-status" class="catalog-status">
-          <legend>Status</legend>
-          <div class="catalog-status-options">
-            <label><input type="radio" name="catalog-status" value="all" checked>All</label>
-            <label><input type="radio" name="catalog-status" value="approved">Approved tests</label>
-            <label><input type="radio" name="catalog-status" value="draft">Drafts</label>
+        <header class="catalog-heading">
+          <h3>Saved tests and drafts</h3>
+          <div class="catalog-actions">
+            <button type="button" id="catalog-refresh" class="secondary">Refresh</button>
+            <button type="button" id="suite-catalog-new" disabled>New suite</button>
           </div>
-        </fieldset>
-        <label for="catalog-search">Search tests</label><input id="catalog-search" type="text" placeholder="Search test name or website" autocomplete="off">
-        <p id="catalog-summary" class="muted" role="status"></p>
-        <div class="catalog-table-wrap"><table class="catalog-table" aria-label="Saved tests and working drafts"><thead><tr><th scope="col">Test name / website</th><th scope="col">Status</th><th scope="col">Steps</th><th scope="col">Action</th></tr></thead><tbody id="catalog-rows"></tbody></table></div>
-        <p id="catalog-empty" class="muted empty-state" hidden>No matching tests. Try changing the search or filter.</p>
-        <p id="catalog-error" class="error" role="alert"></p>
-        <p id="catalog-refresh-status" class="muted" role="status"></p>
-        <p id="catalog-draft-warning" class="error" role="status"></p>
+        </header>
+        <p id="suite-catalogue-error" class="error" role="alert"></p>
+        <p id="suite-catalogue-status" class="status" role="status"></p>
+        <div class="suite-management-layout">
+          <div class="suite-catalog-sidebar">
+            <label for="edit-suite">Test suite</label>
+            <select id="edit-suite" size="8"><option value="">All suites</option></select>
+          </div>
+          <div class="suite-catalog-records">
+            <header class="catalog-heading">
+              <div>
+                <h4 id="suite-catalog-heading">All tests</h4>
+                <p id="suite-catalog-meta" class="muted"></p>
+              </div>
+              <div id="suite-catalog-actions" class="catalog-actions" hidden>
+                <button type="button" id="suite-catalog-add" class="secondary">Add existing test</button>
+                <button type="button" id="suite-catalog-rename" class="secondary">Rename suite</button>
+                <button type="button" id="suite-catalog-delete" class="secondary danger">Delete suite</button>
+              </div>
+            </header>
+            <div class="catalog-filters">
+              <div><label for="edit-script">Test</label><select id="edit-script"><option value="">All tests</option></select></div>
+              <div><label for="catalog-search">Search tests</label><input id="catalog-search" type="text" placeholder="Search test name or URL" autocomplete="off"></div>
+            </div>
+            <fieldset id="catalog-status" class="catalog-status">
+              <legend>Status</legend>
+              <div class="catalog-status-options">
+                <label><input type="radio" name="catalog-status" value="all" checked>All</label>
+                <label><input type="radio" name="catalog-status" value="approved">Approved tests</label>
+                <label><input type="radio" name="catalog-status" value="draft">Drafts</label>
+              </div>
+            </fieldset>
+            <p id="catalog-summary" class="muted" role="status"></p>
+            <div class="catalog-table-wrap"><table class="catalog-table suite-catalog-table" aria-label="Saved tests and working drafts"><thead><tr><th scope="col">Test name / start URL</th><th scope="col">Status</th><th scope="col">Steps</th><th scope="col">Action</th></tr></thead><tbody id="catalog-rows"></tbody></table></div>
+            <div id="catalog-pagination" class="catalog-actions" hidden>
+              <button type="button" id="catalog-previous" class="secondary">Previous page</button>
+              <span id="catalog-page-range" class="muted" role="status"></span>
+              <button type="button" id="catalog-next" class="secondary">Next page</button>
+            </div>
+            <p id="catalog-empty" class="muted empty-state" hidden>No matching tests. Try changing the search or filter.</p>
+            <p id="catalog-error" class="error" role="alert"></p>
+            <p id="catalog-refresh-status" class="muted" role="status"></p>
+            <p id="catalog-draft-warning" class="error" role="status"></p>
+          </div>
+        </div>
+        <dialog id="suite-catalog-dialog" aria-labelledby="suite-dialog-title" aria-describedby="suite-dialog-description">
+          <form id="suite-catalog-form">
+            <h3 id="suite-dialog-title"></h3>
+            <p id="suite-dialog-description" class="muted"></p>
+            <div id="suite-dialog-origin-field" hidden>
+              <label for="suite-dialog-origin">Website URL</label>
+              <input id="suite-dialog-origin" type="url" maxlength="2048" autocomplete="off">
+            </div>
+            <div id="suite-dialog-name-field" hidden>
+              <label for="suite-dialog-name">Suite name</label>
+              <input id="suite-dialog-name" type="text" maxlength="160" autocomplete="off">
+            </div>
+            <div id="suite-dialog-choice-field" hidden>
+              <label id="suite-dialog-choice-label" for="suite-dialog-choice"></label>
+              <select id="suite-dialog-choice"></select>
+            </div>
+            <p id="suite-dialog-error" class="error" role="alert"></p>
+            <div class="catalog-actions">
+              <button type="button" id="suite-dialog-cancel" class="secondary">Cancel</button>
+              <button type="submit" id="suite-dialog-confirm"></button>
+            </div>
+          </form>
+        </dialog>
       </div>
       <div id="draft" hidden>
         <p id="draft-title" style="font-weight:700"></p>
@@ -1369,6 +1442,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         </div>
         <label for="save-test-name">Test name <span class="required-marker">(required to save)</span></label>
         <input id="save-test-name" type="text" maxlength="200" placeholder="Required — e.g. Add two tasks" autocomplete="off">
+        <label for="approve-test-suite">Test suite</label>
+        <select id="approve-test-suite"><option value="">Default website group</option></select>
         <div class="draft-save-bar" id="draft-save-bar" role="region" aria-label="Draft approval and save">
           <p id="review-progress" class="muted" role="status"></p>
           <progress id="approval-progress" class="approval-progress" aria-label="Step approvals" max="1" value="0"></progress>
@@ -1438,10 +1513,6 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             <button type="button" id="suite-select-all" class="secondary">Select first 10</button>
             <button type="button" id="suite-run" disabled>Run selected suite</button>
           </div>
-        </div>
-        <div class="run-suite-management">
-          <button type="button" id="delete-site" class="secondary danger" disabled>Delete this website test suite</button>
-          <p class="muted">Deleting a website suite permanently removes its approved test scripts. Historical run reports are retained.</p>
         </div>
       </div>
       <p id="run-management-status" role="status" class="status"></p>
@@ -1523,7 +1594,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <div id="history-trends" class="run-trends" role="region" aria-labelledby="history-trends-heading" hidden>
           <h3 id="history-trends-heading">Run trends</h3>
           <div class="trend-filters">
-            <div><label for="history-trend-site">Website</label><select id="history-trend-site"><option value="__all__">All websites</option></select></div>
+            <div><label for="history-trend-site">Test suite or website</label><select id="history-trend-site"><option value="__all__">All websites</option></select></div>
             <div><label for="history-trend-range">Date range</label><select id="history-trend-range"><option value="7">7 days</option><option value="30">30 days</option></select></div>
             <div><label for="history-trend-through">Through</label><input type="date" id="history-trend-through"></div>
             <div><label for="history-trend-type">Chart type</label><select id="history-trend-type"><option value="heatmap">Heatmap</option><option value="bars">Stacked bars</option><option value="line">Line chart</option></select></div>
@@ -1546,7 +1617,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           </div>
         </div>
         <div id="history-metrics" class="result-metrics" aria-label="Filtered execution totals"></div>
-        <label for="history-site">History filter — website test suite</label>
+        <label for="history-site">History filter — test suite or website</label>
         <select id="history-site"><option value="__all__">All suites</option></select>
         <fieldset class="catalog-status"><legend>Result</legend><div class="catalog-status-options"><label><input type="radio" name="history-verdict" value="" checked>All</label><label><input type="radio" name="history-verdict" value="passed">Passed</label><label><input type="radio" name="history-verdict" value="failed">Failed</label></div></fieldset>
         <label for="history-search">Search executions</label><input type="search" id="history-search" maxlength="200" placeholder="Search test name or website">
@@ -1646,11 +1717,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         "No matching visible text within this scope.";
     }
     let persistedEditorState = null;
+    let testSuiteChoice = null;
     function editorFingerprint() {
       return JSON.stringify({
         name:$("test-name").value.trim(), url:$("base-url").value.trim(),
         generatedURL:selectedBaseURL, instructions:$("requirements").value,
-        originalInstructions, definition,
+        originalInstructions, definition, testSuiteChoice,
         approvals:[...approvals].sort((a,b)=>a-b),
       });
     }
@@ -1739,8 +1811,11 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         if (button.dataset.view === view) button.setAttribute("aria-current", "step");
         else button.removeAttribute("aria-current");
       }
-      $("review-heading").textContent = view === "existing" ? "Existing Tests" : "Test Draft";
+      $("review-heading").textContent = view === "existing" ? "Test Management" : "Test Draft";
       syncWorkspaceNavigation();
+      if (view === "existing") void refreshSuiteCatalogue().catch(() => {});
+      if (view === "instructions" || view === "draft") renderAuthoringSuites();
+      if (view === "run") void refreshApprovedTests().catch(error => { $("run-error").textContent = error.message; });
     }
 
     function discoveryObservedState(element) {
@@ -1758,9 +1833,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       return state;
     }
 
-    function paginateDiscoveryRows(prefix, renderRow, afterRender) {
-      const rows = $(prefix + "-rows"), results = $(prefix + "-results"), range = $(prefix + "-range");
-      const previous = $(prefix + "-previous"), next = $(prefix + "-next"), pageSize = 10;
+    function paginateDiscoveryRows(prefix, renderRow, afterRender, root = document) {
+      const part = suffix => root.querySelector("#" + prefix + "-" + suffix);
+      const rows = part("rows"), results = part("results"), range = part("range");
+      const previous = part("previous"), next = part("next"), pageSize = 10;
       let elements = [], index = 0;
       const current = () => elements.slice(index * pageSize, (index + 1) * pageSize);
       function render() {
@@ -1890,90 +1966,328 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           ? "Original instructions unavailable for this older saved test."
           : originalInstructions;
     }
+    let suiteCatalogue = { revision: null, suites: [] };
+    let suiteCatalogueReady = false;
+    let suiteCatalogueRequest = 0;
+    let catalogPage = 0;
+    let suiteDialog = null;
+    let suiteDialogSaving = false;
+    const namedSuites = () => suiteCatalogue.suites.filter(suite => suite.kind === "named");
+    const selectedCatalogSuite = () => suiteCatalogue.suites.find(suite => suite.id === $("edit-suite").value);
+    const defaultCatalogId = origin => "default:" + (origin || "legacy");
+    const draftCatalogId = origin => suiteCatalogue.suites.some(suite => suite.id === defaultCatalogId(origin))
+      ? defaultCatalogId(origin) : "drafts:" + origin;
+    const approvedCatalogRecords = () => suiteCatalogue.suites.flatMap(suite => suite.tests.map(item => ({
+      ...item, suiteId: suite.id, savedFlow: item.kind === "saved-flow", kind: "approved",
+    })));
     function catalogRecords() {
-      return [...approvedCatalog.map(item=>({...item,savedFlow:item.kind==="saved-flow",kind:"approved"})), ...draftCatalog.map(item=>({...item,kind:"draft"}))]
-        .sort((a,b)=>a.title.localeCompare(b.title) || a.kind.localeCompare(b.kind) || (a.siteUrl || "").localeCompare(b.siteUrl || ""));
+      return [...approvedCatalogRecords(), ...draftCatalog.map(item => ({
+        ...item, suiteId: draftCatalogId(item.siteUrl), sourceUrl: item.baseURL, kind: "draft",
+      }))].sort((a, b) => a.title.localeCompare(b.title) || a.kind.localeCompare(b.kind) ||
+        (a.sourceUrl || "").localeCompare(b.sourceUrl || ""));
     }
-    function catalogSite(item) { return item.siteUrl || "__legacy__"; }
     function catalogStatus() { return $("catalog-status").querySelector("input:checked")?.value || "all"; }
     function catalogMatchesScope(item) {
       const suite = $("edit-suite").value;
       const status = catalogStatus();
-      return (!suite || catalogSite(item) === suite) && (status === "all" || item.kind === status);
+      return (!suite || item.suiteId === suite) && (status === "all" || item.kind === status);
+    }
+    function catalogButton(text, label, onClick) {
+      const button = make("button", text, "secondary");
+      button.type = "button";
+      button.setAttribute("aria-label", label);
+      button.addEventListener("click", onClick);
+      return button;
     }
     function renderTestCatalog() {
       const search = $("catalog-search").value.trim().toLowerCase();
       const selected = $("edit-script").value;
       const all = catalogRecords();
       const filtered = all.filter(item => catalogMatchesScope(item) && (!selected || item.id === selected) &&
-        (item.title+" "+(item.siteUrl || "Older / unassigned")).toLowerCase().includes(search));
+        (item.title + " " + (item.sourceUrl || "Older / unassigned")).toLowerCase().includes(search));
       const body = $("catalog-rows");
       body.replaceChildren();
       const approvedCount = filtered.filter(item => item.kind === "approved").length;
       const draftCount = filtered.length - approvedCount;
       $("catalog-summary").textContent = filtered.length + " of " + all.length + " saved test records · " + approvedCount + " approved · " + draftCount + (draftCount === 1 ? " draft" : " drafts");
+      const suite = selectedCatalogSuite();
       $("catalog-empty").hidden = filtered.length !== 0;
-      for (const item of filtered) {
+      $("catalog-empty").textContent = suite?.kind === "named" && !suite.tests.length
+        ? "This suite has no approved tests. Use Add existing test when an approved test is available for this website."
+        : "No matching tests. Try changing the search or filter.";
+      const pageSize = 20;
+      const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1);
+      catalogPage = Math.min(catalogPage, lastPage);
+      const first = catalogPage * pageSize;
+      const end = Math.min(first + pageSize, filtered.length);
+      $("catalog-pagination").hidden = lastPage === 0;
+      $("catalog-page-range").textContent = (first + 1) + "–" + end + " of " + filtered.length;
+      $("catalog-previous").disabled = catalogPage === 0;
+      $("catalog-next").disabled = catalogPage === lastPage;
+      const originsWithSuites = new Set(namedSuites().map(item => item.origin));
+      for (const item of filtered.slice(first, end)) {
         const row = make("tr");
         row.dataset.recordId = item.id;
         const title = make("td");
-        title.append(make("strong", item.title), make("div", item.siteUrl || "Older / unassigned", "muted"));
+        title.append(make("strong", item.title), make("div", item.sourceUrl || "Older / unassigned", "muted"));
         const state = make("td");
-        state.append(make("span",item.kind === "draft" ? "Draft — not runnable" : "Approved","catalog-state"+(item.kind === "draft" ? " draft-state":"")));
-        const count = make("td",item.kind === "draft" ? item.approved+"/"+item.steps+" confirmed":String(item.steps));
+        state.append(make("span", item.kind === "draft" ? "Draft — not runnable" : "Approved",
+          "catalog-state" + (item.kind === "draft" ? " draft-state" : "")));
+        const count = make("td", item.kind === "draft" ? item.approved + "/" + item.steps + " confirmed" : String(item.steps));
         const action = make("td");
+        const controls = make("div", null, "catalog-actions");
         const verb = item.kind === "draft" ? "Resume" : item.savedFlow ? "View" : "Edit";
-        const open = make("button",verb,"secondary");
-        open.type = "button";
-        open.setAttribute("aria-label",verb+" "+item.title);
-        open.addEventListener("click",()=> {
+        controls.append(catalogButton(verb, verb + " " + item.title, () => {
           $("catalog-error").textContent = "";
           if (item.kind === "draft") void loadWorkingDraft(item.id);
           else void loadSavedForEditing(item.id);
-        });
-        action.append(open);
-        row.append(title,state,count,action);
+        }));
+        if (suiteCatalogueReady && item.kind === "approved" && originsWithSuites.has(item.siteUrl)) {
+          controls.append(catalogButton("Move", "Move " + item.title, event =>
+            openSuiteDialog("move", event.currentTarget, item.id)));
+        }
+        action.append(controls);
+        row.append(title, state, count, action);
         body.append(row);
       }
     }
-    $("catalog-search").addEventListener("input",renderTestCatalog);
-    $("catalog-status").addEventListener("change",()=>renderExistingScripts());
-    function renderExistingEditorChoices() {
-      const suite = $("edit-suite");
-      const priorSuite = suite.value;
+    function catalogOption(parent, value, label) {
+      const option = make("option", label);
+      option.value = value;
+      parent.append(option);
+    }
+    function renderExistingEditorChoices(preferredSuite = $("edit-suite").value) {
+      const select = $("edit-suite");
       const priorScript = $("edit-script").value;
-      const sites = [...new Set(catalogRecords().map(catalogSite))].sort();
-      suite.replaceChildren();
-      const blank = make("option", "All suites");
-      blank.value = "";
-      suite.append(blank);
-      for (const site of sites) {
-        const option = make("option", site === "__legacy__" ? "Older / unassigned" : site);
-        option.value = site;
-        suite.append(option);
+      select.replaceChildren();
+      catalogOption(select, "", "All suites");
+      for (const suite of suiteCatalogue.suites) {
+        const label = suite.kind === "named" ? suite.name + " · " + suite.origin : suite.name;
+        catalogOption(select, suite.id, label + " (" + suite.tests.length + ")");
       }
-      suite.value = sites.includes(priorSuite) ? priorSuite : "";
-      renderExistingScripts(suite.value === priorSuite ? priorScript : "");
+      const origins = [...new Set(draftCatalog.map(item => item.siteUrl))].sort();
+      for (const origin of origins) {
+        if (draftCatalogId(origin).startsWith("drafts:")) {
+          catalogOption(select, draftCatalogId(origin), "Drafts for " + origin);
+        }
+      }
+      select.value = [...select.options].some(item => item.value === preferredSuite) ? preferredSuite : "";
+      renderExistingScripts(select.value === preferredSuite ? priorScript : "");
     }
     function renderExistingScripts(selected = "") {
+      catalogPage = 0;
       const script = $("edit-script");
       script.replaceChildren();
-      const placeholder = make("option", "All tests");
-      placeholder.value = "";
-      script.append(placeholder);
+      catalogOption(script, "", "All tests");
       const choices = catalogRecords().filter(catalogMatchesScope);
       for (const item of choices) {
-        const website = item.siteUrl || "Older / unassigned";
         const prefix = item.kind === "draft" ? "[Draft — not runnable] " : "[Approved] ";
-        const option = make("option", prefix + item.title + " — " + website);
-        option.value = item.id;
-        script.append(option);
+        catalogOption(script, item.id, prefix + item.title + " — " + (item.sourceUrl || "Older / unassigned"));
       }
       script.value = choices.some(item => item.id === selected) ? selected : "";
+      const suite = selectedCatalogSuite();
+      $("suite-catalog-heading").textContent = suite?.name ||
+        ($("edit-suite").value ? $("edit-suite").selectedOptions[0].textContent : "All tests");
+      $("suite-catalog-meta").textContent = suite
+        ? [suite.origin === suite.name ? null : suite.origin, suite.tests.length + " approved"].filter(Boolean).join(" · ")
+        : "";
+      $("suite-catalog-actions").hidden = suite?.kind !== "named";
+      $("suite-catalog-new").disabled = !suiteCatalogueReady;
+      $("suite-catalog-rename").disabled = !suiteCatalogueReady;
+      $("suite-catalog-delete").disabled = !suiteCatalogueReady;
+      $("suite-catalog-add").disabled = !suiteCatalogueReady || suite?.kind !== "named" ||
+        !approvedCatalogRecords().some(item => item.siteUrl === suite.origin && item.suiteId !== suite.id);
       renderTestCatalog();
     }
+    async function refreshSuiteCatalogue() {
+      const ticket = ++suiteCatalogueRequest;
+      try {
+        const data = await requestJSON("/api/test-suites");
+        if (ticket !== suiteCatalogueRequest) return;
+        suiteCatalogue = data;
+        suiteCatalogueReady = true;
+        $("suite-catalogue-error").textContent = "";
+      } catch (error) {
+        if (ticket !== suiteCatalogueRequest) return;
+        suiteCatalogueReady = false;
+        $("suite-catalogue-error").textContent = "Could not load suite memberships. Use Refresh to reconnect. " + error.message;
+        throw error;
+      } finally {
+        if (ticket === suiteCatalogueRequest) renderExistingEditorChoices();
+      }
+    }
+    $("catalog-search").addEventListener("input", () => { catalogPage = 0; renderTestCatalog(); });
+    $("catalog-status").addEventListener("change", () => renderExistingScripts());
     $("edit-suite").addEventListener("change", () => renderExistingScripts());
-    $("edit-script").addEventListener("change", renderTestCatalog);
+    $("edit-script").addEventListener("change", () => { catalogPage = 0; renderTestCatalog(); });
+    $("catalog-previous").addEventListener("click", () => { catalogPage--; renderTestCatalog(); });
+    $("catalog-next").addEventListener("click", () => { catalogPage++; renderTestCatalog(); });
+
+    const suiteDialogLabels = {
+      create: ["New suite", "Create suite"],
+      rename: ["Rename suite", "Save name"],
+      add: ["Add existing test", "Add to suite"],
+      move: ["Move test", "Move test"],
+      delete: ["Delete suite", "Delete suite"],
+    };
+    function renderSuiteDialog() {
+      const { mode, suiteId, testId } = suiteDialog;
+      const suite = namedSuites().find(item => item.id === suiteId);
+      const tests = approvedCatalogRecords();
+      const member = tests.find(item => item.id === testId);
+      const [title, submit] = suiteDialogLabels[mode];
+      const choice = $("suite-dialog-choice");
+      const previous = choice.value;
+      const confirm = $("suite-dialog-confirm");
+      let blocked = false;
+      $("suite-dialog-title").textContent = title;
+      confirm.textContent = submit;
+      confirm.classList.toggle("danger", mode === "delete");
+      for (const [field, visible] of [["origin", mode === "create"], ["name", ["create", "rename"].includes(mode)],
+        ["choice", ["add", "move"].includes(mode)]]) {
+        $("suite-dialog-" + field + "-field").hidden = !visible;
+        $("suite-dialog-" + field).required = visible;
+        $("suite-dialog-" + field).disabled = !visible;
+      }
+      choice.replaceChildren();
+      let description = "";
+      if (mode === "create") {
+        description = "Tests on the same website can share this suite.";
+      } else if (mode === "move" && member) {
+        description = member.title + " · " + member.sourceUrl;
+        $("suite-dialog-choice-label").textContent = "Destination suite";
+        catalogOption(choice, "", "Select destination suite");
+        if (!member.suiteId.startsWith("default:")) catalogOption(choice, "default", "Default website suite · " + member.siteUrl);
+        for (const target of namedSuites()) {
+          if (target.origin === member.siteUrl && target.id !== member.suiteId) catalogOption(choice, target.id, target.name);
+        }
+        blocked = choice.options.length < 2;
+      } else if (mode !== "move" && suite) {
+        description = suite.name + " · " + suite.origin;
+        if (mode === "add") {
+          $("suite-dialog-choice-label").textContent = "Approved test";
+          catalogOption(choice, "", "Select approved test");
+          const names = new Map(suiteCatalogue.suites.map(item => [item.id, item.name]));
+          for (const item of tests) {
+            if (item.siteUrl === suite.origin && item.suiteId !== suite.id) {
+              catalogOption(choice, item.id, item.title + " · " + item.sourceUrl + " · " + names.get(item.suiteId));
+            }
+          }
+          blocked = choice.options.length < 2;
+        } else if (mode === "delete") {
+          const count = suite.tests.length;
+          description = count
+            ? 'Delete "' + suite.name + '"? ' + count + " approved " + (count === 1 ? "test will return" : "tests will return") + " to the default website suite. Saved tests and run history stay available."
+            : 'Delete "' + suite.name + '"? This suite is empty.';
+        }
+      } else {
+        description = "This suite or test is no longer available. Close this dialog and choose again.";
+        blocked = true;
+      }
+      if ([...choice.options].some(option => option.value === previous)) choice.value = previous;
+      confirm.disabled = blocked || !suiteCatalogueReady;
+      $("suite-dialog-description").textContent = description;
+    }
+    function openSuiteDialog(mode, trigger, testId) {
+      if (!suiteCatalogueReady || suiteDialog) return;
+      const selected = selectedCatalogSuite();
+      suiteDialog = { mode, trigger, testId, suiteId: selected?.id, revision: suiteCatalogue.revision };
+      $("suite-catalogue-status").textContent = "";
+      $("suite-dialog-error").textContent = "";
+      $("suite-dialog-name").value = mode === "rename" ? selected.name : "";
+      $("suite-dialog-origin").value = selected?.origin || "";
+      $("suite-dialog-choice").replaceChildren();
+      renderSuiteDialog();
+      $("suite-catalog-dialog").showModal();
+      const focus = mode === "create" && !$("suite-dialog-origin").value ? "origin"
+        : ["create", "rename"].includes(mode) ? "name" : mode === "delete" ? "cancel" : "choice";
+      $("suite-dialog-" + focus).focus();
+    }
+    for (const mode of ["rename", "add", "delete"]) {
+      $("suite-catalog-" + mode).addEventListener("click", event => openSuiteDialog(mode, event.currentTarget));
+    }
+    $("suite-catalog-new").addEventListener("click", event => openSuiteDialog("create", event.currentTarget));
+    $("suite-dialog-cancel").addEventListener("click", () => $("suite-catalog-dialog").close());
+    $("suite-catalog-dialog").addEventListener("cancel", event => {
+      if (suiteDialogSaving) event.preventDefault();
+    });
+    $("suite-catalog-dialog").addEventListener("close", () => {
+      const trigger = suiteDialog?.trigger;
+      suiteDialog = null;
+      (trigger?.isConnected && !trigger.disabled && !trigger.closest("[hidden]") ? trigger : $("edit-suite")).focus();
+    });
+    $("suite-catalog-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!suiteDialog || suiteDialogSaving || $("suite-dialog-confirm").disabled) return;
+      const { mode, suiteId, testId, revision } = suiteDialog;
+      const choice = $("suite-dialog-choice").value;
+      const name = $("suite-dialog-name").value.trim();
+      const input = { expectedRevision: revision };
+      if (mode === "create") {
+        const url = validRecentUrl($("suite-dialog-origin").value.trim());
+        if (!url) {
+          $("suite-dialog-error").textContent = "Enter an HTTP or HTTPS website URL.";
+          $("suite-dialog-origin").focus();
+          return;
+        }
+        Object.assign(input, { action: "create", name, origin: new URL(url).origin });
+      } else if (mode === "rename") {
+        Object.assign(input, { action: "rename", suiteId, name });
+      } else if (mode === "add") {
+        Object.assign(input, { action: "assign", suiteId, testId: choice });
+      } else if (mode === "move") {
+        Object.assign(input, { action: "assign", testId, suiteId: choice === "default" ? null : choice });
+      } else {
+        Object.assign(input, { action: "delete", suiteId, confirmed: true });
+      }
+      if (["create", "rename"].includes(mode) && !name) {
+        $("suite-dialog-error").textContent = "Enter a suite name.";
+        $("suite-dialog-name").focus();
+        return;
+      }
+      suiteDialogSaving = true;
+      $("suite-dialog-error").textContent = "";
+      for (const id of ["origin", "name", "choice", "confirm", "cancel"]) $("suite-dialog-" + id).disabled = true;
+      const previousIds = new Set(namedSuites().map(item => item.id));
+      try {
+        const data = await requestJSON("/api/test-suites", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+        });
+        ++suiteCatalogueRequest;
+        suiteCatalogue = data;
+        suiteCatalogueReady = true;
+        $("suite-catalogue-error").textContent = "";
+        const selected = mode === "create" ? namedSuites().find(item => !previousIds.has(item.id))?.id
+          : mode === "delete" ? "" : $("edit-suite").value;
+        renderExistingEditorChoices(selected);
+        const messages = {
+          create: "Suite created.", rename: "Suite renamed.", add: "Test added to suite.",
+          move: input.suiteId ? "Test moved to the selected suite." : "Test returned to its default website suite.",
+          delete: "Suite deleted. Saved tests and run history are still available.",
+        };
+        $("suite-catalogue-status").textContent = messages[mode];
+        $("suite-catalog-dialog").close();
+        void refreshApprovedTests().catch(error => { $("run-error").textContent = error.message; });
+      } catch (error) {
+        $("suite-dialog-error").textContent = error.message;
+        if (error.status === 409 || error.status === 404) {
+          try {
+            await refreshSuiteCatalogue();
+            if (revision !== suiteCatalogue.revision) {
+              suiteDialog.revision = suiteCatalogue.revision;
+              $("suite-dialog-error").textContent = "Suites changed. Review the updated details and submit again.";
+            }
+          } catch {
+            $("suite-dialog-error").textContent = "Could not refresh suites. Close this dialog and choose Refresh before trying again.";
+          }
+        }
+      } finally {
+        suiteDialogSaving = false;
+        $("suite-dialog-cancel").disabled = false;
+        if ($("suite-catalog-dialog").open) renderSuiteDialog();
+      }
+    });
+
     async function refreshDraftCatalog() {
       const data = await requestJSON("/api/drafts");
       draftCatalog = data.drafts;
@@ -1990,9 +2304,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("catalog-refresh-status").textContent = "Refreshing tests and drafts...";
       $("catalog-error").textContent = "";
       try {
-        const results = await Promise.allSettled([refreshApprovedTests(), refreshDraftCatalog()]);
+        const results = await Promise.allSettled([refreshApprovedTests(), refreshDraftCatalog(), refreshSuiteCatalogue()]);
         const errors = results.flatMap((result,index)=>result.status === "rejected"
-          ? [(index === 0 ? "Approved tests: " : "Drafts: ") + (result.reason?.message || String(result.reason))] : []);
+          ? [(["Approved tests: ", "Drafts: ", "Suites: "][index]) + (result.reason?.message || String(result.reason))] : []);
         $("catalog-error").textContent = errors.join(" · ");
         $("catalog-refresh-status").textContent = errors.length ? "Refresh incomplete; previously loaded records are retained where possible." : "Tests and drafts refreshed.";
       } finally { button.disabled = false; }
@@ -2006,6 +2320,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         flowTestReview = null;
         editorFromNewTest = false;
         definition = data.draft.definition;
+        testSuiteChoice = data.draft.suiteChoice ?? null;
         lastSavedId = "";
         savedFingerprint = "";
         workingDraftId = id;
@@ -2013,6 +2328,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         originalInstructions = data.draft.sourceInstructions;
         selectedBaseURL = data.draft.baseURL;
         $("base-url").value = selectedBaseURL;
+        renderAuthoringSuites();
         $("requirements").value = data.draft.workingInstructions;
         $("test-name").value = definition.title;
         approvals = new Set(definition.steps.map((step, index) =>
@@ -2049,6 +2365,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
       if (!confirmReplaceWorkspace()) return;
       editorFromNewTest = true;
+      testSuiteChoice = null;
       generationValidationRequested = false;
       clearResponseDiagnostics();
       editorRevision++;
@@ -2068,6 +2385,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("requirements").value = "";
       $("provider").value = "saved-flow";
       $("base-url").value = "";
+      renderAuthoringSuites();
       $("discovery-urls").value = "";
       clearDiscoveryResult();
       $("recent-url").value = "";
@@ -2118,6 +2436,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             definition, testName: name, baseURL: selectedBaseURL,
             sourceInstructions: originalInstructions,
             workingInstructions: $("requirements").value,
+            suiteChoice: testSuiteChoice,
             approvedStepIds: [...approvals].map(index => definition.steps[index].id),
             ...((editingSavedId || lastSavedId) ? { sourceApprovedId: editingSavedId || lastSavedId } : {}),
           }),
@@ -2132,12 +2451,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         // status or case selection. Verify the record in the underlying catalog.
         const listed = draftCatalog.some(item => item.id === result.id);
         if (!listed) {
-          throw new Error("The save succeeded, but the new draft is missing from the editor list. Check the draft index and use Refresh in Existing Tests.");
+          throw new Error("The save succeeded, but the new draft is missing from the editor list. Check the draft index and use Refresh in Test Management.");
         }
         $("draft-save-status").classList.remove("error");
         $("draft-save-status").textContent = "Working draft saved and verified (" +
           approvals.size + "/" + definition.steps.length + " approved). " +
-          "Available in Existing Tests as [Draft — not runnable]. File: " + result.file;
+          "Available in Test Management as [Draft — not runnable]. File: " + result.file;
         $("draft-save-status").scrollIntoView({ behavior: "smooth", block: "nearest" });
       } catch(error) {
         $("draft-save-status").classList.add("error");
@@ -3522,6 +3841,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     $("new-test-saved-flow").addEventListener("change", updateGenerateReadiness);
     function openFlowTestReview(data, approvedId) {
       definition = data.definition;
+      if (approvedId) testSuiteChoice = existingSuiteChoice(approvedId);
+      else if (!editorFromNewTest) testSuiteChoice = null;
       flowTestReview = { source: data.flowSource, draftId: data.draftId };
       selectedBaseURL = definition.sourceUrl;
       $("base-url").value = selectedBaseURL;
@@ -3764,6 +4085,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       if (!response.ok) {
         const error = new Error(payload.error || "Request failed (" + response.status + ")");
         error.category = payload.category;
+        error.status = response.status;
         throw error;
       }
       return payload;
@@ -3781,6 +4103,43 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         checkbox.disabled = running;
       }
     }
+    let runSuites = [];
+    let runSuiteRevision;
+    let approvedCatalogueRequest = 0;
+    function renderAuthoringSuites() {
+      let origin = "";
+      try { origin = new URL(currentWorkspace === "draft" ? selectedBaseURL : $("base-url").value).origin; }
+      catch { /* A named suite requires a known website. */ }
+      const suites = runSuites.filter(suite => suite.kind === "named" && suite.origin === origin);
+      for (const id of ["new-test-suite", "approve-test-suite"]) {
+        const select = $(id);
+        select.replaceChildren(new Option(editingSavedId ? "Keep saved membership" : "Default website group", ""),
+          ...suites.map(suite => new Option(suite.name, suite.id)));
+        if (!testSuiteChoice) continue;
+        if (runSuiteRevision === testSuiteChoice.expectedRevision && suites.some(suite => suite.id === testSuiteChoice.id)) {
+          select.value = testSuiteChoice.id;
+        } else {
+          const stale = new Option("Confirm the suite again", "__stale__");
+          stale.disabled = true;
+          select.append(stale);
+          select.value = stale.value;
+        }
+      }
+    }
+    function existingSuiteChoice(id) {
+      const suite = runSuites.find(item => item.kind === "named" && item.tests.some(test => test.id === id));
+      return suite ? { id: suite.id, expectedRevision: runSuiteRevision } : null;
+    }
+    for (const id of ["new-test-suite", "approve-test-suite"]) {
+      $(id).addEventListener("change", () => {
+        const suite = $(id).value;
+        testSuiteChoice = suite ? { id: suite, expectedRevision: runSuiteRevision } : null;
+        renderAuthoringSuites();
+        updateEditorState();
+      });
+    }
+    const runSuiteKey = suite => suite.kind === "named" ? suite.id : suite.origin || "__legacy__";
+    const selectedRunSuite = () => runSuites.find(suite => runSuiteKey(suite) === $("suite-site").value);
     function updateRunButton() {
       selectedApprovedId = $("approved-tests").value;
       $("run-test").disabled = running || !selectedApprovedId;
@@ -3793,11 +4152,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         ? "Saved element steps set to Default use this timeout. An explicit timeout in the approved step takes precedence."
         : "Timeout defaults to 5 seconds per step and also applies to batch runs.";
       $("edit-saved").textContent = savedFlow ? "View saved test" : "Edit test";
-      $("execution-url").readOnly = savedFlow;
+      $("execution-url").readOnly = savedFlow || selectedRunSuite()?.kind === "named";
       $("assign-legacy").disabled = running || !approved || Boolean(approved.sourceUrl);
       $("suite-site").disabled = running;
-      $("delete-site").disabled = running || !$("suite-site").value ||
-        $("suite-site").value === "__legacy__";
       const traceLink = $("saved-traceability");
       traceLink.hidden = !selectedApprovedId || savedFlow;
       if (selectedApprovedId && !savedFlow) {
@@ -3830,8 +4187,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       blank.value = "";
       single.append(blank);
       single.disabled = !current || running;
-      const matching = approvedCatalog.filter((test) =>
-        (test.siteUrl || "__legacy__") === current);
+      const suite = selectedRunSuite();
+      const matching = suite?.tests ?? [];
       for (const test of matching) {
         const option = make("option", test.title + " (" + test.steps + " steps" +
           (test.kind === "saved-flow" ? " · saved flow" : "") + ")");
@@ -3844,13 +4201,13 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       list.replaceChildren();
       if (current === "__legacy__") {
         $("suite-site-note").textContent =
-          "Older saved scripts have no recorded URL. They remain available here; a new approved script records its website automatically.";
-      } else if (current) {
-        $("suite-site-note").textContent = matching.length + " saved test scripts for " + current;
+          "Older saved scripts have no recorded URL. Enter an execution URL to run them.";
+      } else if (suite) {
+        $("suite-site-note").textContent = matching.length + " saved test scripts for " + suite.name;
       } else {
         $("suite-site-note").textContent = "Choose a website URL to show its saved scripts.";
       }
-      const batchTests = matching.filter(test => test.kind !== "saved-flow");
+      const batchTests = matching;
       for (const test of batchTests) {
         const row = make("label", null, "suite-case");
         row.style.display = "flex";
@@ -3862,18 +4219,29 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         checkbox.value = test.id;
         checkbox.checked = preservedSelection.has(test.id);
         checkbox.addEventListener("change", updateSuiteSelection);
-        row.append(checkbox, make("span", test.title + " (" + test.steps + " steps)"));
+        row.append(checkbox, make("span", test.title + " (" + test.steps + " steps)" +
+          (test.sourceUrl ? " · " + test.sourceUrl : "")));
         list.append(row);
       }
       if (!matching.length) list.append(make("p", "No saved test scripts in this suite.", "muted"));
-      else if (batchTests.length < matching.length) list.append(make("p", "Saved-flow tests run individually. Select one above.", "muted"));
+
       updateRunButton();
     }
-    async function refreshApprovedTests(preferredId = $("approved-tests").value, preferredSiteUrl = "") {
+    async function refreshApprovedTests(preferredId, preferredSiteUrl = "") {
+      const request = ++approvedCatalogueRequest;
+      const payload = await requestJSON("/api/tests");
+      if (request !== approvedCatalogueRequest) return;
+      const changedByCaller = preferredId !== undefined;
       const preservedSuiteSelection = new Set(suiteSelectedIds());
       const previousSite = $("suite-site").value;
-      const payload = await requestJSON("/api/tests");
+      preferredId ??= $("approved-tests").value;
       approvedCatalog = payload.tests;
+      runSuiteRevision = payload.suiteRevision;
+      runSuites = payload.suites ?? payload.sites.map(site => ({
+        kind: "default", origin: site.siteUrl, name: site.siteUrl || "Older / unassigned scripts",
+        tests: approvedCatalog.filter(test => test.siteUrl === site.siteUrl),
+      }));
+      renderAuthoringSuites();
       updateGenerateReadiness();
       renderRecentUrls();
       const website = $("suite-site");
@@ -3881,29 +4249,31 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const option = make("option", "Select website suite");
       option.value = "";
       website.append(option);
-      for (const site of payload.sites) {
-        const row = make("option", (site.siteUrl || "Older / unassigned scripts") +
-          " (" + site.scripts + " scripts)");
-        row.value = site.siteUrl || "__legacy__";
+      for (const suite of runSuites) {
+        const context = runSuites.filter(item => item.name === suite.name).length > 1 ? " · " + suite.origin : "";
+        const row = make("option", suite.name + context + " (" + suite.tests.length + " scripts)");
+        row.value = runSuiteKey(suite);
         website.append(row);
       }
       const selectedTest = approvedCatalog.find((test) => test.id === preferredId);
       // A newly saved script's confirmed website takes priority over the old Run Tests
       // selection, even when that previous selection belongs to another suite.
-      const chosen = preferredSiteUrl ||
-        (selectedTest ? (selectedTest.siteUrl || "__legacy__") : previousSite);
+      const membership = selectedTest && runSuites.find(suite => suite.tests.some(test => test.id === selectedTest.id));
+      const membershipKey = membership && runSuiteKey(membership);
+      const changedSelection = !changedByCaller && previousSite && previousSite !== membershipKey && selectedTest;
+      const chosen = !changedSelection && membershipKey ? membershipKey : preferredSiteUrl || previousSite;
       if (chosen && [...website.options].some((item) => item.value === chosen)) {
         website.value = chosen;
       }
       // The selected website is the default execution URL for its suite,
       // including when the page is freshly opened after a server restart.
-      if (selectedTest?.sourceUrl) {
-        $("execution-url").value = selectedTest.sourceUrl;
-      } else if (!selectedTest && website.value && website.value !== "__legacy__") {
-        $("execution-url").value = website.value + "/";
+      if (changedByCaller || chosen !== previousSite || changedSelection) {
+        if (selectedTest?.sourceUrl && !changedSelection) $("execution-url").value = selectedTest.sourceUrl;
+        else if (selectedRunSuite()?.origin) $("execution-url").value = selectedRunSuite().origin + "/";
+        else if (changedSelection) $("execution-url").value = "";
       }
-      renderWebsiteSuite(preservedSuiteSelection, preferredId);
-      renderExistingEditorChoices();
+      renderWebsiteSuite(chosen === previousSite ? preservedSuiteSelection : new Set(), changedSelection ? "" : preferredId);
+      if (changedSelection) $("suite-site-note").textContent = "The selected test moved. Choose a suite and select the test again.";
     }
     function diagnosticText(result) {
       const diagnosis = result.diagnosis;
@@ -5078,10 +5448,13 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const status = $("history-status");
       status.textContent = "Loading website suite execution history...";
       try {
-        const query = "?" + new URLSearchParams({page:String(historyPage),siteUrl:historySite,verdict:document.querySelector('input[name="history-verdict"]:checked').value,search:$("history-search").value});
+        const logicalSuite = historySite.startsWith("current:") || historySite.startsWith("as-run:");
+        const query = "?" + new URLSearchParams({page:String(historyPage),
+          siteUrl:logicalSuite ? "__all__" : historySite, suite:logicalSuite ? historySite : "",
+          verdict:document.querySelector('input[name="history-verdict"]:checked').value,search:$("history-search").value});
         const history = await requestJSON("/api/history" + query);
         if (version !== historyVersion || $("history-panel").hidden) return;
-        historySite = history.selectedSiteUrl || "__all__";
+        historySite = history.selectedScope || history.selectedSiteUrl || "__all__";
         historyPage = history.page;
         const select = $("history-site");
         select.replaceChildren();
@@ -5092,8 +5465,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           const option = make("option",site.label + " (" + site.executions + " executions)");
           option.value = site.siteUrl; select.append(option);
         }
+        for (const filter of history.suiteFilters ?? []) select.append(new Option(filter.label, filter.key));
         if (![...select.options].some(option=>option.value===historySite)) {
-          const option = make("option",historySite); option.value=historySite; select.append(option);
+          const option = make("option",logicalSuite ? "Suite no longer available" : historySite);
+          option.value=historySite; select.append(option);
         }
         select.value = historySite;
         const metrics = $("history-metrics");
@@ -5110,7 +5485,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           const card = make("tr", null, "history-entry");
           const content = make("td", null, "history-entry-content");
           const siteName = entry.siteUrl === "__legacy__" ? "Older / unknown website" : entry.siteUrl;
-          content.append(make("strong",entry.kind==="batch"?"Website suite":entry.title));
+          content.append(make("strong",entry.kind==="batch"?(entry.testSuite?.name || "Website suite"):entry.title));
+          if (entry.testSuite?.kind === "named" && entry.kind !== "batch") content.append(make("span","As run · " + entry.testSuite.name,"muted"));
           content.append(make("span",siteName,"muted"),make("span",new Date(entry.startedAt).toLocaleString(),"muted"));
           const verdict = make("td");
           verdict.append(make("span",entry.verdict.toUpperCase(),"verdict "+(entry.verdict==="passed"?"passed":"assertion-failed")));
@@ -5294,14 +5670,19 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("history-trend-runs").hidden = true;
       $("history-trend-list").replaceChildren();
       try {
-        const query = new URLSearchParams({ siteUrl, days: $("history-trend-range").value,
+        const logicalSuite = siteUrl.startsWith("current:") || siteUrl.startsWith("as-run:");
+        const query = new URLSearchParams({ siteUrl: logicalSuite ? "__all__" : siteUrl, suite: logicalSuite ? siteUrl : "",
+          days: $("history-trend-range").value,
           through: through.value, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
         const data = await requestJSON("/api/history/trends?" + query);
         if (version !== trendVersion || $("history-trends").hidden || currentWorkspace !== "diagnostics") return;
         trendData = data;
         const sites = ["__all__", ...data.sites];
-        if (!sites.includes(siteUrl)) sites.push(siteUrl);
-        site.replaceChildren(...sites.map(value => new Option(value === "__all__" ? "All websites" : trendSiteName(value), value)));
+        const filters = data.suiteFilters ?? [];
+        if (!logicalSuite && !sites.includes(siteUrl)) sites.push(siteUrl);
+        site.replaceChildren(...sites.map(value => new Option(value === "__all__" ? "All suites" : trendSiteName(value), value)),
+          ...filters.map(filter => new Option(filter.label, filter.key)));
+        if (logicalSuite && !filters.some(filter => filter.key === siteUrl)) site.append(new Option("Suite no longer available", siteUrl));
         site.value = siteUrl;
         through.value = data.through;
         coverage.textContent = data.timeZone + " · " + (data.available
@@ -5485,6 +5866,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           head.append(make("span", (item.durationMs / 1000).toFixed(1) + " s", "muted"));
         }
         card.append(head);
+        if (item.baseURL) card.append(make("div", item.baseURL +
+          (item.version !== undefined ? " · Version " + item.version : ""), "muted"));
         if (item.error) card.append(make("div", item.error, "error"));
         if (item.state === "finished" || item.state === "error") {
           if (item.detailAvailable && validReportId(item.runId)) {
@@ -5551,7 +5934,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("suite-results").replaceChildren();
       $("suite-artifacts").replaceChildren();
       $("suite-status").textContent = "Starting sequential test suite...";
-      resultContext = {name:"Website suite", url:$("execution-url").value};
+      resultContext = {name:selectedRunSuite()?.name || "Website suite", url:$("execution-url").value};
       setResultKind("suite");
       $("run-results").hidden = true;
       $("run-error").textContent = "";
@@ -5562,6 +5945,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ids, baseURL: $("execution-url").value, timeoutMs: Number($("run-timeout").value),
+            testSuiteId: selectedRunSuite()?.id,
           }),
         });
         renderSuite(suite);
@@ -5583,8 +5967,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     });
     $("suite-run").addEventListener("click", () => { void executeSuite(); });
     $("suite-site").addEventListener("change", () => {
-      const site = $("suite-site").value;
-      if (site && site !== "__legacy__") $("execution-url").value = site + "/";
+      const site = selectedRunSuite()?.origin;
+      if (site) $("execution-url").value = site + "/";
       renderWebsiteSuite(new Set(), "");
     });
     $("approved-tests").addEventListener("change", () => {
@@ -5603,6 +5987,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       clearDiscoveryResult();
       $("recent-url").value = "";
       setActiveURLSource("manual");
+      renderAuthoringSuites();
       updateRunButton();
       if ($("provider").value === "saved-flow") refreshNewTestFlows(250);
     });
@@ -5615,6 +6000,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         setActiveURLSource("manual");
       }
       updateRunButton();
+      renderAuthoringSuites();
       updateGenerateReadiness();
       if ($("provider").value === "saved-flow") refreshNewTestFlows();
     });
@@ -5640,6 +6026,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           headers: {"Content-Type": "application/json"},
           body: JSON.stringify({
             id, baseURL: $("execution-url").value, timeoutMs: Number($("run-timeout").value),
+            testSuiteId: selectedRunSuite()?.id,
           }),
         });
         $("run-status").textContent = "Running approved test in Chromium. Results will appear here...";
@@ -5696,24 +6083,6 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         $("run-management-error").textContent = error.message || String(error);
       }
     });
-    $("delete-site").addEventListener("click", async () => {
-      const siteUrl = $("suite-site").value;
-      if (!siteUrl || siteUrl === "__legacy__" || running) return;
-      const count = approvedCatalog.filter((test) => test.siteUrl === siteUrl).length;
-      if (!window.confirm('Delete website test suite "' + siteUrl + '" and its ' +
-          count + ' saved test script(s)? This cannot be undone. Historical run reports will remain.')) return;
-      $("run-management-error").textContent = "";
-      try {
-        const result = await requestJSON("/api/delete-site", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ siteUrl, confirmed: true }),
-        });
-        await refreshApprovedTests("");
-        $("run-management-status").textContent = result.message;
-      } catch (error) {
-        $("run-management-error").textContent = error.message || String(error);
-      }
-    });
     async function loadSavedForEditing(id, focusStepId, failureEvidence) {
       if (!id || running || saving || generatingDraft || editorLoading) return;
       if (!confirmReplaceWorkspace()) return;
@@ -5730,6 +6099,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         }
         flowTestReview = null;
         definition = payload.definition;
+        testSuiteChoice = existingSuiteChoice(id);
         lastSavedId = "";
         savedFingerprint = "";
         workingDraftId = null;
@@ -5748,6 +6118,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         clearPreflight();
         clearGeneratedReviewWarnings();
         selectedBaseURL = definition.sourceUrl || $("base-url").value;
+        renderAuthoringSuites();
         recordEditorSaved("approved");
         $("saved").replaceChildren();
         $("save-error").textContent = "";
@@ -6552,7 +6923,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           workingInstructions: $("requirements").value,
         },
         testName,
-        baseURL: selectedBaseURL,
+        baseURL: selectedBaseURL, suiteChoice: testSuiteChoice,
       });
     }
     async function approveAndSave(saveAsNew = false, runAfterSave = false) {
@@ -6567,6 +6938,11 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         $("save-error").textContent = "A test with this name already exists in this website suite. Choose a different name.";
         return;
       }
+      if ($("approve-test-suite").value === "__stale__") {
+        $("save-error").textContent = "Confirm the suite again before saving.";
+        $("approve-test-suite").focus();
+        return;
+      }
       if (flowTestReview) {
         if (!flowTestReview.draftId || saveAsNew || runAfterSave) return;
         saving = true;
@@ -6575,6 +6951,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         try {
           const data = await postSavedFlowTest("approve", {
             draftId: flowTestReview.draftId, testName, approvedStepIds: definition.steps.map(step => step.id),
+            suiteChoice: testSuiteChoice,
           });
           flowTestReview.draftId = undefined;
           definition.title = testName;
@@ -6584,7 +6961,13 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           renderSteps();
           $("saved").textContent = "Approved test saved. Open Run Tests and choose Run selected test.";
           await refreshApprovedTests(data.id, data.siteUrl);
-        } catch (error) { $("save-error").textContent = error.message; }
+          testSuiteChoice = existingSuiteChoice(data.id);
+          renderAuthoringSuites();
+          recordEditorSaved("approved");
+        } catch (error) {
+          if (error.status === 409) await refreshApprovedTests().catch(() => {});
+          $("save-error").textContent = error.message;
+        }
         finally { saving = false; updateApproval(); }
         return;
       }
@@ -6621,14 +7004,17 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               sourceInstructions: originalInstructions,
               workingInstructions: $("requirements").value,
             },
-            testName, baseURL: selectedBaseURL,
+            testName, baseURL: selectedBaseURL, suiteChoice: testSuiteChoice,
             ...(!saveAsNew && workingDraftId ? { draftId: workingDraftId } : {}),
             ...(!saveAsNew && (editingSavedId || lastSavedId)
               ? { replaceId: editingSavedId || lastSavedId } : {}),
           }),
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Could not save test");
+        if (!response.ok) {
+          if (response.status === 409) await refreshApprovedTests().catch(() => {});
+          throw new Error(data.error || "Could not save test");
+        }
         definition.title = testName;
         editingSavedId = null;
         workingDraftId = null;
@@ -6638,6 +7024,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         selectedBaseURL = data.sourceUrl;
         $("base-url").value = data.sourceUrl;
         await refreshApprovedTests(data.id, data.siteUrl);
+        testSuiteChoice = existingSuiteChoice(data.id);
+        renderAuthoringSuites();
         approvedId = data.id;
         lastSavedId = data.id;
         savedFingerprint = currentSaveFingerprint(testName);
@@ -7037,7 +7425,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         if (savedEdit && !result.elements.some(element => element.id === savedEdit.id)) savedEdit = null;
         savedError = null;
         recalled.show(result.elements, resetPage);
-        savedStatus.textContent = result.elements.length ? "Saved observations. Scan the page to find elements to add." : "No saved elements for this page.";
+        savedStatus.textContent = result.elements.length
+          ? (canSave() ? "Saved observations for this page." : "Saved observations. Scan the page to find elements to add.")
+          : "No saved elements for this page.";
       }
       async function loadSaved(address) {
         try { showSaved(await post("recall", { url: address })); }
@@ -7145,7 +7535,6 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         setBusy(true);
         try {
           const result = await post("save", payload);
-          scan = { url: scan.url, scanId: null };
           targetReview = null;
           showSaved(result);
           saveStatus.textContent = `Saved ${items.length} ${items.length === 1 ? "element" : "elements"}.`;
@@ -7414,7 +7803,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           }
           page.reviewedKey = reviewKey(page);
           if (scan) journeyObservation = { page, prefix: confirmed.prefix, scanId: result.scanId, confirmed: false,
-            candidates: result.elements.map(item => ({ ...item, selected: false, alias: (item.description?.text || item.name).slice(0, 120) })) };
+            candidates: result.elements.map(item => ({ ...item, selected: false, alias: item.name })) };
           status.textContent = "Verified destination · " + page.destination +
             (result.captureStatus === "partial" ? " · Partial observation" : "");
         } catch (error) {
@@ -7609,47 +7998,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         }));
         const issueMessage = make("p", null, "flow-recovery");
         editor.append(fields, make("p", "Review where the previous click leads. Replay can repeat changes to test data.", "muted"), actions, issueMessage);
-        if (journeyObservation?.scanId && journeyObservation.page === page) {
-          const candidates = make("details");
-          candidates.open = true;
-          candidates.className = "flow-switch-candidates";
-          candidates.append(make("summary", "Observed destination controls"));
-          for (const item of journeyObservation.candidates) {
-            const entry = make("div"), check = make("input"), caption = make("label");
-            check.type = "checkbox";
-            check.checked = item.selected;
-            check.onchange = () => { item.selected = check.checked; confirmation.checked = journeyObservation.confirmed = false; };
-            const description = item.description?.text || item.name;
-            caption.append(check, " Select " + description);
-            const alias = make("input");
-            alias.value = item.alias;
-            alias.maxLength = 120;
-            alias.oninput = () => { item.alias = alias.value; confirmation.checked = journeyObservation.confirmed = false; };
-            entry.append(caption, label("Name for " + description, alias, "flow-candidate-" + item.id));
-            candidates.append(entry);
-          }
-          const confirmation = make("input"), confirmLabel = make("label");
-          confirmation.type = "checkbox";
-          confirmation.checked = journeyObservation.confirmed;
-          confirmation.onchange = () => { journeyObservation.confirmed = confirmation.checked; };
-          confirmLabel.append(confirmation, " I reviewed the selected destination controls");
-          candidates.append(confirmLabel, observationButton("Save selected destination controls", () => void change(async () => {
-            const observed = journeyObservation;
-            const selected = observed.candidates.filter(item => item.selected).map(item => ({ id: item.id, name: item.alias.trim() }));
-            if (!observed.confirmed || !selected.length) throw new Error("Select and confirm the destination controls before saving.");
-            if (sourceDirty() || !page.catalog || JSON.stringify(observed.prefix) !== JSON.stringify(journeyPrefix(page)))
-              throw new Error("The reviewed pages changed. Discover destination controls again before saving.");
-            try {
-              const saved = await postJourney("saveElements", { prefix: observed.prefix, scanId: observed.scanId, selected, confirmed: true });
-              clearJourneyObservation();
-              const catalog = await post("recall", { url: page.destination });
-              useSavedDestinationCatalog(page, catalog, saved.revision);
-              render();
-              status.textContent = "Saved destination controls.";
-            } catch (error) { showJourneyError(error); }
-          })));
-          editor.append(candidates);
-        }
+        if (journeyObservation?.scanId && journeyObservation.page === page)
+          editor.append(destinationCandidates(journeyObservation, page));
         cell.append(editor);
         row.append(cell);
         return flowRow(row, "switch-" + page.id, undefined, () => {
@@ -7719,6 +8069,102 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         clearVerification();
         updateControls();
       };
+      function destinationCandidates(observed, page) {
+        const results = make("details", null, "flow-switch-candidates");
+        results.open = true;
+        results.append(make("summary", "Found destination elements"));
+        if (!observed.candidates.length) {
+          results.append(make("p", "No new destination controls to save.", "muted"));
+          return results;
+        }
+        const source = $("element-scan-rows").closest("table");
+        const table = source.cloneNode(false), rows = make("tbody");
+        rows.id = "destination-scan-rows";
+        table.setAttribute("aria-label", "Discovered destination elements");
+        table.append(source.tHead.cloneNode(true), rows);
+        const scroll = make("div", null, "element-table-scroll");
+        scroll.tabIndex = 0;
+        scroll.setAttribute("role", "region");
+        scroll.setAttribute("aria-label", "Destination scan results");
+        scroll.append(table);
+
+        const previous = observationButton("Previous", null, "Previous destination results page");
+        const next = observationButton("Next", null, "Next destination results page");
+        previous.id = "destination-scan-previous";
+        next.id = "destination-scan-next";
+        const range = make("span");
+        range.id = "destination-scan-range";
+        range.setAttribute("aria-live", "polite");
+        const selectPage = observationButton("Add all on current page", () => {
+          for (const checkbox of rows.querySelectorAll('input[type="checkbox"]:not(:checked)')) checkbox.click();
+        });
+        const pages = make("div", null, "actions");
+        pages.setAttribute("aria-label", "Destination result pages");
+        pages.append(previous, range, next, selectPage);
+        const list = make("div", null, "element-result");
+        list.id = "destination-scan-results";
+        list.append(scroll, pages);
+
+        const confirmation = make("input"), confirmLabel = make("label");
+        confirmation.type = "checkbox";
+        confirmation.checked = observed.confirmed;
+        confirmation.onchange = () => { observed.confirmed = confirmation.checked; updateSave(); };
+        confirmLabel.append(confirmation, " I reviewed the selected destination controls");
+        const saveControls = observationButton("Save selected destination controls", () => void change(async () => {
+          const selected = observed.candidates.filter(item => item.selected).map(item => ({ id: item.id, name: item.alias.trim() }));
+          if (!observed.confirmed || !selected.length) return;
+          if (sourceDirty() || !page.catalog || JSON.stringify(observed.prefix) !== JSON.stringify(journeyPrefix(page)))
+            throw new Error("The reviewed pages changed. Discover destination controls again before saving.");
+          try {
+            const saved = await postJourney("saveElements", { prefix: observed.prefix, scanId: observed.scanId, selected, confirmed: true });
+            clearJourneyObservation();
+            const catalog = await post("recall", { url: page.destination });
+            useSavedDestinationCatalog(page, catalog, saved.revision);
+            render();
+            status.textContent = "Saved destination controls.";
+          } catch (error) { showJourneyError(error); }
+        }));
+        const count = make("span", null, "muted");
+        count.setAttribute("role", "status");
+        const actions = make("div", null, "actions");
+        actions.append(saveControls, count);
+        results.append(list, confirmLabel, actions);
+
+        function updateSave() {
+          const selected = observed.candidates.filter(item => item.selected).length;
+          count.textContent = `${selected} selected across all pages`;
+          confirmation.disabled = !selected;
+          saveControls.disabled = !selected || !observed.confirmed;
+          selectPage.disabled = !rows.querySelector('input[type="checkbox"]:not(:checked)');
+        }
+        function clearConfirmation() {
+          confirmation.checked = observed.confirmed = false;
+          updateSave();
+        }
+        const paging = paginateDiscoveryRows("destination-scan", item => {
+          const row = make("tr"), selectCell = make("td"), nameCell = make("td");
+          const check = make("input"), caption = make("label"), alias = make("input");
+          check.type = "checkbox";
+          check.checked = item.selected;
+          check.onchange = () => { item.selected = check.checked; clearConfirmation(); };
+          const description = item.description?.text || item.name;
+          caption.append(check, " Select " + description);
+          alias.type = "text";
+          alias.value = item.alias;
+          alias.maxLength = 120;
+          alias.oninput = () => { item.alias = alias.value; clearConfirmation(); };
+          selectCell.append(caption);
+          const aliasLabel = make("label", "Name for " + description);
+          alias.id = aliasLabel.htmlFor = "flow-candidate-" + item.id;
+          nameCell.append(aliasLabel, alias);
+          row.append(selectCell, nameCell, discoveryDescriptionCell(item, alias), ...discoveryElementCells(item));
+          return row;
+        }, updateSave, results);
+        paging.show(observed.candidates);
+        return results;
+      }
+
+
       function updateControls() {
         scope.inert = busy || verifying || controlsNeedRefresh;
         form.inert = busy || verifying || !!journeyRequest;
@@ -8515,20 +8961,26 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           if (step.region && !draft.account) element.append(new Option(areaScope(step.region), scopedTextElement));
           const elementOptions = textCheck ? make("optgroup") : element;
           if (textCheck) elementOptions.label = "Saved controls";
+          const savedElementLabel = item => `${item.name} (${discoveryElementTypes[item.type]})`;
           for (const item of availableElements) {
             const note = item.availabilityNote;
             const usable = choicesFor(item).length && (!browsingSource || item.canReuseAcrossPages);
+            const label = savedElementLabel(item);
             const option = new Option(usable
-              ? item.name + (note ? " (" + note + ")" : "")
-              : item.name + " (unavailable: " + (note || "Interaction not supported yet") + ")", item.id);
+              ? label + (note ? " (" + note + ")" : "")
+              : label + " (unavailable: " + (note || "Interaction not supported yet") + ")", item.id);
             option.disabled = !usable;
             elementOptions.append(option);
           }
-          if (available && sourceUrl !== selectedSource)
-            elementOptions.append(new Option(available.name + " · current selection from " + selectedSource, available.id));
+          if (available && sourceUrl !== selectedSource) {
+            const note = available.availabilityNote;
+            elementOptions.append(new Option(savedElementLabel(available) + (note ? " (" + note + ")" : "") +
+              " · current selection from " + selectedSource, available.id));
+          }
           if (textCheck && availableElements.length) element.append(elementOptions);
           const textElement = step.region ? scopedTextElement : step.target === "heading" ? headingTextElement : pageTextElement;
           element.value = textCheck && !draft.account ? textElement : available?.id ?? "";
+          if (available) element.title = element.selectedOptions[0]?.textContent ?? "";
           if (textCheck) {
             interaction.replaceChildren(new Option("Find text", "find-text"));
             if (isLegacyTextCheck(step)) interaction.append(new Option("Verify new visible text (legacy)", "assert-new-text"));
@@ -8686,6 +9138,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               return "manual-flow-element-" + segment[Math.min(index, segment.length - 1)]?.id;
             }),
           );
+          const editor = make("section", null, "flow-step-detail" + (textCheck ? " manual-flow-assertion" : ""));
           if (textCheck) {
             const scopeLabel = make("label", "Search scope", "manual-flow-field-label manual-flow-search-scope");
             scopeLabel.htmlFor = element.id;
@@ -8697,7 +9150,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             const pageSummary = make("p", runUrl ? `Runs on ${runUrl}` : "Enter the expected destination URL.", "muted manual-flow-target-page");
             pageSummary.id = "manual-flow-target-page-" + step.id;
             element.setAttribute("aria-describedby", pageSummary.id);
-            elementCell.append(pageSummary);
+            const targetContext = make("div", null, "manual-flow-target-context");
+            targetContext.append(pageSummary);
             if (destination) {
               const sourceLabel = make("label", "Saved controls from", "manual-flow-field-label");
               const source = make("select");
@@ -8721,15 +9175,25 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                   $(source.id)?.focus();
                 }
               });
-              elementCell.append(sourceLabel, source);
+              const sourceField = make("div", null, "manual-flow-target-source");
+              sourceField.append(sourceLabel, source);
+              targetContext.append(sourceField);
               if (sourceUrl !== selectedSource && available)
-                elementCell.append(make("p", "Current selection saved from " + selectedSource, "muted manual-flow-target-page"));
+                targetContext.append(make("p", "Current selection saved from " + selectedSource, "muted manual-flow-target-page"));
             } else {
-              elementCell.append(make("p", "Saved controls from " + runUrl, "muted manual-flow-target-page"));
+              targetContext.append(make("p", "Saved controls from " + runUrl, "muted manual-flow-target-page"));
             }
+            editor.append(targetContext);
             elementCell.append(targetLabel);
           }
           elementCell.append(element);
+          if (!textCheck && available) {
+            const details = [discoveryElementTypes[available.type], available.availabilityNote].filter(Boolean).join(" · ");
+            const help = make("p", details, "muted manual-flow-target-page");
+            help.id = "manual-flow-element-help-" + step.id;
+            element.setAttribute("aria-describedby", element.getAttribute("aria-describedby") + " " + help.id);
+            elementCell.append(help);
+          }
           if (step.region) {
             const alias = make("input");
             alias.type = "text";
@@ -8762,7 +9226,6 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             actionCell.append(make("p", "Choose Find text to check here, or return this legacy check to its original position.", "muted"));
           const cell = make("td", null, "flow-detail-cell");
           cell.colSpan = 2;
-          const editor = make("section", null, "flow-step-detail" + (textCheck ? " manual-flow-assertion" : ""));
           const fields = make("div", null, "flow-step-fields");
           if (textCheck) {
             const title = make("h3", `Step ${number} · ${isLegacyTextCheck(step) ? "Legacy text check" : "Find text"}`);

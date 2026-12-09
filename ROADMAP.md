@@ -1,6 +1,6 @@
 # TestLattice roadmap
 
-Updated 8 December 2026.
+Updated 9 December 2026.
 
 TestLattice is developing a complete browser-testing workflow: discover controls, reuse flows, review expectations, run tests, investigate results and maintain tests as applications change. Priorities are dependable execution, understandable evidence and accessible authoring. Approved tests should remain useful without AI.
 
@@ -8,13 +8,12 @@ This roadmap describes direction, not delivery dates. Small releases introduce f
 
 ## Current published release
 
-**v0.3.4 is released.** The experimental multi-page Discovery workflow supports up to six reviewed same-origin page visits in one browser session, including revisits. See the [README](README.md) for the walkthrough and the [changelog](CHANGELOG.md) for release details.
+**v0.3.5 is released.** Named suites share membership across Test Management, New Test, Run Tests and reporting. Each test keeps its exact approved starting URL. Experimental multi-page Discovery supports up to six reviewed same-origin page visits in one browser session, including revisits. See the [README](README.md) for the walkthrough and the [changelog](CHANGELOG.md) for release details.
 
 ## Upcoming release sequence
 
 | Release | Status | Intended outcome |
 | --- | --- | --- |
-| **v0.3.5 — Named suites** | Planned | Introduce named suites and consistent membership across Test Management, New Test, Run Tests and relevant reports. Keep an execution URL per test. |
 | **Later v0.3.x — Composition preview** | Optional POC; number unassigned | Prove a complete build → review → save → execute journey using reusable whole flows. Two compatible flows on one page are the proposed first slice; exact preview scope still needs sizing. |
 | **v0.4.0 — Dependable composed tests and basic GUI** | Planned capability milestone | Select, order and inspect whole-flow components in a simple graphical builder, save an approved test, and execute supported multi-page journeys in one browser session with clear component and step results. |
 
@@ -28,7 +27,7 @@ The first components are **complete saved page flows**, assembled as ordered car
 
 Each approved test preserves the reviewed versions of its flows. Editing a source component does not silently change existing approved tests or previous results. Adopting a newer version requires review.
 
-Components, tests and the editor share a visible selected-suite context. Lists, creation and saving belong to that suite. Current URL-based website grouping is the starting point; later named collections may span multiple URLs. Membership remains separate from component page/state compatibility. Cross-suite reuse needs its own explicit design.
+Components, tests and the editor share a visible selected-suite context. Lists, creation and saving belong to that suite. Current named suites group approved tests from one website origin while keeping the full start URL of each test. Membership remains separate from component page/state compatibility. Cross-suite reuse needs its own explicit design.
 
 ## Authentication and signed-in journeys
 

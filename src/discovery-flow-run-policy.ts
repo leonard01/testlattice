@@ -1,4 +1,5 @@
-import { errors, type BrowserContext, type ElementHandle, type Locator, type Page, type Route } from "playwright";
+import { createHash, randomUUID } from "node:crypto";
+import { errors, type BrowserContext, type ElementHandle, type JSHandle, type Locator, type Page, type Route } from "playwright";
 import { setTimeout as delay } from "node:timers/promises";
 import { readPinnedDiscoveryIdentity } from "./application-discovery.js";
 import type { SavedButtonPosition } from "./discovery-button-position.js";
@@ -10,7 +11,7 @@ export const flowRunMessage = {
   setup: "Could not open the saved page. Check that it is available.",
   navigation: "The flow tried to leave or reload the saved page.",
   transition: "The click did not reach the reviewed destination. Check the expected page and the saved control.",
-  sameSiteNavigation: "This link leads to another page on the same site. Discovery flows stay on the saved page in v0.3. Same-site page navigation is planned for v0.4.",
+  sameSiteNavigation: "This link opens a different page on the same site. End this page with the click, then add Switch page and review the destination URL.",
   missing: "The saved target was not found. Check it in Elements.",
   ambiguous: "The saved target matched more than one element.",
   changed: "The target has changed or cannot be used for this interaction.",
@@ -34,6 +35,7 @@ export const flowRunMessage = {
   elementCapture: "The page could not be scanned within the observation limit.",
   timeout: "The interaction did not finish within the step timeout.",
   action: "The interaction could not complete. Check that the target is available and unobstructed.",
+  pointerIntercepted: "Another element is covering this target. Dismiss the overlay in an earlier step and check that it closed.",
 } as const;
 
 export class DiscoveryRunFailure extends Error {
@@ -53,19 +55,129 @@ export type FlowTarget = Pick<SavedDiscoveryElement, "type" | "identityFingerpri
   timeoutMs?: number;
   targetSourceUrl?: string;
 };
-type FlowTargetWait = { deadline: number; timeoutMs: number; checkPage: () => Promise<void>; signal?: AbortSignal };
+type FlowTargetWait = { deadline: number; timeoutMs: number; checkPage: () => Promise<void>; signal?: AbortSignal; waitForIdentity?: boolean };
+
+function matchesReviewedLinkEntry(entry: string, destination: string) {
+  if (entry === destination) return true;
+  const entryURL = new URL(entry), destinationURL = new URL(destination);
+  const parent = entryURL.pathname.replace(/\/$/, "");
+  return !!parent && entryURL.origin === destinationURL.origin && destinationURL.pathname.startsWith(parent + "/");
+}
+
+const nativeFormEncoding = "application/x-www-form-urlencoded";
+const nativeFormLimit = 16_384;
+
+type AuthoredInput = { form: HTMLFormElement; name: string; value: string };
+type AuthoredInputs = JSHandle<WeakMap<HTMLInputElement | HTMLTextAreaElement, AuthoredInput>>;
+type ReviewedDocumentRequest = { method: "GET" | "POST"; url: string; fingerprint?: string };
+
+async function nativeFormRequest(handle: ElementHandle, url: string, scope: string,
+  destination: string | undefined, authoredInputs?: AuthoredInputs): Promise<ReviewedDocumentRequest | undefined> {
+  const request = await handle.evaluate((node, { url, scope, destination, encoding, limit, sensitiveAutocomplete, authoredInputs }) => {
+    if (!(node instanceof HTMLButtonElement || node instanceof HTMLInputElement) ||
+        node.type !== "submit" || !node.isConnected || node.matches(":disabled") || location.href !== url) return;
+    const form = node.form;
+    const privateSelector = "[data-sensitive],[data-private]";
+    if (!form || form.closest(privateSelector) || node.closest(privateSelector)) return;
+    const action = node.hasAttribute("formaction") ? node.formAction : form.action;
+    const method = node.hasAttribute("formmethod") ? node.formMethod : form.method;
+    const enctype = node.hasAttribute("formenctype") ? node.formEnctype : form.enctype;
+    const target = node.getAttribute("formtarget") || form.getAttribute("target") ||
+      document.querySelector("base[target]")?.getAttribute("target");
+    if ((method !== "get" && method !== "post") || enctype !== encoding ||
+        (target && target.toLowerCase() !== "_self") || document.characterSet !== "UTF-8") return;
+    const actionURL = new URL(action), scopeURL = new URL(scope);
+    if (actionURL.origin !== scopeURL.origin || actionURL.username || actionURL.password ||
+        actionURL.search || actionURL.hash) return;
+    if (method === "get" ? !!destination || action !== scope : action !== (destination ?? url)) return;
+    const extended = method === "get" || !!destination;
+
+    const formFields = Array.from(form.elements);
+    if (formFields.length > 100 || !formFields.includes(node)) return;
+    const sensitive = new RegExp(sensitiveAutocomplete);
+    const fields = new URLSearchParams();
+    // Read the supported successful controls without constructing FormData,
+    // which would fire a second formdata event before the actual browser submit.
+    for (const field of formFields) {
+      if (field.closest(privateSelector) || (field.getAttribute("autocomplete") ?? "").toLowerCase()
+        .split(/\s+/).some(token => sensitive.test(token))) return;
+      if (field instanceof HTMLInputElement && ["password", "file"].includes(field.type)) return;
+      if (field.matches(":disabled")) continue;
+      const name = field.getAttribute("name");
+      if (!name) continue;
+      if (extended && /password|passwd|secret|token|authenticat|credential|credit.?card|api.?key/i.test(name)) return;
+      if (field !== node && (field instanceof HTMLButtonElement ||
+          field instanceof HTMLInputElement && ["button", "reset", "submit"].includes(field.type))) continue;
+      if (field instanceof HTMLInputElement && ["checkbox", "radio"].includes(field.type) && !field.checked) continue;
+      if (field instanceof HTMLSelectElement) {
+        if (field.multiple || field.selectedOptions.length !== 1 || field.selectedOptions[0].matches(":disabled")) return;
+      } else if (field instanceof HTMLTextAreaElement) {
+        const authored = authoredInputs?.get(field);
+        if (!authored || authored.form !== form || authored.name !== name ||
+            authored.value !== field.value || field.wrap === "hard") return;
+      } else if (field !== node && field instanceof HTMLInputElement) {
+        if (field.type === "hidden" && extended) return;
+        if (["hidden", "checkbox", "radio"].includes(field.type)) {
+          // Exact same-page POST retains its existing hidden-field support.
+        } else if (!extended) return;
+        else if (!["number", "range", "date", "time", "datetime-local", "month", "week", "color"].includes(field.type)) {
+          if (!["text", "search", "email", "tel", "url"].includes(field.type)) return;
+          const authored = authoredInputs?.get(field);
+          if (field.value && (!authored || authored.form !== form || authored.name !== name ||
+              authored.value !== field.value)) return;
+        }
+      } else if (field !== node) return;
+      const textarea = field instanceof HTMLTextAreaElement;
+      if (!(textarea || field instanceof HTMLInputElement || field instanceof HTMLButtonElement ||
+          field instanceof HTMLSelectElement)) return;
+      // Native URL-encoded submission converts textarea line endings to CRLF.
+      const value = textarea ? field.value.replace(/\r\n|\r|\n/g, "\r\n") : field.value;
+      if (/[\r\n\u0000]/.test(name) || (textarea ? value.includes("\u0000") : /[\r\n\u0000]/.test(value)) ||
+          name.length + value.length > limit) return;
+      fields.append(name, value);
+    }
+    const encoded = fields.toString();
+    if (encoded.length > limit) return;
+    if (method === "get") {
+      actionURL.search = encoded;
+      return { method: "GET" as const, url: actionURL.href };
+    }
+    return { method: "POST" as const, url: actionURL.href, body: encoded };
+  }, { url, scope, destination, encoding: nativeFormEncoding, limit: nativeFormLimit,
+    sensitiveAutocomplete: sensitiveFlowAutocomplete, authoredInputs });
+  if (!request) return;
+  if (request.method === "GET") return request;
+  return { method: request.method, url: request.url, fingerprint: createHash("sha256").update(request.body).digest("hex") };
+}
 
 export async function restrictFlowPage(context: BrowserContext, page: Page, url: string, timeout: number) {
   let initialRequest = true;
   let blocked = false;
   let activeURL = url;
+  let scopeURL = url;
   let document = Promise.resolve();
-  let transition: { url: string; requested: boolean; committed: boolean; ok: boolean; remaining: () => number } | undefined;
-  async function deliverDocument(route: Route, limit: number, reviewed?: NonNullable<typeof transition>) {
+  type DocumentDelivery = { requested: boolean; committed: boolean; ok: boolean; remaining: () => number; onTimeout?: () => void };
+  type Transition = DocumentDelivery & {
+    url: string; entry: string; redirectVerified: boolean; followingRedirect: boolean; redirectRequested: boolean;
+    canRouteInPlace: boolean; routedInPlace: boolean;
+  };
+  let transition: Transition | undefined;
+  type NativeAction = DocumentDelivery & ReviewedDocumentRequest & { nonce: string; triggered: boolean; timedOut: boolean };
+  let nativeAction: NativeAction | undefined;
+  let actionBinding: string | undefined;
+  let authoredInputs: AuthoredInputs | undefined;
+  async function deliverDocument(route: Route, limit: number, reviewed?: DocumentDelivery) {
     // Playwright may route only the first hop. Inspect the first response
     // without following redirects, including redirects on the approved origin.
-    const response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: limit }).catch(() => undefined);
-    if (!response) return route.abort("failed");
+    let response;
+    try { response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: limit }); }
+    catch (error) {
+      if (reviewed?.onTimeout && (error instanceof errors.TimeoutError || /Timeout \d+ms exceeded/.test(String(error)))) {
+        reviewed.onTimeout();
+        return route.abort("aborted");
+      }
+      return route.abort("failed");
+    }
     try {
       if ((reviewed && !response.ok()) || (response.status() >= 300 && response.status() < 400 && response.headers().location)) {
         blocked = true;
@@ -78,14 +190,40 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
       await response.dispose().catch(() => {});
     }
   }
+  async function inspectReviewedRedirect(route: Route, reviewed: Transition) {
+    let response;
+    try { response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: reviewed.remaining() }); }
+    catch { /* An unavailable alias cannot authorize another request. */ }
+    if (!response) {
+      blocked = true;
+      return route.abort("failed");
+    }
+    try {
+      const location = response.headers().location;
+      reviewed.redirectVerified = !!location && URL.canParse(location, reviewed.entry) &&
+        [301, 302, 303, 307, 308].includes(response.status()) &&
+        new URL(location, reviewed.entry).href === reviewed.url;
+      blocked ||= !reviewed.redirectVerified;
+      // Release the alias without exposing an unchecked redirect chain to Chromium.
+      await route.abort(reviewed.redirectVerified ? "aborted" : "blockedbyclient");
+    } finally {
+      await response.dispose().catch(() => {});
+    }
+  }
+
   context.on("page", unexpected => {
     blocked = true;
     void unexpected.close().catch(() => {});
   });
   page.on("framenavigated", frame => {
     if (frame !== page.mainFrame()) return;
-    if (transition?.requested && !transition.committed && frame.url() === transition.url) transition.committed = true;
-    else if (transition?.committed || frame.url() !== activeURL) blocked = true;
+    void authoredInputs?.dispose().catch(() => {});
+    authoredInputs = undefined;
+    const reviewed = transition ?? nativeAction;
+    if (reviewed?.requested && !reviewed.committed && frame.url() === reviewed.url) reviewed.committed = true;
+    else if (transition?.canRouteInPlace && !transition.requested && !transition.routedInPlace &&
+        frame.url() === transition.url) transition.routedInPlace = true;
+    else if (reviewed?.committed || frame.url() !== activeURL) blocked = true;
   });
   page.on("download", () => { blocked = true; });
   await context.route("**/*", async route => {
@@ -97,12 +235,43 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
       if (frame.page() === page && frame.parentFrame()) return route.abort("blockedbyclient");
       mainDocument = frame === page.mainFrame();
     } catch { /* New windows may request a document before their frame exists. */ }
-    if (mainDocument && request.method() === "GET" && transition && !transition.requested && !blocked &&
-        request.url() === transition.url) {
-      transition.requested = true;
-      const reviewed = transition;
+    let reviewed: DocumentDelivery | undefined;
+    if (mainDocument && !blocked && request.method() === "GET" && transition) {
+      if (!transition.requested && !transition.routedInPlace && request.url() === transition.entry) {
+        if (transition.entry !== transition.url) {
+          transition.requested = true;
+          document = inspectReviewedRedirect(route, transition);
+          return document;
+        }
+        reviewed = transition;
+      } else if (transition.followingRedirect && !transition.redirectRequested && request.url() === transition.url) {
+        transition.redirectRequested = true;
+        reviewed = transition;
+      }
+    } else if (nativeAction?.triggered && !nativeAction.requested && mainDocument && !blocked &&
+        request.method() === nativeAction.method && request.url() === nativeAction.url &&
+        request.isNavigationRequest() && request.resourceType() === "document") {
+      if (nativeAction.method === "GET") reviewed = nativeAction;
+      else {
+        const headers = request.headers();
+        const body = request.postData() ?? "";
+        if (headers.origin === new URL(activeURL).origin &&
+            headers["content-type"]?.split(";")[0].trim().toLowerCase() === nativeFormEncoding &&
+            Buffer.byteLength(body) <= nativeFormLimit &&
+            createHash("sha256").update(body).digest("hex") === nativeAction.fingerprint) reviewed = nativeAction;
+      }
+    }
+    if (reviewed) {
+      reviewed.requested = true;
       try { document = deliverDocument(route, reviewed.remaining(), reviewed); }
-      catch { blocked = true; return route.abort("timedout"); }
+      catch {
+        if (reviewed.onTimeout) {
+          reviewed.onTimeout();
+          return route.abort("aborted");
+        }
+        blocked = true;
+        return route.abort("timedout");
+      }
       return document;
     }
     if (!mainDocument || !initialRequest || request.url() !== url || request.method() !== "GET") {
@@ -120,32 +289,207 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
   }
   return {
     url: () => activeURL,
+    scope: () => scopeURL,
     blocked: () => blocked,
     // The document can finish navigating before its intercepted response is released.
     async settle() { await document.catch(() => {}); },
     check,
-    async follow(destination: string, click: () => Promise<void>, remaining: () => number, source = url) {
+    async rememberTextFill(handle: ElementHandle, value: string) {
+      if (!await handle.evaluate(node => (node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement) && !!node.form)) return;
+      authoredInputs ??= await handle.evaluateHandle(() => new WeakMap<HTMLInputElement | HTMLTextAreaElement, AuthoredInput>());
+      await handle.evaluate((node, { inputs, value }) => {
+        if ((node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement) && node.form && node.isConnected)
+          inputs.set(node, { form: node.form, name: node.name, value: value.replace(/\r\n?/g, "\n") });
+      }, { inputs: authoredInputs, value });
+    },
+    async clickNativeDocument(handle: ElementHandle, type: "button" | "link", click: (timeoutMs?: number) => Promise<void>,
+      remaining: () => number, stepTimeoutMs: number, destination?: string) {
+      const form = type === "button" ? await nativeFormRequest(handle, activeURL, scopeURL, destination, authoredInputs) : undefined;
+      const selfLink = !destination && type === "link" && await handle.evaluate((node, url) =>
+        node instanceof HTMLAnchorElement && node.isConnected && node.href === url, activeURL);
+      if (!form && !selfLink) return false;
       await check();
-      if (activeURL !== source || canonicalDiscoveryPageURL(destination) !== destination || destination === source ||
-          new URL(destination).origin !== new URL(url).origin) throw new DiscoveryRunFailure("transition");
-      const reviewed = { url: destination, requested: false, committed: false, ok: false, remaining };
+      if (!actionBinding) {
+        actionBinding = "__samePageAction" + randomUUID().replaceAll("-", "");
+        await page.exposeBinding(actionBinding, ({ frame }, nonce: string) => {
+          if (frame === page.mainFrame() && nativeAction && nativeAction.nonce === nonce) nativeAction.triggered = true;
+        });
+      }
+      const reviewed: NativeAction = { ...(form ?? { method: "GET", url: activeURL }), nonce: randomUUID(), triggered: false,
+        requested: false, committed: false, ok: false, remaining, timedOut: false, onTimeout: () => { reviewed.timedOut = true; } };
+      const cleanup = await handle.evaluateHandle((node, { binding, nonce, selfLink, url }) => {
+        const grant = (window as unknown as Record<string, (nonce: string) => Promise<void>>)[binding];
+        let clicked = false;
+        const trackClick = (event: MouseEvent) => {
+          clicked = event.isTrusted && event.composedPath().includes(node);
+          if (!selfLink || !clicked || event.defaultPrevented || event.button !== 0 ||
+              event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (!(node instanceof HTMLAnchorElement) || !node.isConnected || node.href !== url || location.href !== url ||
+              node.hasAttribute("download") || node.closest("[data-sensitive],[data-private]")) return;
+          const target = node.target || node.ownerDocument.querySelector("base[target]")?.getAttribute("target");
+          if (!target || target.toLowerCase() === "_self") void grant(nonce).catch(() => {});
+        };
+        const trackSubmit = (event: SubmitEvent) => {
+          if (clicked && event.isTrusted && event.submitter === node) void grant(nonce).catch(() => {});
+        };
+        // Observe link clicks after target handlers so preventDefault can cancel the grant.
+        window.addEventListener("click", trackClick, !selfLink);
+        if (!selfLink) window.addEventListener("submit", trackSubmit, true);
+        return () => {
+          window.removeEventListener("click", trackClick, !selfLink);
+          if (!selfLink) window.removeEventListener("submit", trackSubmit, true);
+        };
+      }, { binding: actionBinding, nonce: reviewed.nonce, selfLink, url: activeURL });
+      nativeAction = reviewed;
+
+      try {
+        await click(remaining());
+        if (blocked) throw new DiscoveryRunFailure(destination ? "transition" : "navigation");
+        if (!reviewed.requested) {
+          if (destination) throw new DiscoveryRunFailure("transition");
+          return true;
+        }
+        await document;
+        remaining();
+        if (!reviewed.ok || blocked) throw new DiscoveryRunFailure("navigation");
+        // A URL wait alone can succeed on the old document because the URL is the same.
+        if (!reviewed.committed) await page.waitForEvent("framenavigated", {
+          predicate: frame => frame === page.mainFrame() && reviewed.committed,
+          timeout: remaining(),
+        });
+        await page.waitForLoadState("domcontentloaded", { timeout: remaining() });
+        remaining();
+        activeURL = reviewed.url;
+        if (destination) scopeURL = destination;
+        await check();
+        return true;
+      } catch (error) {
+        if (reviewed.timedOut) throw discoveryStepTimeout(stepTimeoutMs);
+        if (!blocked && reviewed.requested) remaining();
+        if (!blocked && error instanceof errors.TimeoutError) throw discoveryStepTimeout(stepTimeoutMs);
+        throw error;
+      } finally {
+        nativeAction = undefined;
+        await cleanup.evaluate(stop => stop()).catch(() => {});
+        await cleanup.dispose().catch(() => {});
+      }
+    },
+    async follow(destination: string, click: () => Promise<void>, remaining: () => number, source = url, entry = destination,
+      anchor?: ElementHandle) {
+      await check();
+      const origin = new URL(url).origin;
+      if (scopeURL !== source || canonicalDiscoveryPageURL(destination) !== destination || destination === source ||
+          canonicalDiscoveryPageURL(entry) !== entry || entry === source ||
+          new URL(destination).origin !== origin || new URL(entry).origin !== origin ||
+          !matchesReviewedLinkEntry(entry, destination)) throw new DiscoveryRunFailure("transition");
+      // An exact native anchor can also be handled by the site's router.
+      // Retain the source document and prove the trusted click on that anchor.
+      const clickEvidence = entry === destination && anchor ? await anchor.evaluateHandle((node, { activeURL, destination }) => {
+        if (!(node instanceof HTMLAnchorElement) || node.href !== destination) return null;
+        let accepted = false;
+        const observe = (event: MouseEvent) => {
+          if (event.isTrusted && event.button === 0 && event.composedPath().includes(node) &&
+              node.isConnected && node.href === destination && location.href === activeURL) accepted = true;
+        };
+        window.addEventListener("click", observe, true);
+        return { accepted: () => accepted, remove: () => window.removeEventListener("click", observe, true) };
+      }, { activeURL, destination }) : undefined;
+      const canRouteInPlace = !!await clickEvidence?.evaluate(evidence => evidence !== null);
+      const reviewed: Transition = { url: destination, entry, requested: false, committed: false, ok: false, remaining,
+        redirectVerified: false, followingRedirect: false, redirectRequested: false, canRouteInPlace, routedInPlace: false };
       transition = reviewed;
       try {
         await click();
+        if (entry !== destination) {
+          await document;
+          if (blocked || !reviewed.redirectVerified) throw new DiscoveryRunFailure("transition");
+          reviewed.followingRedirect = true;
+          // The real click received a redirect to this exact reviewed destination.
+          // Issue that GET under the same guard so a second redirect is rejected.
+          await page.goto(destination, { referer: source, waitUntil: "domcontentloaded", timeout: remaining() });
+        }
         if (blocked) throw new DiscoveryRunFailure("transition");
         await page.waitForURL(url => url.href === destination, { waitUntil: "domcontentloaded", timeout: remaining() });
         await document;
         remaining();
-        if (!reviewed.ok || !reviewed.committed || blocked || page.url() !== destination) throw new DiscoveryRunFailure("transition");
-        activeURL = destination;
+        const inPlace = reviewed.routedInPlace && !reviewed.requested &&
+          await clickEvidence?.evaluate(evidence => evidence?.accepted() === true).catch(() => false);
+        if (blocked || page.url() !== destination || (!inPlace && !(reviewed.ok && reviewed.committed)))
+          throw new DiscoveryRunFailure("transition");
+        scopeURL = activeURL = destination;
         await check();
       } catch (error) {
         if (error instanceof DiscoveryRunFailure && error.reason === "timeout" || error instanceof errors.TimeoutError)
           throw error;
         throw new DiscoveryRunFailure("transition");
-      } finally { transition = undefined; }
+      } finally {
+        transition = undefined;
+        await clickEvidence?.evaluate(evidence => evidence?.remove()).catch(() => {});
+        await clickEvidence?.dispose().catch(() => {});
+      }
     },
   };
+}
+
+export async function setFlowCheckbox(handle: ElementHandle, checked: boolean, remaining?: () => number) {
+  const labelHandle = await handle.evaluateHandle((node, checked) => {
+    if (!(node instanceof HTMLInputElement) || node.type !== "checkbox" || node.checked === checked ||
+        node.matches(":disabled") || node.labels?.length !== 1) return null;
+    const label = node.labels[0];
+    if (!label.isConnected || label.control !== node || label.closest('[inert],[aria-disabled="true"],[data-sensitive],[data-private]') ||
+        label.querySelectorAll('a[href],button,select,textarea,input,[contenteditable],[role=button],[role=link]').length !==
+          (label.contains(node) ? 1 : 0)) return null;
+    const bounds = node.getBoundingClientRect();
+    const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+    const coveredByLabel = hit && hit !== node && label.contains(hit);
+    return coveredByLabel || getComputedStyle(node).opacity === "0" ? label : null;
+  }, checked);
+  try {
+    const label = labelHandle.asElement();
+    if (!label) {
+      await handle.setChecked(checked, { timeout: remaining?.() });
+      return;
+    }
+    // A native label activates its associated checkbox with a normal click.
+    // Never click both the label and input or report a pass without the new state.
+    const guard = await handle.evaluateHandle((node, label) => {
+      let blocked = false;
+      const verify = (event: Event) => {
+        if (!event.isTrusted || !event.composedPath().includes(label)) return;
+        if (label instanceof HTMLLabelElement && label.control === node && node.isConnected &&
+            !(node as HTMLElement).matches(":disabled") && !label.closest("[inert],[data-sensitive],[data-private]")) return;
+        blocked = true;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      };
+      const events = ["pointerdown", "mousedown", "click"];
+      for (const event of events) window.addEventListener(event, verify, true);
+      return { blocked: () => blocked, remove: () => events.forEach(event => window.removeEventListener(event, verify, true)) };
+    }, label);
+    try {
+      await label.click({ timeout: remaining?.() });
+      if (await guard.evaluate(state => state.blocked()) || !await handle.evaluate((node, checked) =>
+        node instanceof HTMLInputElement && node.isConnected && node.checked === checked, checked))
+        throw new DiscoveryRunFailure("action");
+    } finally {
+      await guard.evaluate(state => state.remove()).catch(() => {});
+      await guard.dispose().catch(() => {});
+    }
+  } finally { await labelHandle.dispose().catch(() => {}); }
+}
+
+export async function reviewedTransitionEntry(target: ElementHandle | undefined, url: string, destination: string) {
+  if (!target) return destination;
+  const href = await target.evaluate((node, url) => {
+    if (!node.isConnected || location.href !== url) return null;
+    return node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement ? node.href : undefined;
+  }, url);
+  if (href === undefined) return destination;
+  if (!href || canonicalDiscoveryPageURL(href) !== href || new URL(href).origin !== new URL(url).origin ||
+      !matchesReviewedLinkEntry(href, destination)) {
+    throw new DiscoveryRunFailure("transition");
+  }
+  return href;
 }
 
 export async function clickReviewedButtonPosition(page: Page, target: SavedButtonPosition, url: string, remaining: () => number) {
@@ -268,8 +612,15 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
         if (type !== (role === "button" ? "button" : "link") ||
             (link.target && link.target.toLowerCase() !== "_self") || link.hasAttribute("download")) return false;
         const effectiveTarget = link.target || document.querySelector("base[target]")?.getAttribute("target");
-        if (destination) return kind === "click" && link.href === destination &&
-          (!effectiveTarget || effectiveTarget.toLowerCase() === "_self") ? true : "transition" as const;
+        if (destination) {
+          if (kind !== "click" || (effectiveTarget && effectiveTarget.toLowerCase() !== "_self") ||
+              !URL.canParse(link.href)) return "transition" as const;
+          const source = new URL(url), entry = new URL(link.href), expected = new URL(destination);
+          const parent = entry.pathname.replace(/\/$/, "");
+          const reviewedEntry = entry.href === expected.href || !!parent && expected.pathname.startsWith(parent + "/");
+          return reviewedEntry && entry.origin === source.origin && entry.pathname !== source.pathname &&
+            !entry.username && !entry.password && !entry.search && !entry.hash ? true : "transition" as const;
+        }
         if (link.href === url) return true;
         if (kind !== "click" || (effectiveTarget && effectiveTarget.toLowerCase() !== "_self") || !URL.canParse(link.href)) return false;
         const source = new URL(url), targetURL = new URL(link.href);
@@ -315,6 +666,7 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
     }
 
     if (!identityFingerprint) throw new DiscoveryRunFailure("identityMissing");
+    let verified = false;
     while (true) {
       wait.signal?.throwIfAborted();
       await wait.checkPage();
@@ -327,9 +679,27 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
           if (!await pinned.evaluate((node, match) => node === match, found)) throw new DiscoveryRunFailure("identityChanged");
         } finally { await found.dispose(); }
       }
-      const state = pinned ? await unavailable(pinned) : "missing";
+      let state: UnavailableTarget | undefined = "missing";
+      let awaitingIdentity = false;
+      if (pinned) {
+        try {
+          state = await unavailable(pinned);
+          verified = true;
+        } catch (error) {
+          if (verified || !wait.waitForIdentity || !(error instanceof DiscoveryRunFailure) || error.reason !== "identityChanged")
+            throw error;
+          // An explicit predecessor wait can observe the change. Nothing is
+          // actionable until the new, unique fingerprint matches.
+          await pinned.dispose();
+          pinned = undefined;
+          awaitingIdentity = true;
+        }
+      }
       const remaining = wait.deadline - performance.now();
-      if (remaining <= 0) throw discoveryStepTimeout(wait.timeoutMs, state);
+      if (remaining <= 0) {
+        if (awaitingIdentity) throw new DiscoveryRunFailure("identityChanged");
+        throw discoveryStepTimeout(wait.timeoutMs, state);
+      }
       if (pinned && !state) return pinned;
       await delay(Math.min(100, remaining), undefined, { signal: wait.signal });
     }

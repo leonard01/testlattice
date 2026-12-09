@@ -365,10 +365,10 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await button("New Flow").click();
     await flowName.fill("Add sample task");
     await button("Add step").click();
-    await expect(stepElement(1).getByRole("option", { name: "textbox2 (unavailable: Supported non-sensitive text entry not established)" })).toBeDisabled();
-    await expect(stepElement(1).getByRole("option", { name: "textbox3 (unavailable: Supported non-sensitive text entry not established)" })).toBeDisabled();
-    await expect(stepElement(1).getByRole("option", { name: "textbox4 (unavailable: Supported non-sensitive text entry not established)" })).toBeDisabled();
-    await expect(stepElement(1).getByRole("option", { name: "dropdown1", exact: true })).toBeEnabled();
+    await expect(stepElement(1).getByRole("option", { name: "textbox2 (Text field) (unavailable: Supported non-sensitive text entry not established)" })).toBeDisabled();
+    await expect(stepElement(1).getByRole("option", { name: "textbox3 (Text field) (unavailable: Supported non-sensitive text entry not established)" })).toBeDisabled();
+    await expect(stepElement(1).getByRole("option", { name: "textbox4 (Text field) (unavailable: Supported non-sensitive text entry not established)" })).toBeDisabled();
+    await expect(stepElement(1).getByRole("option", { name: "dropdown1 (Dropdown)", exact: true })).toBeEnabled();
     await stepElement(1).selectOption(elementId("textbox1"));
     await expect(stepAction(1).locator("option")).toHaveText(["Choose an interaction", "Enter text", "Clear text"]);
     await stepAction(1).selectOption("fill");
@@ -436,7 +436,7 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await flowName.fill("Edited task flow");
     await button("Add step").click();
     await expect(stepElement(1).locator("option")).toHaveText([
-      "Choose a saved element", "Visible page text", "Visible heading", alternate.elements[0].name,
+      "Choose a saved element", "Visible page text", "Visible heading", alternate.elements[0].name + " (Button)",
     ]);
     await expect(stepElement(1).getByRole("option", { name: "Visible page text" })).toBeEnabled();
     await expect(stepElement(1).getByRole("option", { name: "Visible heading" })).toBeEnabled();
@@ -467,7 +467,7 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await expect(page.locator("#element-saved-status")).toContainText("Edited task flow");
     await expect(page.getByRole("row").filter({ hasText: "Task entry" }).getByRole("alert")).toContainText("Edited task flow");
     await button("Flows").click();
-    await expect(stepElement(2).locator("option:checked")).toHaveText("Task entry");
+    await expect(stepElement(2).locator("option:checked")).toHaveText("Task entry (Text field)");
     expect((await recall()).flows[0]).toEqual(edited);
     page.once("dialog", dialog => dialog.dismiss());
     await button("Delete flow").click();
@@ -492,7 +492,7 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await button("Add step").click();
     await expect(stepElement(1).locator("option", { hasText: "Task entry" })).toHaveCount(0);
     await expect(stepElement(1).locator(`option[value="${elementId("textbox1")}"]`)).toHaveCount(0);
-    await expect(stepElement(1).getByRole("option", { name: "checkbox1", exact: true })).toBeEnabled();
+    await expect(stepElement(1).getByRole("option", { name: "checkbox1 (Checkbox)", exact: true })).toBeEnabled();
     expect(targetRequests).toBe(observedRequests);
     expect(targetAttempts).toEqual([]);
     expect(providerCalls).toBe(0);

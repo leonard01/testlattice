@@ -165,7 +165,9 @@ test("unverified login placeholders are critical blockers, not amber advisory wa
   await page.getByRole("button", {name: "Edit existing test or resume draft"}).click();
   await expect(page.locator("#review-workspace")).toBeVisible();
   await expect(page.locator('#catalog-rows tr[data-record-id="' + loginDraftId + '"]')).toHaveCount(1);
-  await page.locator("#edit-suite").selectOption("http://127.0.0.1:3000");
+  const sourceSuite = page.locator("#edit-suite option").filter({ hasText: "http://127.0.0.1:3000" });
+  await expect(sourceSuite).toHaveCount(1);
+  await page.locator("#edit-suite").selectOption((await sourceSuite.getAttribute("value"))!);
   await page.locator("#edit-script").selectOption(loginDraftId);
   await page.locator('#catalog-rows tr[data-record-id="' + loginDraftId + '"]').getByRole("button",{name:/^Resume /}).click();
   await expect(panel).toBeVisible();
@@ -1546,12 +1548,12 @@ test("Save & Run is disabled for unreviewed drafts and does not run after a save
   await expect(page.locator("#run-status")).toContainText("Select an approved test to execute");
 });
 
-test("Save Draft is discoverable in the Existing Tests picker",async({page})=>{
+test("Save Draft is discoverable in the Test Management picker",async({page})=>{
   await generateFixture(page);
   const beforeDraftCount = (await (await page.request.get(url + "/api/drafts")).json()).drafts.length;
   await page.locator("#step-list .step").first().locator('input[type="checkbox"]').check();
   await page.getByRole("button",{name:"Save Draft",exact:true}).click();
-  await expect(page.locator("#draft-save-status")).toContainText("Available in Existing Tests");
+  await expect(page.locator("#draft-save-status")).toContainText("Available in Test Management");
   await page.locator("#nav-existing").click();
   const records = (await (await page.request.get(url + "/api/drafts")).json()).drafts;
   expect(records).toHaveLength(beforeDraftCount + 1);
@@ -1574,7 +1576,9 @@ test("Save Draft is discoverable in the Existing Tests picker",async({page})=>{
   await expect(page.locator("#review-workspace")).toBeVisible();
   await page.locator('#catalog-status input[value="draft"]').check();
   await expect(page.locator("#catalog-rows tr")).toHaveCount(beforeDraftCount + 1);
-  await page.locator("#edit-suite").selectOption("http://127.0.0.1:3000");
+  const sourceSuite = page.locator("#edit-suite option").filter({ hasText: "http://127.0.0.1:3000" });
+  await expect(sourceSuite).toHaveCount(1);
+  await page.locator("#edit-suite").selectOption((await sourceSuite.getAttribute("value"))!);
   await page.locator("#edit-script").selectOption(id);
   const resume = page.locator('#catalog-rows tr[data-record-id="' + id + '"]').getByRole("button",{name:/^Resume /});
   await expect(resume).toBeEnabled();
@@ -1626,7 +1630,7 @@ test("approved test retains source instructions and Save as New keeps original",
   expect(saved.definition.workingInstructions).toBe(instructions);
 
   await page.getByRole("button", { name: "Choose another test" }).click();
-  await page.getByLabel("Test suite", { exact: true }).selectOption("http://127.0.0.1:3000");
+  await page.getByRole("listbox", { name: "Test suite", exact: true }).selectOption("default:http://127.0.0.1:3000");
   await page.locator("#review-workspace").getByLabel("Test", { exact: true }).selectOption(originalId);
   page.once("dialog", dialog => dialog.accept());
   await page.locator('#catalog-rows tr[data-record-id="' + originalId + '"]').getByRole("button",{name:/^Edit /}).click();

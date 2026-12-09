@@ -2,6 +2,16 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.5] — Named suites and Discovery reliability
+
+- **Test Management** adds named suites. Create and rename a suite, move approved tests, and return tests to their website groups when you delete a suite.
+- **New Test**, **Run Tests** and reporting use the same suite membership. Batches can include ordinary and saved-flow tests, each starting at its own approved URL.
+- **History** and graphs distinguish current membership from the suite name and tests recorded at execution. Changes to membership preserve the original batch.
+- **Discovery** supports separate saves from one scan. Flows show each saved element’s name and type. Destination scans use the same review controls as the initial scan.
+- The deterministic runner handles more native-form and reviewed same-site transitions. Some reviewed switches and large-page text checks still hit compatibility limits.
+
+Run `npm run start:demo` and open [TestLattice](http://127.0.0.1:3100/) to try [named suites](docs/website-test-suites.md) without AI.
+
 ## [0.3.4] — Reviewed multi-page Discovery
 
 - **Switch page** lets an experimental Discovery flow follow reviewed same-origin destinations in one Chromium session. A flow can include up to six page visits, including return visits.
