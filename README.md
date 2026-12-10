@@ -20,7 +20,7 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 | Area | What you can do in v0.3.6 |
 | --- | --- |
-| **Discovery** | Scan named URL Groups, filter found controls, review optional redacted previews and save controls in separate batches. |
+| **Discovery** | Scan named URL Groups (experimental POC), filter found controls, review optional redacted previews and save controls in separate batches. |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
 | **Discovery — Flows** | Construct and save reusable single-page flows or experimental multi-page flows with reviewed same-origin switches. Replay the steps preceding a **Find text** assertion to review visible matches and select a search scope. Keep one working draft while visiting other workspaces. |
 | **Flow verification** | Execute a saved flow directly from Discovery, inspect step outcomes, correct the flow and verify again. |
@@ -56,7 +56,7 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 Requires Node.js **22+**, npm and Playwright Chromium. Run the following in Git Bash on Windows or a shell on macOS/Linux:
 
 ```bash
-git clone --branch v0.3.6 --depth 1 https://github.com/leonard01/testlattice.git
+git clone --branch v0.3.6+url-groups --depth 1 https://github.com/leonard01/testlattice.git
 cd testlattice
 npm ci
 npx playwright install chromium

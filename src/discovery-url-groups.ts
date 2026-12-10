@@ -61,7 +61,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
   elements: ReturnType<typeof createDiscoveryElementStore>) {
   const canUseScan = elements.canUseScan;
   const file = join(root, "discovery-url-groups.json");
-  const live = new Map<string, { report: Report; reviewId?: string; savedCount: number }>();
+  const live = new Map<string, { groupId: string; report: Report; reviewId?: string; savedCount: number }>();
   const liveKey = (groupId: string, address: string, reviewId?: string, observationKey?: string) =>
     reviewId ? reviewId + "|" + groupId + "|" + address : observationKey;
   function currentReport(groupId: string, page: z.infer<typeof storedPage>, reviewId?: string) {
@@ -132,6 +132,16 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
       } else state.groups = state.groups.filter(group => group !== previous);
       state.revision++;
       await write(state);
+      if (previous) {
+        const retained = new Set(state.groups.find(item => item.id === previous.id)?.pages.map(page => page.url));
+        for (const [key, { groupId, report, reviewId }] of live) {
+          if (groupId !== previous.id || !report.url || retained.has(report.url)) continue;
+          live.delete(key);
+          if (reviewId && report.scanId && canUseScan(report.url, report.scanId, reviewId)) {
+            elements.forgetReviewPage(reviewId, report.url);
+          }
+        }
+      }
       return listing(state, parsed.data.reviewId);
     } finally { writing = false; }
   }
@@ -254,7 +264,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
         for (const [key, { report, reviewId }] of live)
           if (!report.url || !report.scanId || !canUseScan(report.url, report.scanId, reviewId)) live.delete(key);
         const key = liveKey(groupId, page.url, reviewId, stored.key);
-        if (key && result.scanId) live.set(key, { report: result, reviewId, savedCount: stored.savedCount });
+        if (key && result.scanId) live.set(key, { groupId, report: result, reviewId, savedCount: stored.savedCount });
         return { report: result, catalogue: listing(state, reviewId) };
       } finally { scanning = false; }
     },

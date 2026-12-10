@@ -429,7 +429,7 @@ test("group previews retain their page ownership, isolate replacement and fail c
   await button(page, "URL Groups").click();
   await page.getByLabel("Saved URL group").selectOption(saved.groups[0].id);
   await captureCheckbox(page).check();
-  await button(page, "Scan all pages").click();
+  await button(page, "Scan group").click();
   await expect(page.getByText("Scan complete. Choose a page to review its elements.", { exact: true })).toBeVisible({ timeout: 20000 });
   const select = (index: number) => button(page, "Review " + pages[index].label + " · " + pages[index].url).click();
   const firstCart = () => page.getByRole("button", { name: "Preview Add to cart", exact: true }).first();
@@ -463,7 +463,7 @@ test("group previews retain their page ownership, isolate replacement and fail c
   await expect(page.getByText("Saved 1 element.", { exact: true })).toBeVisible();
   await expect(firstCart()).toBeEnabled();
   const refreshed = page.waitForResponse(response => response.url().endsWith("/discovery-url-groups/scan"));
-  await button(page, "Rescan selected page").click();
+  await button(page, "Rescan selected URL").click();
   await refreshed;
   await expect(firstCart()).toBeEnabled();
   const replaced = await rig.post("discovery-elements/preview", left.input);

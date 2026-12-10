@@ -38,8 +38,15 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
   async function openGroups() {
     await page.goto(home);
     await btn("Discovery").click();
-    await btn("URL Groups").click();
-    await expect(btn("URL Groups")).toHaveAttribute("aria-pressed", "true");
+    const groupMode = btn("URL Groups");
+    const notice = page.locator("#element-group-poc-notice");
+    await expect(groupMode).toHaveText("URL Groups · POC");
+    await expect(groupMode).toHaveAccessibleDescription(/Element previews may be intermittent/);
+    await expect(notice).toBeHidden();
+    await groupMode.press("Enter");
+    await expect(groupMode).toHaveAttribute("aria-pressed", "true");
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("Experimental proof of concept. Element previews may be intermittent.");
     await expect(field("Page URL")).toBeHidden();
   }
   const selectPage = (name: string, path: string) => btn("Review " + name + " · " + target + path).click();
@@ -56,7 +63,7 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     await field("Page 2 label (optional)").fill("Broken");
     await field("Page 2 URL").fill(home + "/broken");
     await btn("Save group").click();
-    await expect(page.getByRole("alert").filter({ hasText: "five distinct HTTP" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Use URLs from the same website and port." })).toBeVisible();
     await field("Page 2 URL").fill(target + "/broken");
     await page.getByText("Paste URLs", { exact: true }).click();
     await field("One URL per line").fill(target + "/last\n" + target + "/remove-me");
@@ -72,7 +79,7 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     expect((await post("discovery-url-groups/save", { expectedRevision: list.revision, name: "Invalid",
       pages: [{ url: target + "/first" }, { url: home + "/" }] })).status()).toBe(400);
 
-    await btn("Scan all pages").click();
+    await btn("Scan group").click();
     await expect(page.getByText("Scan complete. Choose a page to review its elements.", { exact: true })).toBeVisible({ timeout: 20_000 });
     expect(reached).toEqual(["/first", "/broken", "/last"]);
     await expect(page.getByText(/Blocked · 0 found/)).toBeVisible();
@@ -98,7 +105,7 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     await expect(found.getByRole("checkbox", { name: "Select Save from First", exact: true })).toBeChecked();
     await btn("Single page").click();
     await expect(field("Page URL")).toBeVisible();
-    await expect(btn("Scan all pages")).toBeHidden();
+    await expect(btn("Scan group")).toBeHidden();
     await btn("URL Groups").click();
     await expect(found.getByRole("checkbox", { name: "Select Save from First", exact: true })).toBeChecked();
     await expect(page.getByText("1 selected on First", { exact: true })).toBeVisible();
@@ -187,7 +194,7 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     await field("Appearance").selectOption("light");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await expect(btn("Rescan selected page")).toBeVisible();
+    await expect(btn("Rescan selected URL")).toBeVisible();
     await btn("Flows").click();
     await btn("Elements").click();
     await expect(btn("Save selected elements")).toBeHidden();
@@ -204,16 +211,19 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     await expect(found.getByRole("row", { name: /Save item Visible text/ })).toBeVisible();
     await expect(page.getByText(/This observation is read-only/)).toBeVisible();
     expect(reached).toEqual(["/first", "/broken", "/last"]);
-    await btn("Rescan selected page").click();
+    await btn("Rescan selected URL").click();
     await expect(found.getByRole("checkbox", { name: "Select button4", exact: true })).toBeEnabled({ timeout: 15_000 });
     expect(reached).toEqual(["/first", "/broken", "/last", "/last"]);
 
     const firstStarted = new Promise<void>(resolve => { enter = resolve; });
-    await btn("Scan all pages").click();
+    const finalScan = page.waitForResponse(response => response.url().endsWith("/api/discovery-url-groups/scan") &&
+      response.request().postDataJSON().url === target + "/first");
+    await btn("Scan group").click();
     await firstStarted;
     await expect(page.getByText("Scanning 1 of 3 · First", { exact: true })).toBeVisible();
     await btn("Cancel remaining scans").click();
     release?.();
+    expect((await finalScan).ok()).toBe(true);
     await expect(page.getByText("Remaining scans cancelled.", { exact: true })).toBeVisible();
     expect(reached).toEqual(["/first", "/broken", "/last", "/last", "/first"]);
 
@@ -223,6 +233,136 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     await expect(page.getByText("URL group deleted.", { exact: true })).toBeVisible();
     expect((await recall("/first")).elements).toHaveLength(4);
   } finally { release?.(); await Promise.all([close(review), close(fixture)]); await rm(root, { recursive: true, force: true }); }
+});
+
+test("URL membership edits preserve active reviews, release removed scan slots and scan only added URLs", async ({ page, browser, request }) => {
+  test.setTimeout(75_000);
+  const visits: string[] = [];
+  const fixture = createServer((req, res) => {
+    if (req.url === "/favicon.ico") { res.writeHead(204).end(); return; }
+    visits.push(req.url!);
+    res.end('<!doctype html><a href="/register">Register</a><button id="save">Save item</button>');
+  });
+  const target = await listen(fixture);
+  const root = await mkdtemp(join(tmpdir(), "url-group-membership-"));
+  const review = await createReviewServer(root, browser, async () => { throw Error("Unexpected AI call"); });
+  const home = await listen(review);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const reviewPage = (path: string) => button("Review " + target + path);
+  const scanResponse = (path: string) => page.waitForResponse(response =>
+    response.url().endsWith("/api/discovery-url-groups/scan") && response.request().postDataJSON().url === target + path);
+  const confirmNew = field("I confirm each selected control is new");
+  const add = () => button("Add URL to group").click();
+  const remove = async (position: number) => {
+    await button("Edit group").click();
+    await button("Remove page " + position).click();
+    await button("Save group").click();
+    await expect(page.getByText("URL group saved.", { exact: true })).toBeVisible();
+  };
+  try {
+    const originalPages = ["/first", "/second", "/third", "/fourth"];
+    const seeded = await request.post(home + "/api/discovery-url-groups/save", { data: {
+      name: "Existing group", expectedRevision: 0, pages: originalPages.map(path => ({ url: target + path })),
+    } });
+    expect(seeded.ok()).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await page.goto(home);
+    await button("Discovery").click();
+    await button("URL Groups").click();
+    await field("Saved URL group").selectOption({ label: "Existing group" });
+    const groupScans = originalPages.map(scanResponse);
+    await button("Scan group").click();
+    expect((await Promise.all(groupScans)).every(response => response.ok())).toBe(true);
+    await expect(page.getByText(/Scan complete/)).toBeVisible();
+    await reviewPage("/first").click();
+    const description = page.getByRole("row", { name: /Register/ }).locator(".discovery-description-text");
+    await expect(description).toBeVisible();
+    expect(await description.evaluate(node => {
+      const range = document.createRange();
+      range.selectNode(node.firstChild!);
+      return range.getClientRects().length;
+    })).toBe(1);
+    const suggestion = page.getByRole("row", { name: /Register/ }).getByRole("button", { name: "Use suggested name", exact: true });
+    expect((await suggestion.boundingBox())!.y).toBeGreaterThanOrEqual((await description.boundingBox())!.y + (await description.boundingBox())!.height);
+    await suggestion.press("Enter");
+    await expect(field("Rename link1")).toHaveValue("Register");
+    await field("Select Register").check();
+    await button("Save selected elements").click();
+    await expect(page.getByText("Saved as Register", { exact: true })).toBeVisible();
+
+    await add();
+    const dialog = page.getByRole("dialog", { name: "Add URLs to group" });
+    await expect(field("Page 1 URL")).toBeFocused();
+    await expect(field("Scan newly added URLs immediately")).not.toBeChecked();
+    await field("Page 1 URL").fill(target + "/first");
+    await button("Add to group").click();
+    await expect(dialog.getByRole("alert")).toContainText("This URL is already in the group");
+    await expect(field("Page 1 URL")).toHaveValue(target + "/first");
+    await field("Page 1 URL").fill("not an HTTP URL");
+    await button("Add to group").click();
+    await expect(dialog.getByRole("alert")).toContainText("Enter an HTTP or HTTPS page URL");
+    await button("Cancel").click();
+    await expect(page.getByRole("heading", { name: "Group URLs (4)" })).toBeVisible();
+    expect(visits).toEqual(originalPages);
+
+    await add();
+    await dialog.getByText("Paste URLs", { exact: true }).click();
+    await field("One URL per line").fill(target + "/cart\n" + target + "/too-many");
+    await button("Add pasted URLs").click();
+    await expect(dialog.getByRole("alert")).toContainText("exceed the five-URL group limit");
+    await field("One URL per line").fill(target + "/cart");
+    await button("Add pasted URLs").click();
+    await button("Add to group").click();
+    await expect(reviewPage("/cart")).toContainText("Not scanned");
+    await expect(page.locator("#element-group-page-url")).toHaveText(target + "/first");
+    expect(visits).toEqual(originalPages);
+    await reviewPage("/cart").click();
+    const cartScan = scanResponse("/cart");
+    await button("Scan selected URL").click();
+    expect((await cartScan).ok()).toBe(true);
+    await expect(field("Select button1")).toBeEnabled();
+    expect(visits).toEqual([...originalPages, "/cart"]);
+
+    await reviewPage("/second").click();
+    await field("Rename button1").fill("Second page draft");
+    await field("Rename button1").press("Tab");
+    await field("Select Second page draft").check();
+    await remove(1);
+    await add();
+    await field("Page 1 URL").fill(target + "/new");
+    await field("Scan newly added URLs immediately").check();
+    const newScan = scanResponse("/new");
+    await button("Add and scan").click();
+    expect((await newScan).ok()).toBe(true);
+    await expect(page.getByText(/URLs added to this group. Scan complete/)).toBeVisible();
+    await expect(page.locator("#element-group-page-url")).toHaveText(target + "/second");
+    await expect(field("Select Second page draft")).toBeChecked();
+    await button("Save selected elements").click();
+    await expect(page.getByText("Saved as Second page draft", { exact: true })).toBeVisible();
+    expect(visits).toEqual([...originalPages, "/cart", "/new"]);
+    await reviewPage("/new").click();
+    await expect(field("Select button1")).toBeEnabled();
+    await remove(5);
+    await expect(page.locator("#element-group-page-url")).toHaveText(target + "/second");
+
+    await add();
+    await field("Page 1 URL").fill(target + "/first");
+    await button("Add to group").click();
+    await expect(reviewPage("/first")).toContainText("Not scanned");
+    await reviewPage("/first").click();
+    await expect(page.getByRole("table", { name: "Saved elements" })).toContainText("Register");
+    await expect(page.getByRole("table", { name: "Discovered elements" })).toBeHidden();
+    expect(visits).toEqual([...originalPages, "/cart", "/new"]);
+    const firstScan = scanResponse("/first");
+    await button("Scan selected URL").click();
+    expect((await firstScan).ok()).toBe(true);
+    await field("Select button1").check();
+    await confirmNew.check();
+    await button("Save selected elements").click();
+    await expect(page.getByText("Saved as button1", { exact: true })).toBeVisible();
+    expect(visits).toEqual([...originalPages, "/cart", "/new", "/first"]);
+  } finally { await Promise.all([close(review), close(fixture)]); await rm(root, { recursive: true, force: true }); }
 });
 
 test("Found elements filters the entire inventory and saves only the selected identities", async ({ page, browser, request }) => {

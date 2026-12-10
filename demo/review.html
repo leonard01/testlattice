@@ -430,18 +430,25 @@
     .discovery-scan-mode button[aria-pressed="true"], .discovery-group-pages button[aria-current="page"] {
       background:var(--ui-accent-surface); border-color:var(--ui-primary); color:var(--ui-link);
     }
-    #element-review-layout[data-group-mode] { display:grid; grid-template-columns:minmax(12rem,16rem) minmax(0,1fr); gap:16px; align-items:start; }
-    .discovery-group-pane, [data-group-mode] .discovery-page-review {
+    .discovery-group-panel, [data-group-mode] .discovery-page-review {
       min-width:0; border:1px solid var(--ui-border); border-radius:var(--ui-radius); padding:12px; overflow-wrap:anywhere;
     }
-    .discovery-group-pane { background:var(--ui-raised); }
+    .discovery-group-panel { margin-block:10px 14px; background:var(--ui-raised); }
     .discovery-page-review { min-width:0; }
-    .discovery-group-pane > label:first-child, .discovery-group-pages, #element-group-page-context h3 { margin:0; }
-    .discovery-group-pages { display:grid; gap:6px; list-style:none; padding:0; }
-    .discovery-group-pages button { display:grid; gap:3px; width:100%; min-width:0; text-align:left; overflow-wrap:anywhere; }
+    .discovery-group-toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; }
+    .discovery-group-picker { flex:1 1 18rem; min-width:0; }
+    .discovery-group-picker label, .discovery-group-url-heading h3, #element-group-page-context h3 { margin:0; }
+    .discovery-group-toolbar .actions, .discovery-group-url-heading .actions { margin:0; }
+    .discovery-group-url-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:12px 0 6px; }
+    .discovery-group-pages { display:grid; gap:4px; list-style:none; margin:0; padding:4px; max-height:14rem; overflow:auto; }
+    .discovery-group-pages button { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px 12px;
+      width:100%; min-width:0; min-height:36px; padding:6px 10px; text-align:left; overflow-wrap:anywhere; }
+    .discovery-group-page-label { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 8px; }
     .discovery-group-pages button span { font-size:.84rem; font-weight:500; }
     #element-group-page-context p { margin:4px 0; }
-    #element-group-page-context { padding-bottom:10px; border-bottom:1px solid var(--ui-border); }
+    #element-group-page-header { padding-bottom:10px; border-bottom:1px solid var(--ui-border); }
+    #element-group-page-actions { align-items:center; }
+    #element-group-page-actions .discovery-preview-option { margin:0; }
     .discovery-page-review[data-no-group-page] > :not(#element-group-page-header) { display:none; }
     .discovery-group-share-entry { margin-top:12px; padding:10px 12px; border:1px solid var(--ui-border);
       border-radius:var(--ui-radius); background:var(--ui-raised); }
@@ -452,9 +459,6 @@
     .discovery-group-url-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto; align-items:end; gap:8px; }
     .discovery-group-dialog details { margin-top:12px; }
     .discovery-group-error, #element-save-status[data-error] { color:var(--ui-danger); }
-    [data-group-mode] .discovery-results-table td.element-description:has(.discovery-suggested-name) { min-width:10rem; }
-    [data-group-mode] .discovery-suggested-name { display:grid; justify-items:start; gap:4px; }
-    @media (max-width:960px) { #element-review-layout[data-group-mode] { grid-template-columns:minmax(0,1fr); } }
     @media (max-width:540px) {
       .discovery-group-url-row { grid-template-columns:minmax(0,1fr); gap:0; padding-bottom:8px; border-bottom:1px solid var(--ui-border); }
       .discovery-group-url-row button { justify-self:start; margin-top:6px; }
@@ -641,6 +645,10 @@
     .discovery-description-content { display:flex; align-items:center; gap:10px; }
     .discovery-description-text { min-width:0; }
     .discovery-suggested-name { flex:none; margin-inline-start:auto; }
+    [data-group-mode] .element-table-scroll .discovery-results-table td.element-description { min-width:12rem; }
+    [data-group-mode] .discovery-description-content { flex-direction:column; align-items:flex-start; gap:4px; }
+    [data-group-mode] .discovery-suggested-name { margin-inline-start:0; }
+    [data-group-mode] .element-table-scroll .discovery-results-table td:last-child { min-width:8rem; white-space:normal; }
     .discovery-observed-state { display:flex; flex-wrap:wrap; gap:5px; }
     .discovery-state-badge { display:inline-flex; align-items:center; gap:5px; min-height:26px; padding:3px 7px; border:1px solid var(--ui-border);
       border-radius:6px; background:var(--ui-raised); color:var(--ui-text); font-weight:600; line-height:1.2; white-space:nowrap; }
@@ -836,36 +844,44 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <div id="element-discovery">
         <div id="element-scan-mode" class="actions discovery-scan-mode" role="group" aria-label="Discovery scan mode">
           <button type="button" id="element-mode-single" class="secondary" aria-pressed="true">Single page</button>
-          <button type="button" id="element-mode-group" class="secondary" aria-pressed="false">URL Groups</button>
+          <button type="button" id="element-mode-group" class="secondary" aria-pressed="false" aria-label="URL Groups" aria-describedby="element-group-poc-notice">URL Groups · POC</button>
         </div>
         <label class="discovery-preview-option"><input type="checkbox" id="element-preview-enabled"> Capture previews for this public or synthetic page</label>
         <div id="element-review-layout">
-          <aside id="element-url-groups" class="discovery-group-pane" aria-label="URL group controls" hidden>
-            <label for="element-group-select">Saved URL group</label>
-            <select id="element-group-select"><option value="">Choose a group</option></select>
-            <div class="actions">
-              <button type="button" id="element-group-new" class="secondary">New group</button>
-              <button type="button" id="element-group-manage" class="secondary">Edit group</button>
+          <section id="element-url-groups" class="discovery-group-panel" aria-label="URL group controls" hidden>
+            <p id="element-group-poc-notice" class="muted"><strong>Experimental proof of concept.</strong> Element previews may be intermittent. Review the intended controls before saving.</p>
+            <div class="discovery-group-toolbar">
+              <div class="discovery-group-picker">
+                <label for="element-group-select">Saved URL group</label>
+                <select id="element-group-select"><option value="">Choose a group</option></select>
+              </div>
+              <div class="actions">
+                <button type="button" id="element-group-scan">Scan group</button>
+                <button type="button" id="element-group-cancel" class="secondary" hidden>Cancel remaining scans</button>
+                <button type="button" id="element-group-new" class="secondary">New group</button>
+                <button type="button" id="element-group-manage" class="secondary">Edit group</button>
+              </div>
             </div>
-            <div class="actions">
-              <button type="button" id="element-group-scan">Scan all pages</button>
-              <button type="button" id="element-group-cancel" class="secondary" hidden>Cancel remaining scans</button>
+            <div id="element-group-members" hidden>
+              <div class="discovery-group-url-heading">
+                <h3 id="element-group-urls-heading">Group URLs</h3>
+                <button type="button" id="element-group-add-urls" class="secondary" aria-label="Add URL to group">+ Add URL</button>
+              </div>
+              <ul id="element-group-results" class="discovery-group-pages" aria-labelledby="element-group-urls-heading"></ul>
             </div>
             <p id="element-group-status" role="status"></p>
-            <ul id="element-group-results" class="discovery-group-pages" aria-label="URL group pages"></ul>
-            <p class="muted">Group scans open each URL directly. In Flows, use Rescan to find controls that appear after a step.</p>
-          </aside>
+          </section>
           <div id="element-page-review" class="discovery-page-review">
             <div id="element-group-page-header" hidden>
-              <div id="element-group-page-context" class="catalog-heading" hidden>
-                <div>
-                  <h3 id="element-group-page-name" tabindex="-1"></h3>
-                  <p id="element-group-page-url" class="muted"></p>
-                  <p id="element-group-page-state" class="muted"></p>
-                </div>
-                <button type="button" id="element-group-rescan" class="secondary">Rescan selected page</button>
+              <div id="element-group-page-context" hidden>
+                <h3 id="element-group-page-name" tabindex="-1"></h3>
+                <p id="element-group-page-url" class="muted"></p>
+                <p id="element-group-page-state" class="muted"></p>
               </div>
               <p id="element-group-page-empty" class="muted"></p>
+              <div id="element-group-page-actions" class="actions">
+                <button type="button" id="element-group-rescan" class="secondary" hidden>Scan selected URL</button>
+              </div>
             </div>
             <form id="element-scan-form">
               <label for="element-scan-url">Page URL</label>
@@ -964,11 +980,17 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           </div>
         </div>
         <dialog id="element-group-editor" class="discovery-group-dialog" aria-labelledby="element-group-editor-heading">
-          <h3 id="element-group-editor-heading">New URL group</h3>
-          <form id="element-group-form">
+          <div class="catalog-heading">
+            <h3 id="element-group-editor-heading">New URL group</h3>
+            <button type="button" id="element-group-dialog-close" class="secondary" aria-label="Close group editor">Close</button>
+          </div>
+          <form id="element-group-form" novalidate>
             <fieldset id="element-group-fields">
-              <label for="element-group-name">Group name</label>
-              <input id="element-group-name" required maxlength="120" autocomplete="off">
+              <div id="element-group-name-field">
+                <label for="element-group-name">Group name</label>
+                <input id="element-group-name" required maxlength="120" autocomplete="off">
+              </div>
+              <p id="element-group-current-name" hidden></p>
               <p id="element-group-guidance" class="muted">Add up to five distinct page URLs from the same website.</p>
               <div id="element-group-page-fields"></div>
               <button type="button" id="element-group-add-page" class="secondary">Add URL</button>
@@ -978,6 +1000,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <textarea id="element-group-pages" rows="4" maxlength="11000"></textarea>
                 <button type="button" id="element-group-import" class="secondary">Add pasted URLs</button>
               </details>
+              <label id="element-group-scan-added-option" hidden><input type="checkbox" id="element-group-scan-added"> Scan newly added URLs immediately</label>
+              <p id="element-group-retain-notice" class="muted" hidden>Existing saved elements will be retained.</p>
               <p id="element-group-editor-error" class="discovery-group-error" role="alert"></p>
               <div class="actions">
                 <button type="submit" id="element-group-save">Save group</button>
@@ -7619,6 +7643,8 @@ const elementImageDialog = $("element-image-preview");
         rescan: $("element-group-rescan"), cancel: $("element-group-cancel"), name: $("element-group-name"),
         addresses: $("element-group-pages"), pageFields: $("element-group-page-fields"),
         create: $("element-group-new"), remove: $("element-group-remove"), addPage: $("element-group-add-page"),
+        addUrls: $("element-group-add-urls"), scanAdded: $("element-group-scan-added"), submit: $("element-group-save"),
+        closeEditor: $("element-group-dialog-close"),
         status: $("element-group-status"), results: $("element-group-results"), shared: $("element-group-shared"),
       };
       const groupModes = { single: $("element-mode-single"), group: $("element-mode-group") };
@@ -7630,6 +7656,7 @@ const elementImageDialog = $("element-image-preview");
       const groupDrafts = new Map(), groupScanStates = new Map(), groupSavedCounts = new Map();
       const groupPageLimit = 5;
       let groupCatalogue, editingGroup, activeGroupPage, lastGroupPage, originalGroupNames, singlePageDraft;
+      let addingUrls = false;
       let groupObservedAt, groupRunning = false, cancelGroup = false, groupMode = false;
       let elementReview, reviewGeneration = 0;
       const elementsVisible = () => $("workspace-main").dataset.workspace === "discovery" && !$("element-discovery").hidden;
@@ -7681,8 +7708,9 @@ const elementImageDialog = $("element-image-preview");
         const selectedGroup = groupSelected();
         const locked = busy || groupRunning;
         const hasPage = !!activeGroupPage && activeGroupPage.groupId === selectedGroup?.id;
-        groupControls.select.disabled = groupControls.fields.disabled = groupControls.create.disabled = locked;
+        groupControls.select.disabled = groupControls.fields.disabled = groupControls.create.disabled = groupControls.closeEditor.disabled = locked;
         groupControls.manage.disabled = locked || !selectedGroup;
+        groupControls.addUrls.disabled = locked || !selectedGroup || selectedGroup.pages.length >= groupPageLimit;
         groupControls.scan.disabled = locked || !selectedGroup;
         groupControls.rescan.disabled = groupRecall.disabled = locked || !hasPage;
         groupControls.shared.disabled = locked || !hasPage || !saved?.elements.length;
@@ -7705,6 +7733,8 @@ const elementImageDialog = $("element-image-preview");
           return [status, page.observedAt && page.foundCount + " found", savedCount,
             page.observedAt && !(page === active ? canSave() : page.canSave) && "Read-only"].filter(Boolean).join(" · ");
         }
+        $("element-group-members").hidden = !group;
+        $("element-group-urls-heading").textContent = group ? "Group URLs (" + group.pages.length + ")" : "Group URLs";
         groupControls.results.replaceChildren(...(group?.pages ?? []).map((page, index) => {
           const row = make("li");
           const open = make("button", null, "secondary");
@@ -7716,14 +7746,16 @@ const elementImageDialog = $("element-image-preview");
           const state = make("span", pageStatus(page), "muted");
           state.id = "element-group-row-state-" + index;
           open.setAttribute("aria-describedby", state.id);
-          open.append(make("strong", page.label || caption));
-          if (page.label) open.append(make("span", caption));
-          open.append(state);
+          const label = make("span", null, "discovery-group-page-label");
+          label.append(make("strong", page.label || caption));
+          if (page.label) label.append(make("span", caption));
+          open.append(label, state);
           row.append(open);
           return row;
         }));
         pageReview.toggleAttribute("data-no-group-page", groupMode && !active);
-        groupContext.hidden = !active;
+        groupContext.hidden = groupControls.rescan.hidden = !active;
+        groupControls.rescan.textContent = active?.observedAt ? "Rescan selected URL" : "Scan selected URL";
         $("element-group-share-entry").hidden = !active;
         groupPageEmpty.hidden = !!active;
         if (active) {
@@ -7744,10 +7776,11 @@ const elementImageDialog = $("element-image-preview");
       }
 
       function groupPageRows() { return Array.from(groupControls.pageFields.children); }
+      const groupEditorLimit = () => groupPageLimit - (addingUrls ? groupSelected().pages.length : 0);
 
       function updateGroupPageRows() {
         const rows = groupPageRows();
-        groupControls.addPage.disabled = rows.length >= groupPageLimit;
+        groupControls.addPage.disabled = rows.length >= groupEditorLimit();
         for (const [index, row] of rows.entries()) {
           row.querySelector("[data-page-label]").firstChild.textContent = "Page " + (index + 1) + " label (optional)";
           row.querySelector("[data-page-url]").firstChild.textContent = "Page " + (index + 1) + " URL";
@@ -7785,39 +7818,75 @@ const elementImageDialog = $("element-image-preview");
         return addressInput;
       }
 
-      function editGroup(group) {
+      function editGroup(group, append = false) {
         editingGroup = group?.id;
-        $("element-group-editor-heading").textContent = group ? "Edit URL group" : "New URL group";
+        addingUrls = append;
+        $("element-group-editor-heading").textContent = append ? "Add URLs to group" : group ? "Edit URL group" : "New URL group";
+        $("element-group-name-field").hidden = append;
+        $("element-group-current-name").hidden = !append;
+        $("element-group-current-name").textContent = append ? "Group: " + group.name : "";
+        $("element-group-guidance").textContent = append
+          ? "Available slots: " + groupEditorLimit() + ". Enter distinct page URLs from the same website."
+          : "Add up to five distinct page URLs from the same website.";
         groupControls.name.value = group?.name ?? "";
         groupControls.pageFields.replaceChildren();
-        for (const page of group?.pages ?? [{}]) addGroupPageRow(page);
+        for (const page of append ? [{}] : group?.pages ?? [{}]) addGroupPageRow(page);
+        groupControls.addPage.textContent = append ? "+ Add another URL" : "Add URL";
         groupControls.addresses.value = "";
         $("element-group-bulk").open = false;
         groupEditorError.textContent = "";
-        groupControls.remove.hidden = !group;
+        groupControls.remove.hidden = !group || append;
+        $("element-group-scan-added-option").hidden = $("element-group-retain-notice").hidden = !append;
+        groupControls.scanAdded.checked = false;
+        groupControls.submit.textContent = append ? "Add to group" : "Save group";
         groupControls.editor.showModal();
-        groupControls.name.focus();
+        (append ? groupPageRows()[0].querySelector('input[type="url"]') : groupControls.name).focus();
       }
 
       async function changeGroup(action, fields) {
         if (busy || groupRunning) return;
+        const previous = groupSelected();
+        const scanAdded = addingUrls && groupControls.scanAdded.checked;
+        let group, replacement;
         groupEditorError.textContent = "";
         setBusy(true);
         try {
           const result = await groupPost(action, { expectedRevision: groupCatalogue?.revision ?? 0, ...fields });
-          const group = action === "save" ? result.groups.find(item => item.id === fields.groupId || item.name === fields.name) : undefined;
-          showGroups(result, group?.id ?? "");
-          if (activeGroupPage && (!group || group.id !== activeGroupPage.groupId || !group.pages.some(page => page.url === activeGroupPage.url))) {
+          group = action === "save" ? result.groups.find(item => item.id === fields.groupId || item.name === fields.name) : undefined;
+          for (const page of previous && previous.id === fields.groupId ? previous.pages : []) {
+            if (group?.pages.some(current => current.url === page.url)) continue;
+            const key = pageKey(previous.id, page.url);
+            groupDrafts.delete(key);
+            groupScanStates.delete(key);
+            if (lastGroupPage?.groupId === previous.id && lastGroupPage.url === page.url) lastGroupPage = undefined;
+            if (activeGroupPage?.groupId === previous.id && activeGroupPage.url === page.url) {
+              activeGroupPage = undefined;
+              groupObservedAt = undefined;
+              clearFound();
+              replacement = group?.pages[0];
+            }
+          }
+          if (activeGroupPage && activeGroupPage.groupId !== group?.id) {
             keepGroupDraft();
             activeGroupPage = undefined;
           }
-          groupControls.status.textContent = action === "save" ? "URL group saved." : "URL group deleted.";
+          showGroups(result, group?.id ?? "");
+          groupControls.status.textContent = addingUrls ? "URLs added to this group." :
+            action === "save" ? "URL group saved." : "URL group deleted.";
           groupControls.editor.close();
         } catch (error) { groupEditorError.textContent = error.message || "Could not change URL groups."; }
         finally {
           setBusy(false);
           renderGroupPages();
-          if (!groupControls.editor.open) (action === "remove" ? groupControls.create : groupControls.select).focus();
+          if (!groupControls.editor.open) {
+            (action === "remove" ? groupControls.create :
+              addingUrls && !groupControls.addUrls.disabled ? groupControls.addUrls : groupControls.select).focus();
+          }
+        }
+        if (replacement) await openGroupPage(group.id, replacement.url, true);
+        if (scanAdded && group) {
+          const oldUrls = new Set(previous.pages.map(page => page.url));
+          await scanGroupPages(group, group.pages.filter(page => !oldUrls.has(page.url)), { scanAdded: true });
         }
       }
       async function openGroupPage(groupId, address, focusReview = false) {
@@ -7857,7 +7926,7 @@ const elementImageDialog = $("element-image-preview");
         }
       }
 
-      async function scanGroupPages(group, pages, replaceReview = false) {
+      async function scanGroupPages(group, pages, { replaceReview = false, scanAdded = false } = {}) {
         if (!group || !pages.length || busy || groupRunning) return;
         keepGroupDraft();
         const pendingEdits = pages.some(page => {
@@ -7870,7 +7939,8 @@ const elementImageDialog = $("element-image-preview");
         cancelGroup = false;
         for (const page of pages) groupScanStates.set(pageKey(group.id, page.url), "Pending");
         setBusy(true);
-        let failure = "";
+        let failure = "", unavailable = false;
+        const addedStatus = scanAdded ? "URLs added to this group. " : "";
         try {
           const review = replaceReview || elementReview?.groupId !== group.id ? await beginReview(group.id) : elementReview;
           if (!review) return;
@@ -7878,10 +7948,11 @@ const elementImageDialog = $("element-image-preview");
             const key = pageKey(group.id, page.url);
             if (cancelGroup || elementReview !== review) { groupScanStates.set(key, "Cancelled"); continue; }
             groupScanStates.set(key, "Scanning");
-            groupControls.status.textContent = "Scanning " + (index + 1) + " of " + pages.length + " · " + (page.label || page.url);
+            groupControls.status.textContent = addedStatus + "Scanning " + (index + 1) + " of " + pages.length + " · " + (page.label || page.url);
             renderGroupPages();
             try {
-              const { catalogue } = await groupPost("scan", { groupId: group.id, url: page.url, capturePreview: capturePreview.checked });
+              const { catalogue, report } = await groupPost("scan", { groupId: group.id, url: page.url, capturePreview: capturePreview.checked });
+              unavailable ||= report.status === "blocked" || report.status === "unavailable" || !report.requestedPageMatched;
               groupDrafts.delete(key);
               groupScanStates.delete(key);
               showGroups(catalogue, group.id);
@@ -7890,11 +7961,12 @@ const elementImageDialog = $("element-image-preview");
               failure = error.message || "Could not scan this group page.";
             }
           }
-          if (cancelGroup) groupControls.status.textContent = "Remaining scans cancelled.";
-          else groupControls.status.textContent = failure ? "Scan finished with errors. " + failure :
-            "Scan complete. Choose a page to review its elements.";
+          groupControls.status.textContent = addedStatus + (cancelGroup ? "Remaining scans cancelled." :
+            failure ? "Scan finished with errors. " + failure :
+              scanAdded && unavailable ? "Some added URLs could not be fully scanned. Select a URL to review its status and scan it again." :
+                "Scan complete. Choose a page to review its elements.");
         } catch (error) {
-          groupControls.status.textContent = error.message || "Could not start the Elements review.";
+          groupControls.status.textContent = addedStatus + (error.message || "Could not start the Elements review.");
         } finally {
           groupRunning = false;
           setBusy(false);
@@ -7970,6 +8042,8 @@ const elementImageDialog = $("element-image-preview");
         groupLayout.toggleAttribute("data-group-mode", enabled);
         groupControls.section.hidden = $("element-group-page-header").hidden = !enabled;
         $("element-scan-form").hidden = enabled;
+        if (enabled) $("element-group-page-actions").append(capturePreview.closest("label"));
+        else $("element-scan-mode").after(capturePreview.closest("label"));
         addPage.textContent = enabled ? "Select all shown" : "Add all on current page";
         if (enabled) {
           singlePageDraft = { address: url.value, scan, scanPreview, foundElements, selected: [...selected], readable, saved,
@@ -8016,7 +8090,11 @@ const elementImageDialog = $("element-image-preview");
       };
       groupControls.manage.onclick = () => editGroup(groupSelected());
       groupControls.create.onclick = () => editGroup(undefined);
-      $("element-group-close").onclick = () => groupControls.editor.close();
+      groupControls.addUrls.onclick = () => editGroup(groupSelected(), true);
+      groupControls.scanAdded.onchange = () => {
+        groupControls.submit.textContent = groupControls.scanAdded.checked ? "Add and scan" : "Add to group";
+      };
+      groupControls.closeEditor.onclick = $("element-group-close").onclick = () => groupControls.editor.close();
       groupControls.editor.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
       groupControls.addPage.onclick = () => addGroupPageRow().focus();
       $("element-group-import").onclick = () => {
@@ -8024,8 +8102,8 @@ const elementImageDialog = $("element-image-preview");
         if (!addresses.length) return;
         const rows = groupPageRows();
         const empty = rows.filter(row => Array.from(row.querySelectorAll("input")).every(input => !input.value.trim()));
-        if (rows.length - empty.length + addresses.length > groupPageLimit) {
-          groupEditorError.textContent = "Add up to five page URLs. Remove a row before adding more.";
+        if (rows.length - empty.length + addresses.length > groupEditorLimit()) {
+          groupEditorError.textContent = "These rows would exceed the five-URL group limit. Remove a row or paste fewer URLs.";
           return;
         }
         for (const row of empty) row.remove();
@@ -8037,20 +8115,39 @@ const elementImageDialog = $("element-image-preview");
       };
       $("element-group-form").onsubmit = event => {
         event.preventDefault();
-        const pages = groupPageRows().map(row => {
+        groupEditorError.textContent = "";
+        const name = groupControls.name.value.trim();
+        if (!name) {
+          groupEditorError.textContent = "Enter a group name.";
+          groupControls.name.focus();
+          return;
+        }
+        const pages = addingUrls ? groupSelected().pages.map(({ url, label }) => ({ url, label })) : [];
+        for (const row of groupPageRows()) {
           const [labelInput, address] = row.querySelectorAll("input");
           const raw = address.value.trim(), label = labelInput.value.trim();
-          let url = raw;
-          if (!/[?#\\\s]/.test(raw)) { try { url = new URL(raw).href; } catch {} }
-          return { url, ...(label && { label }) };
-        });
-        void changeGroup("save", { groupId: editingGroup, name: groupControls.name.value.trim(), pages });
+          const authority = /^https?:\/\/([^/?#]+)/i.exec(raw)?.[1];
+          let parsed;
+          if (authority && !authority.includes("@") && !/[?#\\\s\u0000-\u001f\u007f]/.test(raw)) {
+            try { parsed = new URL(raw); } catch { /* Report the invalid URL next to the form. */ }
+          }
+          const error = !parsed || parsed.href.length > 2048 ? "Enter an HTTP or HTTPS page URL without sign-in information, a query, or a fragment." :
+            pages.some(page => page.url === parsed.href) ? "This URL is already in the group. Enter a different page URL." :
+              pages.length && parsed.origin !== new URL(pages[0].url).origin ? "Use URLs from the same website and port." : "";
+          if (error) {
+            groupEditorError.textContent = error;
+            address.focus();
+            return;
+          }
+          pages.push({ url: parsed.href, ...(label && { label }) });
+        }
+        void changeGroup("save", { groupId: editingGroup, name, pages });
       };
       groupControls.remove.onclick = () => {
         if (editingGroup && window.confirm("Delete this URL group? Saved elements and flows stay available."))
           void changeGroup("remove", { groupId: editingGroup, confirmed: true });
       };
-      groupControls.scan.onclick = () => { const group = groupSelected(); if (group) void scanGroupPages(group, group.pages, true); };
+      groupControls.scan.onclick = () => { const group = groupSelected(); if (group) void scanGroupPages(group, group.pages, { replaceReview: true }); };
       groupControls.rescan.onclick = () => {
         const group = groupSelected();
         if (group && activeGroupPage?.groupId === group.id)
