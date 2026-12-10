@@ -6,9 +6,38 @@ TestLattice v0.3.6 is a local, Playwright-powered browser testing proof of conce
 
 **No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
 
-[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#036--discovery-groups-and-target-review)
+[DemoQA walkthrough](#walkthrough-a-three-page-demoqa-test) · [Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Local task-list tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#036--discovery-groups-and-target-review)
 
 > TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
+
+## Walkthrough: a three-page DemoQA test
+
+Start at the [DemoQA home page](https://demoqa.com/), follow **Elements → Web Tables**, then click **Add**. The test passes when it finds the exact text `Registration Form` in the dialog that opens. The test ends there, before any record is created. If this is your first run, follow the [quick start](#quick-start) and open TestLattice.
+
+### Scan the three pages as a group
+
+1. Open **Discovery → Elements → URL Groups · POC**. Choose **New group**, name it `DemoQA web tables`, add the three URLs below and click **Save group**.
+2. Select the saved group, enable **Capture previews for this public or synthetic page**, then click **Scan group**. When the scan finishes, select each URL under **Group URLs** to see its own **Found elements**.
+3. For each page, find the control in the table below. Open its preview when available, check its label and type, then select the row, choose **Use suggested name** and click **Save selected elements**. If a preview is unavailable, the row still shows the control description.
+
+| URL to add | Control to save | What it does |
+| --- | --- | --- |
+| `https://demoqa.com/` | **Elements** (link) | Opens the Elements section |
+| `https://demoqa.com/elements` | **Web Tables** (link) | Opens the table |
+| `https://demoqa.com/webtables` | **Add** (button) | Opens the registration dialog |
+
+### Build and verify the journey
+
+1. In **Discovery → Flows**, open `https://demoqa.com/` with **Create/Edit Flows**, choose **New Flow** and name it `DemoQA open registration`. Add a **Click** step using the saved **Elements** link.
+2. Choose **Switch page**. Enter `https://demoqa.com/elements` as the **Expected destination URL**, click **Save flow**, then **Review destination → Run and review**. Check that the click reached that exact URL. Use **Recall destination controls** if you need to load the controls saved by the group scan.
+3. On the Elements page, add **Web Tables → Click**. Add a second **Switch page** to `https://demoqa.com/webtables`. Save and review this destination the same way.
+4. On the Web Tables page, add **Add → Click**, then **Visible page text → Find text** with the exact expected text `Registration Form`. Click **Save flow → Verify with test run**. Check both page switches and the final text assertion in the result.
+
+### Approve, run and inspect the test
+
+In **New Test**, enter `DemoQA registration dialog` as the test name and `https://demoqa.com/` as the **Application URL**. Choose **Use saved flow**, select `DemoQA open registration` and click **Generate draft**. Review the two destinations and the expected dialog text, then choose **Approve all steps → Save Test**.
+
+In **Run Tests**, choose the DemoQA website and `DemoQA registration dialog`, then click **Run selected test**. Open **Results** to check the recorded verdict for the final assertion. You can reopen that same run under **Reports → Test Execution History**.
 
 ## Watch the TestLattice v0.3.0 demo
 
