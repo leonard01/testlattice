@@ -16,3 +16,5 @@ export function isDiscoveryDemoAttachmentPage(address: string) {
   return url.protocol === "http:" && url.hostname === "127.0.0.1" && url.pathname === discoveryDemoAttachment.page &&
     !url.username && !url.password && !url.search && !url.hash;
 }
+
+export const maxDiscoveryAuthoredSteps = 50;

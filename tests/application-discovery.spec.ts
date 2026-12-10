@@ -135,6 +135,52 @@ test("Elements retains visible controls after a large hidden menu reaches the in
  }finally{await close(site);}
 });
 
+test("a bounded inventory retains late form controls and verifies unique attributes outside the scan window", async ({ browser, page }) => {
+ const effects: string[] = [];
+ let duplicate = false;
+ const site = createServer((req, res) => {
+  const url = new URL(req.url!, "http://fixture.local");
+  if (url.pathname === "/effect") { effects.push(url.searchParams.get("value")!); res.writeHead(204).end(); return; }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.end(`<!doctype html><nav>${Array.from({length: 220}, (_, index) => `<a href="/link-${index}">Navigation ${index}</a>`).join("")}</nav>
+   <main><label for="comments">Comments</label><textarea id="comments" oninput="fetch(\'/effect?value=\'+encodeURIComponent(this.value))"></textarea>
+   <label><input type="radio" name="preference" value="first" data-testid="radio-first" onchange="fetch(\'/effect?value=radio-\'+this.checked)">First choice</label>
+   <button>Caption-only action</button>
+   ${"<span></span>".repeat(discoveryLimits.nodes)}
+   ${duplicate ? ' <textarea id="comments"></textarea><input type="radio" data-testid="radio-first">' : ""}</main>`);
+ });
+ const url = await listen(site) + "/";
+ try {
+  const scan = await scanPageElements(url, browser);
+  expect(scan.status).toBe("partial");
+  expect(scan.elements).toHaveLength(discoveryLimits.controls);
+  expect(scan.limitations).toContain("Inventory limit reached; additional elements may exist.");
+  const comments = scan.elements.find(el => el.description?.text === "Comments")!;
+  const radio = scan.elements.find(el => el.description?.text === "First choice")!;
+  expect(comments.identityFingerprint).toBeTruthy();
+  expect(radio.identityFingerprint).toBeTruthy();
+  expect(scan.elements.find(el => el.description?.text === "Caption-only action")?.identityFingerprint).toBeUndefined();
+  const definition = { schemaVersion: 1, id: "bounded-identities", title: "Reviewed form", version: 1, sourceUrl: url, steps: [
+   { id: "navigate", description: "Open the reviewed page", action: { kind: "navigate", url } },
+   { id: "fill", description: "Fill comments", action: { kind: "fill", target: { by: "css", value: comments.locator.selector }, value: "Synthetic comments" } },
+   { id: "check", description: "Select the first radio", action: { kind: "check", target: { by: "css", value: radio.locator.selector } } },
+  ] };
+  const targets = new Map([["fill", comments], ["check", radio]]);
+  const result = await runDiscoveryFlow(definition, url, targets, browser);
+  expect(result.steps.map(step => step.status)).toEqual(["passed", "passed", "passed"]);
+  expect(effects).toEqual(["Synthetic comments", "radio-true"]);
+  duplicate = true;
+  await page.goto(url);
+  const handle = await page.locator(comments.locator.selector).elementHandle();
+  expect(await readPinnedDiscoveryIdentity(page, handle!, url, comments.identityFingerprint)).toBeUndefined();
+  const dupe = await scanPageElements(url, browser);
+  expect(dupe.elements.find(el => el.description?.text === "Comments")?.identityFingerprint).toBeUndefined();
+  expect(dupe.elements.find(el => el.description?.text === "First choice")?.identityFingerprint).toBeUndefined();
+  expect((await runDiscoveryFlow(definition, url, targets, browser)).steps.map(step => step.status)).toEqual(["passed", "execution-error", "skipped"]);
+  expect(effects).toEqual(["Synthetic comments", "radio-true"]);
+ } finally { await close(site); }
+});
+
 test("a rendered action anchor without href is reported without offering an unsupported interaction",async({browser})=>{
  const site=createServer((_req,res)=>{
   res.setHeader("Content-Type","text/html");

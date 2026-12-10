@@ -72,6 +72,23 @@
     #manual-flow-unsaved { width:min(28rem,calc(100vw - 32px)); padding:18px; }
     #help-dialog::backdrop, #manual-flow-unsaved::backdrop, #manual-element-observation-preview::backdrop, #suite-catalog-dialog::backdrop { background:#10243ca8; }
     #manual-element-observation-preview form { padding:16px; overflow-wrap:anywhere; }
+    #element-image-preview { width:var(--element-preview-width,320px); max-width:calc(100vw - 32px);
+      max-height:calc(100dvh - 32px); min-width:0; margin:auto; overflow:hidden; padding:14px; gap:8px;
+      border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-surface); color:var(--ui-text); overflow-wrap:anywhere; }
+    #element-image-preview[open] { display:flex; flex-direction:column; }
+    #element-image-preview::backdrop { background:#10243ca8; }
+    .element-preview-header { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; flex:none; }
+    #element-image-heading { font-size:16px; line-height:1.3; min-width:0; margin:0; }
+    .element-preview-header form { margin:0; flex:none; }
+    .element-preview-header button { padding:6px 10px; font-size:13px; white-space:nowrap; }
+    .element-preview-body { display:flex; flex-direction:column; gap:6px; min-height:0; min-width:0; flex:0 1 auto; overflow:auto; }
+    .element-preview-body > * { flex:none; min-width:0; }
+    .element-preview-body p { font-size:12px; line-height:1.4; margin:0; }
+    .element-preview-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+    #element-image-preview label { margin:0; }
+    #element-image-margin { width:auto; min-width:84px; max-width:100%; padding:5px 8px; }
+    #element-image-preview img { display:block; align-self:center; max-width:100%; height:auto; margin:0; }
+    .discovery-preview-option { margin:8px 0 12px; }
     .help-inner { padding:25px 27px; }
     .help-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
     .help-head h2 { font-size:21px; margin:0 0 10px; }
@@ -409,6 +426,52 @@
     .catalog-status-options label { display:flex; align-items:center; gap:6px; margin:8px 0 0; }
     .catalog-status-options input { accent-color:var(--ui-primary); }
     .catalog-table-wrap { overflow-x:auto; margin:14px 0; }
+    .discovery-scan-mode { margin-bottom:10px; }
+    .discovery-scan-mode button[aria-pressed="true"], .discovery-group-pages button[aria-current="page"] {
+      background:var(--ui-accent-surface); border-color:var(--ui-primary); color:var(--ui-link);
+    }
+    #element-review-layout[data-group-mode] { display:grid; grid-template-columns:minmax(12rem,16rem) minmax(0,1fr); gap:16px; align-items:start; }
+    .discovery-group-pane, [data-group-mode] .discovery-page-review {
+      min-width:0; border:1px solid var(--ui-border); border-radius:var(--ui-radius); padding:12px; overflow-wrap:anywhere;
+    }
+    .discovery-group-pane { background:var(--ui-raised); }
+    .discovery-page-review { min-width:0; }
+    .discovery-group-pane > label:first-child, .discovery-group-pages, #element-group-page-context h3 { margin:0; }
+    .discovery-group-pages { display:grid; gap:6px; list-style:none; padding:0; }
+    .discovery-group-pages button { display:grid; gap:3px; width:100%; min-width:0; text-align:left; overflow-wrap:anywhere; }
+    .discovery-group-pages button span { font-size:.84rem; font-weight:500; }
+    #element-group-page-context p { margin:4px 0; }
+    #element-group-page-context { padding-bottom:10px; border-bottom:1px solid var(--ui-border); }
+    .discovery-page-review[data-no-group-page] > :not(#element-group-page-header) { display:none; }
+    .discovery-group-share-entry { margin-top:12px; padding:10px 12px; border:1px solid var(--ui-border);
+      border-radius:var(--ui-radius); background:var(--ui-raised); }
+    .discovery-group-share-entry p { margin:6px 0 0; }
+    #element-group-status:empty, .discovery-group-error:empty { display:none; }
+    .discovery-group-dialog { width:min(48rem,calc(100% - 2rem)); }
+    .discovery-group-dialog fieldset { min-width:0; border:0; margin:0; padding:0; }
+    .discovery-group-url-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto; align-items:end; gap:8px; }
+    .discovery-group-dialog details { margin-top:12px; }
+    .discovery-group-error, #element-save-status[data-error] { color:var(--ui-danger); }
+    [data-group-mode] .discovery-results-table td.element-description:has(.discovery-suggested-name) { min-width:10rem; }
+    [data-group-mode] .discovery-suggested-name { display:grid; justify-items:start; gap:4px; }
+    @media (max-width:960px) { #element-review-layout[data-group-mode] { grid-template-columns:minmax(0,1fr); } }
+    @media (max-width:540px) {
+      .discovery-group-url-row { grid-template-columns:minmax(0,1fr); gap:0; padding-bottom:8px; border-bottom:1px solid var(--ui-border); }
+      .discovery-group-url-row button { justify-self:start; margin-top:6px; }
+      [data-group-mode] .discovery-results-table :is(th,td) { padding-inline:5px; }
+      [data-group-mode] .discovery-results-table td:nth-child(2) input { width:7rem; }
+    }
+    .discovery-found-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:8px 12px; align-items:end; margin-bottom:12px; }
+    .discovery-found-filters label { margin:0; min-width:0; }
+    .discovery-found-filters input,.discovery-found-filters select { width:100%; }
+    .discovery-found-search { grid-column:1/-1; }
+    #element-filter-count { margin:0; align-self:center; }
+    #element-filter-clear { justify-self:start; }
+    .discovery-found-page-size { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0; }
+    .discovery-found-page-size select { width:auto; }
+    .discovery-found-actions { padding:4px 0; background:var(--ui-surface); }
+    .discovery-found-actions p:empty { display:none; }
+    @media (min-width:761px) { .discovery-found-actions { position:sticky; top:0; z-index:2; } }
     .element-result { margin:14px 0; }
     .discovery-save-badge { display:inline-block; padding:5px 9px; border:1px solid var(--ui-control-border);
       border-radius:6px; background:var(--ui-accent-surface); color:var(--ui-text); }
@@ -432,6 +495,10 @@
     .manual-flow-footer .flow-verify-blocked { padding:8px 10px; border:1px solid var(--ui-warning-border);
       border-inline-start-width:4px; border-radius:6px; background:var(--ui-warning-surface); color:var(--ui-warning); }
     .flow-recovery { color:var(--ui-warning); overflow-wrap:anywhere; }
+    .discovery-options { margin-block: .35rem; overflow-wrap: anywhere; }
+    .discovery-options summary { cursor: pointer; }
+    .discovery-options ul { max-block-size: 15rem; overflow: auto; margin-block: .5rem; padding-inline-start: 1.25rem; }
+    .discovery-options li + li { margin-block-start: .3rem; }
     .manual-flow-step-scroll { container-type:inline-size; }
     .manual-flow-table { table-layout:fixed; }
     .flow-step-number { inline-size:3rem; }
@@ -767,67 +834,190 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <button type="button" id="show-manual-credentials" class="secondary" aria-controls="manual-credentials" hidden>Credentials</button>
       </nav>
       <div id="element-discovery">
-        <form id="element-scan-form">
-          <label for="element-scan-url">Page URL</label>
-          <input id="element-scan-url" type="url" required maxlength="2048" autocomplete="off" value="http://127.0.0.1:3000">
-          <label for="element-scan-history">Previously scanned pages</label>
-          <select id="element-scan-history"><option value="">Choose a scanned page</option></select>
-          <p id="element-history-status" role="status" class="muted"></p>
-          <div class="actions">
-            <button type="button" id="element-recall-button" class="secondary">Recall saved elements</button>
-            <button type="submit" id="element-scan-button">Scan page</button>
-          </div>
-        </form>
-        <p id="element-saved-status" role="status" class="muted"></p>
-        <div id="element-saved-results" class="element-result" hidden>
-          <h3 id="element-saved-heading" tabindex="-1">Saved elements</h3>
-          <div class="element-table-scroll" role="region" aria-labelledby="element-saved-heading" tabindex="0">
-            <table class="catalog-table" aria-label="Saved elements">
-              <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th><th scope="col">Observed at</th><th scope="col">Manage</th></tr></thead>
-              <tbody id="element-saved-rows"></tbody>
-            </table>
-          </div>
-          <div class="actions" aria-label="Saved element pages">
-            <button type="button" id="element-saved-previous" class="secondary" aria-label="Previous saved page">Previous</button>
-            <span id="element-saved-range" aria-live="polite"></span>
-            <button type="button" id="element-saved-next" class="secondary" aria-label="Next saved page">Next</button>
-          </div>
+        <div id="element-scan-mode" class="actions discovery-scan-mode" role="group" aria-label="Discovery scan mode">
+          <button type="button" id="element-mode-single" class="secondary" aria-pressed="true">Single page</button>
+          <button type="button" id="element-mode-group" class="secondary" aria-pressed="false">URL Groups</button>
         </div>
-        <p id="element-scan-status" role="status" class="muted"></p>
-        <div id="element-scan-results" class="element-result" hidden>
-          <h3 id="element-found-heading">Found elements</h3>
-          <p id="element-scan-summary" role="status"></p>
-          <p class="muted">These states were observed during the scan. Verify the flow to check whether a control can be used at its step.</p>
-          <div id="element-scan-saved-guidance" hidden>
-            <button type="button" id="element-view-saved" class="secondary" aria-controls="element-saved-results">View saved elements</button>
-            <p>Use saved names when choosing an element in Flows.</p>
-            <p class="muted">A saved position can overlap a different control after the page changes.</p>
-          </div>
-          <div class="element-table-scroll" role="region" aria-labelledby="element-found-heading" tabindex="0">
-            <table class="catalog-table discovery-results-table" aria-label="Discovered elements">
-              <thead><tr><th scope="col">Select / status</th><th scope="col">Name</th><th scope="col">On the page</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th></tr></thead>
-              <tbody id="element-scan-rows"></tbody>
-            </table>
-          </div>
-          <div class="actions" aria-label="Found element pages">
-            <button type="button" id="element-scan-previous" class="secondary" aria-label="Previous found page">Previous</button>
-            <span id="element-scan-range" aria-live="polite"></span>
-            <button type="button" id="element-scan-next" class="secondary" aria-label="Next found page">Next</button>
-            <button type="button" id="element-select-page" class="secondary" hidden>Add all on current page</button>
-          </div>
-          <div id="element-save-actions" hidden>
-            <div id="element-confirm-review" hidden>
-              <p class="muted" id="element-review-note">Positions can change between scans. Review selected controls against the saved list before adding them.</p>
-              <label><input type="checkbox" id="element-confirm-new" aria-describedby="element-review-note"> I confirm each selected control is new</label>
+        <label class="discovery-preview-option"><input type="checkbox" id="element-preview-enabled"> Capture previews for this public or synthetic page</label>
+        <div id="element-review-layout">
+          <aside id="element-url-groups" class="discovery-group-pane" aria-label="URL group controls" hidden>
+            <label for="element-group-select">Saved URL group</label>
+            <select id="element-group-select"><option value="">Choose a group</option></select>
+            <div class="actions">
+              <button type="button" id="element-group-new" class="secondary">New group</button>
+              <button type="button" id="element-group-manage" class="secondary">Edit group</button>
             </div>
             <div class="actions">
-              <button type="button" id="element-save-button">Save selected elements</button>
-              <span id="element-selected-count" role="status" class="muted"></span>
+              <button type="button" id="element-group-scan">Scan all pages</button>
+              <button type="button" id="element-group-cancel" class="secondary" hidden>Cancel remaining scans</button>
+            </div>
+            <p id="element-group-status" role="status"></p>
+            <ul id="element-group-results" class="discovery-group-pages" aria-label="URL group pages"></ul>
+            <p class="muted">Group scans open each URL directly. In Flows, use Rescan to find controls that appear after a step.</p>
+          </aside>
+          <div id="element-page-review" class="discovery-page-review">
+            <div id="element-group-page-header" hidden>
+              <div id="element-group-page-context" class="catalog-heading" hidden>
+                <div>
+                  <h3 id="element-group-page-name" tabindex="-1"></h3>
+                  <p id="element-group-page-url" class="muted"></p>
+                  <p id="element-group-page-state" class="muted"></p>
+                </div>
+                <button type="button" id="element-group-rescan" class="secondary">Rescan selected page</button>
+              </div>
+              <p id="element-group-page-empty" class="muted"></p>
+            </div>
+            <form id="element-scan-form">
+              <label for="element-scan-url">Page URL</label>
+              <input id="element-scan-url" type="url" required maxlength="2048" autocomplete="off" value="http://127.0.0.1:3000">
+              <label for="element-scan-history">Previously scanned pages</label>
+              <select id="element-scan-history"><option value="">Choose a scanned page</option></select>
+              <p id="element-history-status" role="status" class="muted"></p>
+              <div class="actions">
+                <button type="button" id="element-recall-button" class="secondary">Recall saved elements</button>
+                <button type="submit" id="element-scan-button">Scan page</button>
+              </div>
+            </form>
+            <p id="element-saved-status" role="status" class="muted"></p>
+            <div id="element-saved-results" class="element-result" hidden>
+              <h3 id="element-saved-heading" tabindex="-1">Saved elements</h3>
+              <div class="element-table-scroll" role="region" aria-labelledby="element-saved-heading" tabindex="0">
+                <table class="catalog-table" aria-label="Saved elements">
+                  <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th><th scope="col">Observed at</th><th scope="col">Manage</th></tr></thead>
+                  <tbody id="element-saved-rows"></tbody>
+                </table>
+              </div>
+              <div class="actions" aria-label="Saved element pages">
+                <button type="button" id="element-saved-previous" class="secondary" aria-label="Previous saved page">Previous</button>
+                <span id="element-saved-range" aria-live="polite"></span>
+                <button type="button" id="element-saved-next" class="secondary" aria-label="Next saved page">Next</button>
+              </div>
+            </div>
+            <p id="element-scan-status" role="status" class="muted"></p>
+            <div id="element-scan-results" class="element-result" hidden>
+              <h3 id="element-found-heading">Found elements</h3>
+              <p id="element-found-url" class="muted" hidden></p>
+              <p id="element-scan-summary" role="status"></p>
+              <p id="element-preview-summary" class="muted" role="status" hidden></p>
+              <p class="muted">These states were observed during the scan. Verify the flow to check whether a control can be used at its step.</p>
+              <div id="element-scan-saved-guidance" hidden>
+                <button type="button" id="element-view-saved" class="secondary" aria-controls="element-saved-results">View saved elements</button>
+                <p>Use saved names when choosing an element in Flows.</p>
+                <p id="element-target-review-guidance" class="muted" hidden>A saved position can overlap a different control after the page changes.</p>
+              </div>
+              <div class="discovery-found-filters" role="group" aria-label="Filter found elements">
+                <label class="discovery-found-search">Search found elements
+                  <input type="search" id="element-filter-search" placeholder="Search names and descriptions" autocomplete="off">
+                </label>
+                <div><label for="element-filter-type">Element type</label> <select id="element-filter-type"><option value="">All types</option></select></div>
+                <div><label for="element-filter-visibility">Visibility</label> <select id="element-filter-visibility">
+                  <option value="">Any visibility</option><option value="true">Visible</option>
+                  <option value="false">Hidden</option><option value="unknown">Visibility unobserved</option>
+                </select></div>
+                <div><label for="element-filter-availability">Availability</label> <select id="element-filter-availability">
+                  <option value="">Any availability</option><option value="false">Enabled</option>
+                  <option value="true">Disabled</option><option value="unknown">Availability unobserved</option>
+                </select></div>
+                <div><label for="element-filter-saved">Saved status</label> <select id="element-filter-saved">
+                  <option value="">Any saved status</option><option value="saved">Already saved</option>
+                  <option value="overlap">Saved position overlap</option><option value="available">Available to add</option>
+                  <option value="unavailable">Adding unavailable</option>
+                </select></div>
+                <p id="element-filter-count" role="status" class="muted"></p>
+                <button type="button" id="element-filter-clear" class="secondary">Clear filters</button>
+              </div>
+              <p id="element-filter-empty" class="muted" hidden>No found elements match these filters.</p>
+              <div class="discovery-found-actions">
+                <div class="actions" aria-label="Found element pages">
+                  <button type="button" id="element-scan-previous" class="secondary" aria-label="Previous found page">Previous</button>
+                  <span id="element-scan-range" aria-live="polite"></span>
+                  <button type="button" id="element-scan-next" class="secondary" aria-label="Next found page">Next</button>
+                  <div class="discovery-found-page-size"><label for="element-filter-size">Results per page</label> <select id="element-filter-size">
+                    <option>10</option><option>25</option><option>50</option><option>100</option>
+                  </select></div>
+                  <button type="button" id="element-select-page" class="secondary" hidden>Add all on current page</button>
+                </div>
+                <div id="element-save-actions" hidden>
+                  <div id="element-confirm-review" hidden>
+                    <p class="muted" id="element-review-note">Positions can change between scans. Review selected controls against the saved list before adding them.</p>
+                    <label><input type="checkbox" id="element-confirm-new" aria-describedby="element-review-note"> I confirm each selected control is new</label>
+                  </div>
+                  <div class="actions">
+                    <button type="button" id="element-save-button">Save selected elements</button>
+                    <span id="element-selected-count" role="status" class="muted"></span>
+                  </div>
+                </div>
+                <p id="element-save-status" role="status" class="muted"></p>
+                <button type="button" id="element-group-recall-after-conflict" class="secondary" hidden>Recall saved elements for this page</button>
+              </div>
+              <div class="element-table-scroll" role="region" aria-labelledby="element-found-heading" tabindex="0">
+                <table class="catalog-table discovery-results-table" aria-label="Discovered elements">
+                  <thead><tr><th scope="col">Select / status</th><th scope="col">Name</th><th scope="col">On the page</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th><th scope="col">Preview</th></tr></thead>
+                  <tbody id="element-scan-rows"></tbody>
+                </table>
+              </div>
+            </div>
+            <div id="element-group-share-entry" class="discovery-group-share-entry" hidden>
+              <button type="button" id="element-group-shared" class="secondary" disabled>Review shared controls · Experimental</button>
+              <p id="element-group-share-guidance" class="muted"></p>
             </div>
           </div>
-          <p id="element-save-status" role="status" class="muted"></p>
         </div>
+        <dialog id="element-group-editor" class="discovery-group-dialog" aria-labelledby="element-group-editor-heading">
+          <h3 id="element-group-editor-heading">New URL group</h3>
+          <form id="element-group-form">
+            <fieldset id="element-group-fields">
+              <label for="element-group-name">Group name</label>
+              <input id="element-group-name" required maxlength="120" autocomplete="off">
+              <p id="element-group-guidance" class="muted">Add up to five distinct page URLs from the same website.</p>
+              <div id="element-group-page-fields"></div>
+              <button type="button" id="element-group-add-page" class="secondary">Add URL</button>
+              <details id="element-group-bulk">
+                <summary>Paste URLs</summary>
+                <label for="element-group-pages">One URL per line</label>
+                <textarea id="element-group-pages" rows="4" maxlength="11000"></textarea>
+                <button type="button" id="element-group-import" class="secondary">Add pasted URLs</button>
+              </details>
+              <p id="element-group-editor-error" class="discovery-group-error" role="alert"></p>
+              <div class="actions">
+                <button type="submit" id="element-group-save">Save group</button>
+                <button type="button" id="element-group-close" class="secondary">Cancel</button>
+                <button type="button" id="element-group-remove" class="danger" hidden>Delete group</button>
+              </div>
+            </fieldset>
+          </form>
+        </dialog>
+        <dialog id="element-group-sharing" aria-labelledby="element-group-shared-heading">
+          <h3 id="element-group-shared-heading">Proposed shared controls · Experimental</h3>
+          <p id="element-group-shared-source"></p>
+          <p class="muted">Compare the control and the destination page before saving each binding. Flows use the control saved on that page.</p>
+          <ul id="element-group-shared-options"></ul>
+          <p id="element-group-shared-message" role="status"></p>
+          <div class="actions">
+            <button type="button" id="element-group-shared-save" disabled>Save selected bindings</button>
+            <button type="button" id="element-group-shared-close" class="secondary">Close shared review</button>
+          </div>
+        </dialog>
       </div>
+      <dialog id="element-image-preview" aria-labelledby="element-image-heading">
+        <div class="element-preview-header">
+          <h3 id="element-image-heading">Element preview</h3>
+          <form method="dialog"><button type="submit" class="secondary" autofocus>Close preview</button></form>
+        </div>
+        <div class="element-preview-body">
+          <p id="element-image-context" class="muted"></p>
+          <p class="muted">Outline marks the target region; it may be obscured or clipped.</p>
+          <div class="element-preview-controls">
+            <label for="element-image-margin">Context margin</label>
+            <select id="element-image-margin">
+              <option value="0">0 px</option><option value="16">16 px</option><option value="32">32 px</option>
+              <option value="64" selected>64 px</option><option value="128">128 px</option><option value="256">256 px</option>
+            </select>
+          </div>
+          <p id="element-image-status" role="status"></p>
+          <img id="element-image-content" hidden>
+        </div>
+      </dialog>
       <div id="manual-credentials" hidden>
         <h3>Test accounts</h3>
         <p>Use authorised test accounts.</p>
@@ -945,7 +1135,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               <div id="manual-element-observation-results" hidden>
                 <div class="element-table-scroll" role="region" aria-label="Rescan results" tabindex="0">
                   <table class="catalog-table discovery-results-table" aria-label="Discovered elements from Rescan">
-                    <thead><tr><th scope="col">Select / status</th><th scope="col">Name</th><th scope="col">On the page</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th></tr></thead>
+                    <thead><tr><th scope="col">Select / status</th><th scope="col">Name</th><th scope="col">On the page</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th><th scope="col">Preview</th></tr></thead>
                     <tbody id="manual-element-observation-rows"></tbody>
                   </table>
                 </div>
@@ -978,6 +1168,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                   <option value="15000">15 seconds</option>
                 </select>
                 <p id="manual-element-observation-window-help" class="muted">Rescan samples the same page for this long after the last step. Verification and saved test runs use their own timeouts.</p>
+                <label id="flow-preview-option" class="discovery-preview-option"><input type="checkbox" id="flow-preview-enabled"> Capture previews for this public or synthetic page</label>
                 <div class="actions">
                   <button type="submit" value="cancel" class="secondary" autofocus>Cancel</button>
                   <button id="manual-element-observation-run" type="submit" value="scan">Run and scan</button>
@@ -1656,6 +1847,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
   <script>
     "use strict";
     const manualCredentialDiscoveryEnabled = false;
+    const elementTargetReviewEnabled = false;
     const experimentalMemoryEnabled = false;
     const $ = (id) => document.getElementById(id);
     const prewrittenDemoInstructions = "Add Prepare interview, complete it, then delete it and check the task count.";
@@ -1819,7 +2011,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     }
 
     function discoveryObservedState(element) {
-      const badges = [element.visible ? "Visible" : "Hidden", element.disabled ? "Disabled" : "Enabled"];
+      const badges = [element.visible === true ? "Visible" : element.visible === false ? "Hidden" : "Visibility unobserved",
+        element.disabled === true ? "Disabled" : element.disabled === false ? "Enabled" : "Availability unobserved"];
       if (element.readOnly) badges.push("Read-only");
       const state = make("span", null, "discovery-observed-state");
       for (const label of badges) {
@@ -1836,13 +2029,13 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     function paginateDiscoveryRows(prefix, renderRow, afterRender, root = document) {
       const part = suffix => root.querySelector("#" + prefix + "-" + suffix);
       const rows = part("rows"), results = part("results"), range = part("range");
-      const previous = part("previous"), next = part("next"), pageSize = 10;
-      let elements = [], index = 0;
+      const previous = part("previous"), next = part("next");
+      let elements = [], index = 0, pageSize = 10, keepVisible = false;
       const current = () => elements.slice(index * pageSize, (index + 1) * pageSize);
       function render() {
         const start = index * pageSize, end = Math.min(start + pageSize, elements.length);
         rows.replaceChildren(...current().map(renderRow));
-        results.hidden = elements.length === 0;
+        results.hidden = elements.length === 0 && !keepVisible;
         previous.disabled = index === 0;
         next.disabled = end === elements.length;
         range.textContent = elements.length ? `${start + 1}–${end} of ${elements.length}` : "";
@@ -1850,12 +2043,53 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
       previous.onclick = () => { index--; render(); };
       next.onclick = () => { index++; render(); };
-      return { show(items, reset = true) {
+      return { show(items, reset = true, options = {}) {
         elements = items;
-        index = reset ? 0 : Math.min(index, Math.max(0, Math.ceil(items.length / pageSize) - 1));
+        pageSize = options.size ?? 10;
+        keepVisible = options.keepVisible ?? false;
+        index = Math.min(reset ? 0 : index, Math.max(0, Math.ceil(items.length / pageSize) - 1));
         render();
       }, current, render };
     }
+    function discoveryOptions(snapshot, onChoose) {
+      const details = make("details", null, "discovery-options");
+      details.append(make("summary", onChoose ? "Choose observed option" : snapshot.count + (snapshot.count === 1 ? " observed option" : " observed options")));
+      const date = new Date(snapshot.observedAt).toLocaleString();
+      details.append(make("p", "Observed " + date + ". Options can change after scanning." +
+        (snapshot.partial ? " This list is partial." : ""), "muted"));
+      if (!snapshot.entries.length) {
+        details.append(make("p", snapshot.count ? "No display labels available from this scan." : "No options at scan time.", "muted"));
+        return details;
+      }
+      const filter = make("input"), label = make("label", "Search observed options"), list = make("ul"), empty = make("p", "No matching observed options.", "muted");
+      filter.type = "search";
+      filter.autocomplete = "off";
+      label.append(filter);
+      for (const option of snapshot.entries) {
+        const row = make("li");
+        const note = [option.ambiguous && "Ambiguous label", option.disabled && "Disabled", option.hidden && "Hidden",
+          option.selected && "Selected at scan time"].filter(Boolean).join(" · ");
+        if (onChoose) {
+          const use = make("button", option.label, "secondary");
+          use.type = "button";
+          use.disabled = option.disabled || option.hidden || option.ambiguous;
+          use.onclick = () => { details.open = false; onChoose(option.label); };
+          row.append(use);
+        } else row.append(make("span", option.label));
+        if (note) row.append(make("span", " · " + note, "muted"));
+        list.append(row);
+      }
+      filter.oninput = () => {
+        const query = filter.value.trim().toLowerCase();
+        for (let index = 0; index < snapshot.entries.length; index++)
+          list.children[index].hidden = !snapshot.entries[index].label.toLowerCase().includes(query);
+        empty.hidden = Array.from(list.children).some(row => !row.hidden);
+      };
+      empty.hidden = true;
+      details.append(label, list, empty);
+      return details;
+    }
+
     function discoveryElementCells(element) {
       const state = make("td");
       state.append(discoveryObservedState(element));
@@ -1867,14 +2101,204 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       else if (element.type === "file" && element.flowNativeFormControl !== true)
         interaction.append(make("p", "Only the bundled fixture's single-file input supports demo attachment.", "muted"));
       else if (element.flowNativeFormControl === false) interaction.append(make("p", "Requires a supported native form control.", "muted"));
-      else if (!["button", "link", "textbox", "checkbox", "dropdown", "radio", "number", "slider", "date", "time", "color", "disclosure", "switch", "file"].includes(element.type))
+      else if (!["button", "link", "textbox", "checkbox", "dropdown", "radio", "number", "slider", "date", "time", "color", "disclosure", "switch", "file", "option"].includes(element.type))
         interaction.append(make("p", "Not supported in flows yet.", "muted"));
+      if (element.selectOptions) interaction.append(discoveryOptions(element.selectOptions));
       return [make("td", discoveryElementTypes[element.type]), state, interaction];
     }
 
     const discoveryElementTypes = { button: "Button", link: "Link", textbox: "Text field", checkbox: "Checkbox", radio: "Radio button",
-      dropdown: "Dropdown", file: "File input", slider: "Slider", date: "Date input", time: "Time input", number: "Number input",
+      dropdown: "Dropdown", option: "Listbox option", file: "File input", slider: "Slider", date: "Date input", time: "Time input", number: "Number input",
       color: "Color input", disclosure: "Disclosure", switch: "Switch" };
+
+const elementImageDialog = $("element-image-preview");
+    const elementImageMargin = $("element-image-margin");
+    const previewMarginKey = "testlattice.element-preview-context-px";
+    const previewReasons = {
+      disabled: ["Capture off", "Enable capture and scan again to see previews."],
+      historical: ["Historical scan", "Scan this page again to capture current previews."],
+      sensitive: ["Sensitive context", "Preview capture is disabled for this page or replay."],
+      unsupported: ["Redaction unavailable", "The page could not be captured with reliable redaction or viewport geometry."],
+      unstable: ["Changed during scan", "Wait for the page to settle, then scan again."],
+      hidden: ["No rendered region", "There was no layout box to preview at scan time."],
+      outside: ["Outside captured bounds", "This control is outside the captured page area."],
+      "no-area": ["No rendered area", "This control had no rendered width or height at scan time."],
+      timeout: ["Capture timed out", "The element scan is still available. Scan again if you need images."],
+      "capture-failed": ["Image capture failed", "The element scan is still available. Scan again if you need images."],
+      size: ["Capture too large", "This image exceeded the capture size limit."],
+      budget: ["Preview storage full", "Close unused reviews and scan again if you need images."],
+      "no-eligible": ["No eligible previews", "Check the reason for each element below."],
+      evicted: ["Preview removed", "The preview budget was used for newer scans. Scan again to capture an image."],
+      expired: ["Preview expired", "Scan again to capture a new image. Your current Elements review can still save."],
+      replaced: ["Scan replaced", "Use a preview from the latest scan."],
+    };
+    const previewDetails = {
+      viewport: ["Viewport geometry unavailable", "The browser did not report a consistent captured viewport."],
+      "mask-limit": ["Redaction limits reached", "The page exceeded the number of regions the scanner can safely redact."],
+      "mask-geometry": ["Redaction bounds unavailable", "A protected region had no reliable screenshot bounds."],
+      "mask-moved": ["Changed during scan", "Protected regions moved during capture, so the image was discarded."],
+      "mask-style": ["Redaction could not be applied", "The browser did not confirm that every protected region was masked."],
+      browser: ["Capture checks unavailable", "The browser did not provide the checks required for a sanitized screenshot."],
+      "top-layer": ["Browser overlay blocks capture", "A dialog, popover, or fullscreen layer blocked safe capture."],
+      review: ["Scan review unavailable", "Keep the Elements view open and scan again to establish a new review."],
+    };
+    function previewStatusText(observation, count) {
+      if (!observation) return "";
+      const status = observation.previewStatus;
+      const available = status?.available ?? 0;
+      const explanation = previewDetails[status?.detail]?.[1] || previewReasons[status?.reason || "historical"]?.[1] || "Preview unavailable.";
+      const detail = available ? "" : " · " + explanation;
+      const coverage = status?.coverage;
+      const boundary = coverage?.fallback ? " · Using the original viewport because extended capture geometry could not be verified" :
+        available && coverage?.type && coverage.type !== "viewport" ?
+          " · Captured page y " + coverage.startY + "–" + (coverage.startY + coverage.height) + " px" : "";
+      return available + " of " + count + " previews available" + detail + boundary;
+    }
+    let imageRequest, imageObjectURL;
+    const elementImageContent = $("element-image-content");
+    const elementPreviewHeader = elementImageDialog.querySelector(".element-preview-header");
+    const elementPreviewBody = elementImageDialog.querySelector(".element-preview-body");
+
+    function fitElementImage() {
+      if (!elementImageDialog.open || !imageObjectURL || elementImageContent.src !== imageObjectURL ||
+          !elementImageContent.complete || !elementImageContent.naturalWidth) return;
+      const { naturalWidth, naturalHeight } = elementImageContent;
+      const style = getComputedStyle(elementImageDialog);
+      const horizontal = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) +
+        parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+      const vertical = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) +
+        parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+      const maxWidth = Math.max(1, Math.min(window.innerWidth - 32, parseFloat(style.maxWidth) || Infinity));
+      const maxHeight = Math.max(1, Math.min(window.innerHeight - 32, parseFloat(style.maxHeight) || Infinity));
+      const minWidth = Math.min(320, maxWidth);
+      const dialogGap = parseFloat(style.rowGap) || 0;
+      const bodyGap = parseFloat(getComputedStyle(elementPreviewBody).rowGap) || 0;
+
+      // Measure the compact controls without the image. Narrowing a dialog can
+      // wrap its metadata, so remeasure before choosing the final display scale.
+      elementImageContent.hidden = true;
+      let width = Math.min(maxWidth, Math.max(minWidth, Math.ceil(naturalWidth + horizontal)));
+      const setWidth = value => elementImageDialog.style.setProperty("--element-preview-width", value + "px");
+      const imageWidth = () => {
+        const availableWidth = Math.max(1, elementPreviewBody.clientWidth);
+        const chrome = vertical + dialogGap + elementPreviewHeader.getBoundingClientRect().height +
+          elementPreviewBody.scrollHeight + bodyGap + 2;
+        const availableHeight = maxHeight - chrome;
+        // At extreme zoom or tiny viewports keep the header accessible and
+        // let the body scroll rather than making the image unreadably small.
+        const heightScale = availableHeight >= 48 ? availableHeight / naturalHeight : 1;
+        return Math.max(1, Math.floor(naturalWidth * Math.min(1, availableWidth / naturalWidth, heightScale)));
+      };
+      for (let pass = 0; pass < 4; pass++) {
+        setWidth(width);
+        const next = Math.min(width, Math.max(minWidth, Math.ceil(imageWidth() + horizontal)));
+        if (next === width) break;
+        width = next;
+      }
+      setWidth(width);
+      elementImageContent.style.width = imageWidth() + "px";
+      elementImageContent.hidden = false;
+    }
+    elementImageContent.addEventListener("load", fitElementImage);
+    window.addEventListener("resize", fitElementImage);
+    function clearElementImage() {
+      imageRequest?.abort();
+      imageRequest = undefined;
+      if (imageObjectURL) URL.revokeObjectURL(imageObjectURL);
+      imageObjectURL = undefined;
+      elementImageContent.hidden = true;
+      elementImageContent.removeAttribute("src");
+      elementImageContent.style.removeProperty("width");
+    }
+    elementImageDialog.addEventListener("close", () => {
+      elementImageMargin.onchange = null;
+      clearElementImage();
+      elementImageDialog.style.removeProperty("--element-preview-width");
+      elementPreviewBody.scrollTop = 0;
+    });
+
+    function previewCell(element, observation, reviewId) {
+      const cell = make("td");
+      if (!reviewId || !observation?.preview?.elementIds.includes(element.id)) {
+        const status = observation?.previewStatus;
+        const reason = status?.targets[element.id] || status?.reason || "historical";
+        const details = reason === status?.reason ? previewDetails[status?.detail] : undefined;
+        const [label, explanation] = details || previewReasons[reason] || ["Unavailable", "Scan again to request a preview."];
+        const unavailable = make("span", label, "muted");
+        unavailable.title = explanation;
+        unavailable.setAttribute("aria-label", label + ". " + explanation);
+        cell.append(unavailable);
+        return cell;
+      }
+      const name = element.description?.text || element.name;
+      const button = make("button", "Preview", "secondary");
+      button.type = "button";
+      button.setAttribute("aria-label", "Preview " + name);
+      button.onclick = () => {
+        const timestamp = new Date(observation.observedAt).toLocaleString();
+        $("element-image-heading").textContent = "Element preview · " + name;
+        $("element-image-context").textContent = [observation.url, "Observed " + timestamp,
+          element.disabled && "Disabled at scan time", observation.status === "partial" && "Partial observation"].filter(Boolean).join(" · ");
+        elementImageMargin.value = "64";
+        try {
+          const lastMargin = localStorage.getItem(previewMarginKey);
+          if (Array.from(elementImageMargin.options).some(option => option.value === lastMargin)) elementImageMargin.value = lastMargin;
+        } catch {}
+        async function loadImage() {
+          clearElementImage();
+          const controller = new AbortController();
+          imageRequest = controller;
+          const contextPx = Number(elementImageMargin.value);
+          $("element-image-status").textContent = "Loading scan-time preview…";
+          try {
+            const response = await fetch("/api/discovery-elements/preview", { method: "POST", signal: controller.signal,
+              headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+                reviewId, observationId: observation.preview.id, elementId: element.id, url: observation.url, contextPx,
+              }) });
+            if (!response.ok) {
+              const result = await response.json();
+              if (imageRequest === controller && elementImageDialog.open)
+                $("element-image-status").textContent = previewReasons[result.reason]?.[1] || "This scan-time preview is unavailable.";
+              return;
+            }
+            const context = JSON.parse(response.headers.get("X-Preview-Context"));
+            const region = JSON.parse(response.headers.get("X-Preview-Region"));
+            const image = await response.blob();
+            if (imageRequest !== controller || !elementImageDialog.open) return;
+            imageObjectURL = URL.createObjectURL(image);
+            const content = $("element-image-content");
+            content.alt = "Scan-time crop of " + name + " target region";
+            const clamped = Object.values(context).some(value => value < contextPx);
+            const contextMessage = clamped
+              ? "Context limited by the captured viewport. " + ["top", "right", "bottom", "left"].map(side => side + " " + context[side] + " px").join(" · ")
+              : contextPx + " px of context on each side.";
+            $("element-image-status").textContent = [
+              region.clipped && "Target region extends beyond the captured viewport.",
+              region.redacted && "Target region includes a redaction.",
+              contextMessage,
+            ].filter(Boolean).join(" ");
+            content.src = imageObjectURL;
+          } catch {
+            if (imageRequest === controller && elementImageDialog.open)
+              $("element-image-status").textContent = "This scan-time preview is unavailable.";
+          }
+        }
+        elementImageMargin.onchange = () => {
+          try { localStorage.setItem(previewMarginKey, elementImageMargin.value); } catch {}
+          void loadImage();
+        };
+        elementImageDialog.showModal();
+        void loadImage();
+      };
+      cell.append(button);
+      return cell;
+    }
+
+    function releaseDiscoveryReview(reviewId) {
+      if (!reviewId) return;
+      return fetch("/api/discovery-elements/releaseReview", { method: "POST", keepalive: true,
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reviewId }) }).catch(() => {});
+    }
 
     function discoveryDescriptionCell({ description }, name) {
       const caption = description ? [description.text, description.context].filter(Boolean).join(" · ") : "No description available";
@@ -7180,6 +7604,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const recall = $("element-recall-button"), save = $("element-save-button"), confirmNew = $("element-confirm-new");
       const history = $("element-scan-history"), addPage = $("element-select-page");
       const scanStatus = $("element-scan-status"), savedStatus = $("element-saved-status"), saveStatus = $("element-save-status");
+      const capturePreview = $("element-preview-enabled");
+      let scanPreview;
       const scanResults = $("element-scan-results"), scanSummary = $("element-scan-summary"), viewSaved = $("element-view-saved");
       let scan = null, saved = null, foundElements = [], storedPositions = new Map(), busy = false, readable = false,
         savedEdit = null, savedError = null, targetReview = null;
@@ -7187,6 +7613,452 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const post = (action, payload) => requestJSON("/api/discovery-elements/" + action, { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
 
+      const groupControls = {
+        section: $("element-url-groups"), select: $("element-group-select"), editor: $("element-group-editor"),
+        fields: $("element-group-fields"), manage: $("element-group-manage"), scan: $("element-group-scan"),
+        rescan: $("element-group-rescan"), cancel: $("element-group-cancel"), name: $("element-group-name"),
+        addresses: $("element-group-pages"), pageFields: $("element-group-page-fields"),
+        create: $("element-group-new"), remove: $("element-group-remove"), addPage: $("element-group-add-page"),
+        status: $("element-group-status"), results: $("element-group-results"), shared: $("element-group-shared"),
+      };
+      const groupModes = { single: $("element-mode-single"), group: $("element-mode-group") };
+      const groupLayout = $("element-review-layout"), pageReview = $("element-page-review");
+      const groupContext = $("element-group-page-context"), groupPageName = $("element-group-page-name");
+      const groupPageStatus = $("element-group-page-state"), groupPageEmpty = $("element-group-page-empty");
+      const groupEditorError = $("element-group-editor-error"), savedResults = $("element-saved-results");
+      const groupRecall = $("element-group-recall-after-conflict");
+      const groupDrafts = new Map(), groupScanStates = new Map(), groupSavedCounts = new Map();
+      const groupPageLimit = 5;
+      let groupCatalogue, editingGroup, activeGroupPage, lastGroupPage, originalGroupNames, singlePageDraft;
+      let groupObservedAt, groupRunning = false, cancelGroup = false, groupMode = false;
+      let elementReview, reviewGeneration = 0;
+      const elementsVisible = () => $("workspace-main").dataset.workspace === "discovery" && !$("element-discovery").hidden;
+      function closeReview() {
+        reviewGeneration++;
+        const previous = elementReview;
+        elementReview = undefined;
+        if (scan?.scanId) {
+          scan = { url: scan.url };
+          scanStatus.textContent = "Previous scan is read-only. Scan again to start a new review.";
+        }
+        if (singlePageDraft?.scan?.scanId) {
+          singlePageDraft.scan = { url: singlePageDraft.scan.url };
+          singlePageDraft.scanMessage = "Previous scan is read-only. Scan again to start a new review.";
+        }
+        groupRecall.hidden = true;
+        confirmNew.checked = false;
+        if (previous) return releaseDiscoveryReview(previous.id);
+      }
+      async function beginReview(groupId) {
+        const closing = closeReview();
+        const generation = reviewGeneration;
+        await closing;
+        if (generation !== reviewGeneration || !elementsVisible()) return;
+        const { reviewId } = await post("beginReview", {});
+        if (generation !== reviewGeneration || !elementsVisible()) {
+          await releaseDiscoveryReview(reviewId);
+          return;
+        }
+        elementReview = { id: reviewId, groupId };
+        return elementReview;
+      }
+      const groupPost = (action, payload) => requestJSON("/api/discovery-url-groups/" + action, { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, reviewId: elementReview?.id }) });
+      const groupSelected = () => groupCatalogue?.groups.find(group => group.id === groupControls.select.value);
+      const pageKey = (groupId, address) => groupId + "|" + address;
+
+      function keepGroupDraft() {
+        if (!activeGroupPage || !groupObservedAt) return;
+        groupDrafts.set(pageKey(activeGroupPage.groupId, activeGroupPage.url), {
+          observedAt: groupObservedAt, elements: foundElements, selected: [...selected], names: originalGroupNames, view: captureFoundView(),
+        });
+      }
+
+      function updateGroupControls() {
+        groupModes.single.disabled = groupModes.group.disabled = busy || groupRunning;
+        groupRecall.disabled = busy || groupRunning;
+        if (!groupMode) return;
+        const selectedGroup = groupSelected();
+        const locked = busy || groupRunning;
+        const hasPage = !!activeGroupPage && activeGroupPage.groupId === selectedGroup?.id;
+        groupControls.select.disabled = groupControls.fields.disabled = groupControls.create.disabled = locked;
+        groupControls.manage.disabled = locked || !selectedGroup;
+        groupControls.scan.disabled = locked || !selectedGroup;
+        groupControls.rescan.disabled = groupRecall.disabled = locked || !hasPage;
+        groupControls.shared.disabled = locked || !hasPage || !saved?.elements.length;
+        groupControls.cancel.hidden = !groupRunning;
+        groupControls.cancel.disabled = cancelGroup;
+        groupControls.results.querySelectorAll("button").forEach(control => { control.disabled = locked; });
+        $("element-group-share-guidance").textContent = saved?.elements.length
+          ? "Compare saved controls on this page with the other scanned group pages."
+          : "Save a control on this page to look for it on other scanned group pages.";
+      }
+
+      function renderGroupPages() {
+        const group = groupSelected();
+        const active = group?.pages.find(page => activeGroupPage?.groupId === group.id && activeGroupPage.url === page.url);
+        const statuses = { observed: "Completed", partial: "Partial", blocked: "Blocked", unavailable: "Failed" };
+        function pageStatus(page) {
+          const status = groupScanStates.get(pageKey(group.id, page.url)) ?? statuses[page.status] ?? "Not scanned";
+          const knownSaved = groupSavedCounts.get(page.url);
+          const savedCount = knownSaved === undefined ? (page.observedAt ? page.savedCount + " saved at scan" : "") : knownSaved + " saved";
+          return [status, page.observedAt && page.foundCount + " found", savedCount,
+            page.observedAt && !(page === active ? canSave() : page.canSave) && "Read-only"].filter(Boolean).join(" · ");
+        }
+        groupControls.results.replaceChildren(...(group?.pages ?? []).map((page, index) => {
+          const row = make("li");
+          const open = make("button", null, "secondary");
+          open.type = "button";
+          open.setAttribute("aria-label", "Review " + (page.label ? page.label + " · " : "") + page.url);
+          open.onclick = () => void openGroupPage(group.id, page.url, true);
+          if (page === active) open.setAttribute("aria-current", "page");
+          const caption = new URL(page.url).pathname;
+          const state = make("span", pageStatus(page), "muted");
+          state.id = "element-group-row-state-" + index;
+          open.setAttribute("aria-describedby", state.id);
+          open.append(make("strong", page.label || caption));
+          if (page.label) open.append(make("span", caption));
+          open.append(state);
+          row.append(open);
+          return row;
+        }));
+        pageReview.toggleAttribute("data-no-group-page", groupMode && !active);
+        groupContext.hidden = !active;
+        $("element-group-share-entry").hidden = !active;
+        groupPageEmpty.hidden = !!active;
+        if (active) {
+          groupPageName.textContent = active.label || new URL(active.url).pathname;
+          $("element-group-page-url").textContent = active.url;
+          groupPageStatus.textContent = pageStatus(active) +
+            (active.observedAt ? " · Observed " + new Date(active.observedAt).toLocaleString() : "");
+        } else {
+          groupPageEmpty.textContent = group ? "Choose a page to review its found and saved elements." : "Choose a saved URL group or create one.";
+        }
+        updateGroupControls();
+      }
+      function showGroups(result, selectedId = groupControls.select.value) {
+        groupCatalogue = result;
+        groupControls.select.replaceChildren(new Option("Choose a group", ""), ...result.groups.map(item => new Option(item.name, item.id)));
+        groupControls.select.value = result.groups.some(item => item.id === selectedId) ? selectedId : "";
+        renderGroupPages();
+      }
+
+      function groupPageRows() { return Array.from(groupControls.pageFields.children); }
+
+      function updateGroupPageRows() {
+        const rows = groupPageRows();
+        groupControls.addPage.disabled = rows.length >= groupPageLimit;
+        for (const [index, row] of rows.entries()) {
+          row.querySelector("[data-page-label]").firstChild.textContent = "Page " + (index + 1) + " label (optional)";
+          row.querySelector("[data-page-url]").firstChild.textContent = "Page " + (index + 1) + " URL";
+          const remove = row.querySelector("button");
+          remove.disabled = rows.length === 1;
+          remove.setAttribute("aria-label", "Remove page " + (index + 1));
+        }
+      }
+
+      function addGroupPageRow(page = {}) {
+        const row = make("div", null, "discovery-group-url-row");
+        const label = make("label", "Label"), address = make("label", "URL");
+        label.dataset.pageLabel = address.dataset.pageUrl = "";
+        const labelInput = make("input"), addressInput = make("input");
+        labelInput.value = page.label ?? "";
+        labelInput.maxLength = 120;
+        addressInput.value = page.url ?? "";
+        addressInput.type = "url";
+        addressInput.maxLength = 2048;
+        addressInput.required = true;
+        labelInput.autocomplete = addressInput.autocomplete = "off";
+        label.append(labelInput);
+        address.append(addressInput);
+        const remove = make("button", "Remove", "secondary");
+        remove.type = "button";
+        remove.onclick = () => {
+          const focus = row.nextElementSibling ?? row.previousElementSibling;
+          row.remove();
+          updateGroupPageRows();
+          focus?.querySelector('input[type="url"]').focus();
+        };
+        row.append(label, address, remove);
+        groupControls.pageFields.append(row);
+        updateGroupPageRows();
+        return addressInput;
+      }
+
+      function editGroup(group) {
+        editingGroup = group?.id;
+        $("element-group-editor-heading").textContent = group ? "Edit URL group" : "New URL group";
+        groupControls.name.value = group?.name ?? "";
+        groupControls.pageFields.replaceChildren();
+        for (const page of group?.pages ?? [{}]) addGroupPageRow(page);
+        groupControls.addresses.value = "";
+        $("element-group-bulk").open = false;
+        groupEditorError.textContent = "";
+        groupControls.remove.hidden = !group;
+        groupControls.editor.showModal();
+        groupControls.name.focus();
+      }
+
+      async function changeGroup(action, fields) {
+        if (busy || groupRunning) return;
+        groupEditorError.textContent = "";
+        setBusy(true);
+        try {
+          const result = await groupPost(action, { expectedRevision: groupCatalogue?.revision ?? 0, ...fields });
+          const group = action === "save" ? result.groups.find(item => item.id === fields.groupId || item.name === fields.name) : undefined;
+          showGroups(result, group?.id ?? "");
+          if (activeGroupPage && (!group || group.id !== activeGroupPage.groupId || !group.pages.some(page => page.url === activeGroupPage.url))) {
+            keepGroupDraft();
+            activeGroupPage = undefined;
+          }
+          groupControls.status.textContent = action === "save" ? "URL group saved." : "URL group deleted.";
+          groupControls.editor.close();
+        } catch (error) { groupEditorError.textContent = error.message || "Could not change URL groups."; }
+        finally {
+          setBusy(false);
+          renderGroupPages();
+          if (!groupControls.editor.open) (action === "remove" ? groupControls.create : groupControls.select).focus();
+        }
+      }
+      async function openGroupPage(groupId, address, focusReview = false) {
+        if (busy || groupRunning) return;
+        keepGroupDraft();
+        activeGroupPage = undefined;
+        url.value = address;
+        url.dispatchEvent(new Event("input"));
+        activeGroupPage = lastGroupPage = { groupId, url: address };
+        groupObservedAt = undefined;
+        setBusy(true);
+        try {
+          const generation = reviewGeneration;
+          const { report } = await groupPost("page", activeGroupPage);
+          const cached = groupDrafts.get(pageKey(groupId, address));
+          scan = { scanId: generation === reviewGeneration && elementsVisible() ? report?.scanId : undefined, url: address };
+          scanPreview = report ? { ...report, url: address } : undefined;
+          groupObservedAt = report?.observedAt;
+          const observed = report?.elements ?? [];
+          originalGroupNames = new Map(observed.map(element => [element.id, element.name]));
+          const sameObservation = cached && cached.observedAt === groupObservedAt && cached.elements.length === observed.length &&
+            cached.elements.every((element, index) => element.id === observed[index].id);
+          foundElements = sameObservation ? cached.elements : observed;
+          if (sameObservation) {
+            for (const id of cached.selected) selected.add(id);
+            restoreFoundView(cached.view);
+          } else restoreFoundView();
+          await loadSaved(address);
+          const headline = report ? ({ partial: "Partial scan.", blocked: "Page blocked.", unavailable: "Could not scan the page." })[report.status] : "This page has not been scanned.";
+          scanStatus.textContent = [headline, ...(report?.limitations ?? []), report?.saveUnavailable, report?.historyWarning].filter(Boolean).join(" ");
+        } catch (error) { scanStatus.textContent = error.message || "Could not recall this page’s scan."; }
+        finally {
+          setBusy(false);
+          renderFound();
+          renderGroupPages();
+          if (focusReview) groupPageName.focus();
+        }
+      }
+
+      async function scanGroupPages(group, pages, replaceReview = false) {
+        if (!group || !pages.length || busy || groupRunning) return;
+        keepGroupDraft();
+        const pendingEdits = pages.some(page => {
+          const draft = groupDrafts.get(pageKey(group.id, page.url));
+          return draft && (draft.selected.length || draft.elements.some(element => draft.names.get(element.id) !== element.name));
+        });
+        if (pendingEdits && !window.confirm("Rescan these pages and replace their unsaved element names and selections?")) return;
+        const currentPage = activeGroupPage?.groupId === group.id ? activeGroupPage.url : undefined;
+        groupRunning = true;
+        cancelGroup = false;
+        for (const page of pages) groupScanStates.set(pageKey(group.id, page.url), "Pending");
+        setBusy(true);
+        let failure = "";
+        try {
+          const review = replaceReview || elementReview?.groupId !== group.id ? await beginReview(group.id) : elementReview;
+          if (!review) return;
+          for (const [index, page] of pages.entries()) {
+            const key = pageKey(group.id, page.url);
+            if (cancelGroup || elementReview !== review) { groupScanStates.set(key, "Cancelled"); continue; }
+            groupScanStates.set(key, "Scanning");
+            groupControls.status.textContent = "Scanning " + (index + 1) + " of " + pages.length + " · " + (page.label || page.url);
+            renderGroupPages();
+            try {
+              const { catalogue } = await groupPost("scan", { groupId: group.id, url: page.url, capturePreview: capturePreview.checked });
+              groupDrafts.delete(key);
+              groupScanStates.delete(key);
+              showGroups(catalogue, group.id);
+            } catch (error) {
+              groupScanStates.set(key, "Failed");
+              failure = error.message || "Could not scan this group page.";
+            }
+          }
+          if (cancelGroup) groupControls.status.textContent = "Remaining scans cancelled.";
+          else groupControls.status.textContent = failure ? "Scan finished with errors. " + failure :
+            "Scan complete. Choose a page to review its elements.";
+        } catch (error) {
+          groupControls.status.textContent = error.message || "Could not start the Elements review.";
+        } finally {
+          groupRunning = false;
+          setBusy(false);
+          renderGroupPages();
+          void loadHistory();
+        }
+        if (elementsVisible() && currentPage && pages.some(page => page.url === currentPage && !groupScanStates.has(pageKey(group.id, page.url)))) {
+          activeGroupPage = undefined;
+          await openGroupPage(group.id, currentPage);
+        }
+      }
+
+      const shareDialog = $("element-group-sharing"), shareRows = $("element-group-shared-options");
+      const shareSave = $("element-group-shared-save"), shareClose = $("element-group-shared-close");
+      const shareMessage = $("element-group-shared-message");
+      shareClose.onclick = () => shareDialog.close();
+      groupControls.shared.onclick = async () => {
+        if (groupControls.shared.disabled) return;
+        const source = { ...activeGroupPage };
+        const choose = new Set();
+        $("element-group-shared-source").textContent = "Saved controls from " + source.url;
+        shareRows.replaceChildren();
+        shareSave.disabled = true;
+        shareMessage.textContent = "Comparing reviewed controls with URL group scans…";
+        shareDialog.showModal();
+        setBusy(true);
+        try {
+          const review = await groupPost("proposeShared", source);
+          if (!shareDialog.open) return;
+          shareMessage.textContent = review.proposals.length ? "Select the page bindings you have reviewed." :
+            "No eligible matches. Save a supported header or footer control on this page and scan the other pages in the group.";
+          for (const proposal of review.proposals) {
+            const row = make("li"), checkbox = make("input"), label = make("label");
+            checkbox.type = "checkbox";
+            checkbox.onchange = () => {
+              if (checkbox.checked) choose.add(proposal);
+              else choose.delete(proposal);
+              shareSave.disabled = !choose.size;
+            };
+            label.append(checkbox, " Bind " + proposal.name + " on " + proposal.url);
+            row.append(label, make("p", (proposal.caption || proposal.name) + " · " + discoveryElementTypes[proposal.type] +
+              " · Matching stable identifier and page region" + (proposal.type === "link" ? " · Same link destination" : ""), "muted"));
+            shareRows.append(row);
+          }
+          shareSave.onclick = async () => {
+            shareSave.disabled = shareClose.disabled = true;
+            shareRows.querySelectorAll("input").forEach(input => { input.disabled = true; });
+            setBusy(true);
+            try {
+              const { outcomes } = await groupPost("saveShared", { ...source, expectedRevision: review.revision,
+                sourceRevision: review.sourceRevision, confirmed: true,
+                selected: Array.from(choose, ({ url, sourceId, observedId, expectedRevision }) => ({ url, sourceId, observedId, expectedRevision })) });
+              shareRows.replaceChildren();
+              for (const outcome of outcomes) if (outcome.saved) groupSavedCounts.set(outcome.url, outcome.totalSaved);
+              renderGroupPages();
+              for (const outcome of outcomes) shareRows.append(make("li", outcome.url + " · " +
+                (outcome.saved ? outcome.saved + (outcome.saved === 1 ? " binding saved" : " bindings saved") : outcome.error)));
+              shareMessage.textContent = "Review the outcome for each page.";
+            } catch (error) {
+              shareMessage.textContent = error.message || "Could not save shared bindings. Reopen the review before trying again.";
+            } finally { shareClose.disabled = false; setBusy(false); }
+          };
+        } catch (error) {
+          shareMessage.textContent = error.message || "Could not compare the URL group pages.";
+        } finally { setBusy(false); }
+      };
+
+      async function setGroupMode(enabled) {
+        if (busy || groupMode === enabled) return;
+        groupMode = enabled;
+        groupModes.single.setAttribute("aria-pressed", String(!enabled));
+        groupModes.group.setAttribute("aria-pressed", String(enabled));
+        groupLayout.toggleAttribute("data-group-mode", enabled);
+        groupControls.section.hidden = $("element-group-page-header").hidden = !enabled;
+        $("element-scan-form").hidden = enabled;
+        addPage.textContent = enabled ? "Select all shown" : "Add all on current page";
+        if (enabled) {
+          singlePageDraft = { address: url.value, scan, scanPreview, foundElements, selected: [...selected], readable, saved,
+            scanMessage: scanStatus.textContent, savedMessage: savedStatus.textContent, saveMessage: saveStatus.textContent,
+            saveError: saveStatus.hasAttribute("data-error"), view: captureFoundView() };
+          clearFound();
+          $("element-group-share-entry").after(savedStatus, savedResults);
+          setBusy(true);
+          try { showGroups(await groupPost("list", {})); }
+          catch (error) { groupControls.status.textContent = error.message || "Could not load URL groups."; }
+          finally { setBusy(false); }
+          const group = groupSelected();
+          if (lastGroupPage?.groupId === group?.id && group?.pages.some(page => page.url === lastGroupPage.url))
+            await openGroupPage(group.id, lastGroupPage.url);
+        } else {
+          keepGroupDraft();
+          activeGroupPage = undefined;
+          scanStatus.before(savedStatus, savedResults);
+          const draft = singlePageDraft;
+          url.value = draft.address;
+          url.dispatchEvent(new Event("input"));
+          scan = draft.scan;
+          scanPreview = draft.scanPreview;
+          foundElements = draft.foundElements;
+          for (const id of draft.selected) selected.add(id);
+          if (draft.saved) showSaved(draft.saved);
+          readable = draft.readable;
+          scanStatus.textContent = draft.scanMessage;
+          savedStatus.textContent = draft.savedMessage;
+          saveStatus.textContent = draft.saveMessage;
+          saveStatus.toggleAttribute("data-error", draft.saveError);
+          restoreFoundView(draft.view);
+        }
+        renderGroupPages();
+      }
+
+      groupModes.single.onclick = () => void setGroupMode(false);
+      groupModes.group.onclick = () => void setGroupMode(true);
+      groupControls.select.onchange = () => {
+        keepGroupDraft();
+        activeGroupPage = undefined;
+        groupControls.status.textContent = "";
+        renderGroupPages();
+      };
+      groupControls.manage.onclick = () => editGroup(groupSelected());
+      groupControls.create.onclick = () => editGroup(undefined);
+      $("element-group-close").onclick = () => groupControls.editor.close();
+      groupControls.editor.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+      groupControls.addPage.onclick = () => addGroupPageRow().focus();
+      $("element-group-import").onclick = () => {
+        const addresses = groupControls.addresses.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        if (!addresses.length) return;
+        const rows = groupPageRows();
+        const empty = rows.filter(row => Array.from(row.querySelectorAll("input")).every(input => !input.value.trim()));
+        if (rows.length - empty.length + addresses.length > groupPageLimit) {
+          groupEditorError.textContent = "Add up to five page URLs. Remove a row before adding more.";
+          return;
+        }
+        for (const row of empty) row.remove();
+        for (const address of addresses) addGroupPageRow({ url: address });
+        groupControls.addresses.value = "";
+        groupEditorError.textContent = "";
+        $("element-group-bulk").open = false;
+        groupPageRows().at(-1).querySelector('input[type="url"]').focus();
+      };
+      $("element-group-form").onsubmit = event => {
+        event.preventDefault();
+        const pages = groupPageRows().map(row => {
+          const [labelInput, address] = row.querySelectorAll("input");
+          const raw = address.value.trim(), label = labelInput.value.trim();
+          let url = raw;
+          if (!/[?#\\\s]/.test(raw)) { try { url = new URL(raw).href; } catch {} }
+          return { url, ...(label && { label }) };
+        });
+        void changeGroup("save", { groupId: editingGroup, name: groupControls.name.value.trim(), pages });
+      };
+      groupControls.remove.onclick = () => {
+        if (editingGroup && window.confirm("Delete this URL group? Saved elements and flows stay available."))
+          void changeGroup("remove", { groupId: editingGroup, confirmed: true });
+      };
+      groupControls.scan.onclick = () => { const group = groupSelected(); if (group) void scanGroupPages(group, group.pages, true); };
+      groupControls.rescan.onclick = () => {
+        const group = groupSelected();
+        if (group && activeGroupPage?.groupId === group.id)
+          void scanGroupPages(group, group.pages.filter(page => page.url === activeGroupPage.url));
+      };
+      groupControls.cancel.onclick = () => { cancelGroup = true; updateGroupControls(); };
+      $("element-scan-mode").hidden = authenticationDiscoveryEnabled;
+      $("element-target-review-guidance").hidden = !elementTargetReviewEnabled;
       const hasCurrentSavedList = () => readable && scan && saved?.url === scan.url;
       const canSave = () => hasCurrentSavedList() && !!scan.scanId;
       const positionsFor = element => hasCurrentSavedList() ? storedPositions.get(element.locator.selector) ?? [] : [];
@@ -7223,7 +8095,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           review.type = "button";
           review.onclick = () => {
             targetReview = { id: element.id, name: "", confirmed: false };
-            found.render();
+            renderFound();
             $("discovery-new-target-name").focus();
           };
           cell.append(review);
@@ -7248,7 +8120,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         name.oninput = consent.onchange = update;
         cancel.onclick = () => {
           targetReview = null;
-          found.render();
+          renderFound();
           $("element-scan-rows").querySelector(`tr[data-element-id="${element.id}"] button`)?.focus();
         };
         saveTarget.onclick = async () => {
@@ -7263,7 +8135,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             saveStatus.textContent = "New target saved. Select it by name in Flows and approve a new test from the updated flow.";
           } catch (error) {
             saveStatus.textContent = error.message || "Could not save the reviewed target.";
-          } finally { setBusy(false); found.render(); }
+          } finally { setBusy(false); renderFound(); }
         };
         update();
         cell.append(make("p", "Check the live page to confirm your intended control at this position. Existing flows keep their saved targets."),
@@ -7277,12 +8149,27 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         const existing = savedAtPosition(element);
         if (existing) {
           const matchesIdentity = element.identityFingerprint && element.identityFingerprint === existing.identityFingerprint;
-          const savedBadge = make("strong", matchesIdentity ? "Already saved" : "Saved position overlap", "discovery-save-badge");
+          const badgeText = matchesIdentity ? "Already saved" : elementTargetReviewEnabled ? "Saved position overlap" : "Position in use";
+          const savedBadge = make("strong", badgeText, "discovery-save-badge");
           savedBadge.toggleAttribute("data-overlap", !matchesIdentity);
           selectCell.append(savedBadge);
-          nameCell.append(make("span", (matchesIdentity ? "Saved as " : "Previously saved here as ") + existing.name));
-          showFoundTargetNotices(element, matchesIdentity ? existing : undefined, nameCell);
-          nameInput = renderTargetReview(element, nameCell);
+          const namePrefix = matchesIdentity ? "Saved as " : elementTargetReviewEnabled ? "Previously saved here as " : "Saved entry at this position · ";
+          nameCell.append(make("span", namePrefix + existing.name));
+          if (elementTargetReviewEnabled) {
+            showFoundTargetNotices(element, matchesIdentity ? existing : undefined, nameCell);
+            nameInput = renderTargetReview(element, nameCell);
+          }
+          if (matchesIdentity && element.selectOptions && canSave() &&
+              existing.selectOptions?.observedAt !== element.selectOptions.observedAt) {
+            const refresh = make("button", "Update saved options", "secondary");
+            refresh.type = "button";
+            refresh.disabled = busy;
+            refresh.onclick = () => {
+              if (window.confirm("Save this option observation for " + existing.name + "?"))
+                void changeSaved("refreshOptions", existing, { observedId: element.id });
+            };
+            nameCell.append(refresh);
+          }
         } else {
           const checkbox = make("input"), name = make("input"), originalName = element.name;
           checkbox.type = "checkbox";
@@ -7301,6 +8188,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           name.autocomplete = "off";
           name.value = element.name;
           name.setAttribute("aria-label", "Rename " + element.name);
+          name.readOnly = !!activeGroupPage && !canSave();
           name.addEventListener("input", () => {
             element.name = name.value;
             confirmNew.checked = false;
@@ -7311,7 +8199,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             checkbox.setAttribute("aria-label", "Select " + element.name);
           });
           nameCell.append(name);
-          nameInput = name;
+          nameInput = name.readOnly ? undefined : name;
         }
         if (manualCredentialDiscoveryEnabled && existing && !existing.flowFieldEvidence && element.flowFieldEvidence && canSave()) {
           const review = make("button", "Review input evidence", "secondary");
@@ -7323,13 +8211,64 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           };
           nameCell.append(review);
         }
-        row.append(selectCell, nameCell, discoveryDescriptionCell(element, nameInput), ...discoveryElementCells(element));
+        row.append(selectCell, nameCell, discoveryDescriptionCell(element, nameInput), ...discoveryElementCells(element),
+          previewCell(element, scanPreview, scan?.scanId && elementReview?.id));
         return row;
       }, updateActions);
+      const foundFilter = {
+        search: $("element-filter-search"), type: $("element-filter-type"), visibility: $("element-filter-visibility"),
+        availability: $("element-filter-availability"), saved: $("element-filter-saved"), size: $("element-filter-size"),
+      };
+      const filterCount = $("element-filter-count"), filterEmpty = $("element-filter-empty"), clearFilters = $("element-filter-clear");
+      const filterFields = [foundFilter.search, foundFilter.type, foundFilter.visibility, foundFilter.availability, foundFilter.saved];
+      const observedValue = value => typeof value === "boolean" ? String(value) : "unknown";
+
+      function captureFoundView() {
+        return { values: filterFields.map(field => field.value), size: foundFilter.size.value };
+      }
+      function restoreFoundView(view) {
+        const types = [...new Set(foundElements.map(element => element.type))];
+        types.sort((a, b) => discoveryElementTypes[a].localeCompare(discoveryElementTypes[b]));
+        foundFilter.type.replaceChildren(new Option("All types", ""),
+          ...types.map(type => new Option(discoveryElementTypes[type], type)));
+        filterFields.forEach((field, index) => { field.value = view?.values[index] ?? ""; });
+        if (foundFilter.type.selectedIndex === -1) foundFilter.type.value = "";
+        foundFilter.size.value = view?.size ?? "10";
+        renderFound(true);
+      }
+      function renderFound(reset = false) {
+        const query = foundFilter.search.value.trim().toLowerCase();
+        const type = foundFilter.type.value, visibility = foundFilter.visibility.value;
+        const availability = foundFilter.availability.value, savedFilter = foundFilter.saved.value;
+        const canAdd = canSave();
+        const matching = foundElements.filter(element => {
+          if ((type && element.type !== type) || (visibility && observedValue(element.visible) !== visibility) ||
+              (availability && observedValue(element.disabled) !== availability)) return false;
+          const existing = savedAtPosition(element);
+          if (query && ![element.name, existing?.name, element.description?.text, element.description?.context]
+              .some(value => value?.toLowerCase().includes(query))) return false;
+          const status = existing ? (element.identityFingerprint && element.identityFingerprint === existing.identityFingerprint
+            ? "saved" : "overlap") : canAdd ? "available" : "unavailable";
+          return !savedFilter || status === savedFilter;
+        });
+        const count = "Showing " + matching.length + " of " + foundElements.length + " elements";
+        if (filterCount.textContent !== count) filterCount.textContent = count;
+        clearFilters.disabled = !filterFields.some(field => field.value);
+        filterEmpty.hidden = matching.length > 0 || foundElements.length === 0;
+        found.show(matching, reset, { size: Number(foundFilter.size.value), keepVisible: foundElements.length > 0 });
+      }
+      foundFilter.search.oninput = () => renderFound(true);
+      for (const field of [...filterFields.slice(1), foundFilter.size]) field.onchange = () => renderFound(true);
+      clearFilters.onclick = () => {
+        for (const field of filterFields) field.value = "";
+        renderFound(true);
+        foundFilter.search.focus();
+      };
       const recalled = paginateDiscoveryRows("element-saved", element => {
         const row = make("tr"), observedAt = make("time", new Date(element.observedAt).toLocaleString()), timeCell = make("td"), controls = make("td");
         const nameCell = make("td", element.name);
         row.dataset.elementId = element.id;
+        if (element.sharedFrom) nameCell.append(make("p", "Reviewed shared binding from " + element.sharedFrom.sourceUrl, "muted"));
         observedAt.dateTime = element.observedAt;
         timeCell.append(observedAt);
         if (savedEdit?.id === element.id) {
@@ -7364,7 +8303,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             controls.append(classify);
           }
         }
-        const observation = hasCurrentSavedList() && foundElements.find(item => item.locator.selector === element.locator.selector);
+        const observation = elementTargetReviewEnabled && hasCurrentSavedList() && foundElements.find(item => item.locator.selector === element.locator.selector);
         const notice = observation && targetNotice(element, observation);
         if (notice) {
           const line = make("p");
@@ -7389,12 +8328,23 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         const availability = !canSave() && unmatched ? "Scan again to add more" : unmatched + " available to add";
         const message = count && hasCurrentSavedList() ? `${summary} · ${overlaps} at saved positions · ${availability}` : summary;
         if (!scanResults.hidden && scanSummary.textContent !== message) scanSummary.textContent = message;
+        const previewSummary = $("element-preview-summary");
+        const previewSummaryText = previewStatusText(scanPreview, count);
+        previewSummary.hidden = !previewSummaryText;
+        if (previewSummary.textContent !== previewSummaryText) previewSummary.textContent = previewSummaryText;
+        const foundUrl = $("element-found-url");
+        foundUrl.hidden = groupMode || !scan?.url;
+        foundUrl.textContent = foundUrl.hidden ? "" : "Scanned page · " + scan.url;
         $("element-scan-saved-guidance").hidden = overlaps === 0;
         viewSaved.disabled = busy;
         $("element-save-actions").hidden = !available;
-        $("element-confirm-review").hidden = !requiresReview;
-        $("element-selected-count").textContent = `${selected.size} selected across all pages`;
-        save.disabled = busy || !available || selected.size === 0 || (requiresReview && !confirmNew.checked);
+        $("element-confirm-review").hidden = !requiresReview || selected.size === 0;
+        const outsideView = selected.size - found.current().filter(element => selected.has(element.id)).length;
+        const selectedLabel = activeGroupPage
+          ? selected.size + " selected on " + (groupSelected()?.pages.find(page => page.url === activeGroupPage.url)?.label || new URL(activeGroupPage.url).pathname)
+          : `${selected.size} selected across all pages`;
+        $("element-selected-count").textContent = selectedLabel + (outsideView ? " · " + outsideView + " outside this view" : "");
+        save.disabled = busy || !available || selected.size === 0 || !groupRecall.hidden || (requiresReview && !confirmNew.checked);
         addPage.hidden = !available;
         addPage.disabled = busy || !available || eligibleOnPage().every(element => selected.has(element.id));
       }
@@ -7403,16 +8353,18 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         if (addPage.disabled) return;
         for (const element of eligibleOnPage()) selected.add(element.id);
         confirmNew.checked = false;
-        found.render();
+        renderFound();
       };
       function setBusy(value) {
         busy = value;
-        url.disabled = button.disabled = recall.disabled = history.disabled = value;
+        url.disabled = button.disabled = recall.disabled = history.disabled = capturePreview.disabled = value;
         scanResults.inert = $("element-saved-results").inert = value;
+        updateGroupControls();
         updateActions();
       }
       function showSaved(result, resetPage = true) {
         saved = result;
+        if (activeGroupPage) groupSavedCounts.set(result.url, result.elements.length);
         readable = true;
         storedPositions = new Map();
         for (const element of result.elements) {
@@ -7437,12 +8389,16 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         if (busy || !readable) return;
         setBusy(true);
         try {
-          const result = await post(action, { url: saved.url, id: element.id, expectedRevision: saved.revision, ...fields });
-          if (action === "remove") clearFound();
+          const result = action === "refreshOptions" ?
+            await post("save", { ...scan, expectedRevision: saved.revision, confirmNew: true,
+              selected: [{ id: fields.observedId, name: element.name, refreshOptions: true }] }) :
+            await post(action, { url: saved.url, id: element.id, expectedRevision: saved.revision, ...fields });
+          if (action === "remove" && !elementReview) clearFound();
           savedEdit = null;
           showSaved(result, false);
           if (action === "rename") savedStatus.textContent = "Saved element name updated.";
-          else if (action === "remove") savedStatus.textContent = "Saved element deleted. Scan the page to add it again.";
+          else if (action === "remove") savedStatus.textContent = canSave() ? "Saved element deleted." : "Saved element deleted. Scan the page to add it again.";
+          else if (action === "refreshOptions") savedStatus.textContent = "Saved dropdown options updated.";
           else savedStatus.textContent = "Saved field classification updated.";
         } catch (error) {
           const message = error.message || "Could not update the saved element.";
@@ -7450,7 +8406,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           savedStatus.textContent = message;
           recalled.render();
         }
-        finally { setBusy(false); found.render(); }
+        finally { setBusy(false); renderFound(); }
       }
       function syncHistorySelection() {
         try { history.value = new URL(url.value.trim()).href; }
@@ -7467,15 +8423,19 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
       function clearFound() {
         scan = null;
+        scanPreview = undefined;
         targetReview = null;
         foundElements = [];
         selected.clear();
         confirmNew.checked = false;
-        found.show([]);
+        restoreFoundView();
         scanStatus.textContent = scanSummary.textContent = saveStatus.textContent = "";
+        saveStatus.removeAttribute("data-error");
+        groupRecall.hidden = true;
         updateActions();
       }
-      url.addEventListener("input", () => {
+      url.addEventListener("input", event => {
+        if (event.isTrusted && !groupMode && scan?.scanId) { syncHistorySelection(); return; }
         saved = null;
         savedEdit = null;
         savedError = null;
@@ -7496,19 +8456,27 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       recall.onclick = recallCurrentPage;
       async function recallCurrentPage() {
         if (busy) return;
+        const address = url.value.trim();
+        let normalized;
+        try { normalized = new URL(address).href; } catch {}
+        if (scan && normalized !== scan.url) clearFound();
         setBusy(true);
-        try { await loadSaved(url.value.trim()); }
-        finally { setBusy(false); found.render(); }
+        try { await loadSaved(address); }
+        finally { setBusy(false); renderFound(); }
       }
       $("element-scan-form").addEventListener("submit", async event => {
         event.preventDefault();
-        if (busy) return;
+        if (busy || groupMode) return;
         clearFound();
         const address = url.value.trim();
         setBusy(true);
         scanStatus.textContent = "Scanning page…";
         try {
-          const report = await post("scan", { url: address });
+          const review = await beginReview();
+          if (!review) return;
+          const report = await post("scan", { url: address, reviewId: review.id, capturePreview: capturePreview.checked });
+          if (elementReview !== review) return;
+          scanPreview = report;
           if (report.scanId) {
             scan = { scanId: report.scanId, url: report.url };
             await loadSaved(scan.url);
@@ -7523,24 +8491,65 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           scanStatus.textContent = error.message || "Could not scan the page.";
         } finally {
           setBusy(false);
-          found.show(foundElements);
+          restoreFoundView();
           recalled.render();
         }
       });
+      function leaveElementReview() {
+        capturePreview.checked = false;
+        scanPreview = undefined;
+        if (singlePageDraft) singlePageDraft.scanPreview = undefined;
+        if (groupRunning) cancelGroup = true;
+        void closeReview();
+        if (groupCatalogue) for (const group of groupCatalogue.groups) for (const page of group.pages) page.canSave = false;
+        renderFound();
+        renderGroupPages();
+      }
+      const reviewVisibility = new MutationObserver(() => { if (!elementsVisible()) leaveElementReview(); });
+      reviewVisibility.observe($("workspace-main"), { attributes: true, attributeFilter: ["data-workspace"] });
+      reviewVisibility.observe($("element-discovery"), { attributes: true, attributeFilter: ["hidden"] });
+      window.addEventListener("pagehide", leaveElementReview);
       confirmNew.onchange = updateActions;
+      groupRecall.onclick = async () => {
+        if (busy || !scan) return;
+        setBusy(true);
+        try {
+          await loadSaved(scan.url);
+          if (!readable) return;
+          groupRecall.hidden = true;
+          saveStatus.removeAttribute("data-error");
+          saveStatus.textContent = "Saved elements recalled. Review the selected controls before saving again.";
+        } finally { setBusy(false); renderFound(); renderGroupPages(); }
+      };
+      updateGroupControls();
       save.onclick = async () => {
         if (save.disabled) return;
         const items = foundElements.filter(element => selected.has(element.id)).map(({id, name}) => ({id, name}));
         const payload = { ...scan, expectedRevision: saved.revision, selected: items, confirmNew: confirmNew.checked };
         setBusy(true);
+        saveStatus.removeAttribute("data-error");
+        groupRecall.hidden = true;
         try {
           const result = await post("save", payload);
           targetReview = null;
           showSaved(result);
           saveStatus.textContent = `Saved ${items.length} ${items.length === 1 ? "element" : "elements"}.`;
         } catch (error) {
+          saveStatus.setAttribute("data-error", "");
           saveStatus.textContent = error.message || "Could not save elements.";
-        } finally { setBusy(false); found.render(); }
+          if (error.category === "discovery-snapshot-stale") groupRecall.hidden = false;
+          if (error.category === "discovery-scan-expired" && scan) {
+            scan = { url: scan.url };
+            saveStatus.textContent = "This scan is read-only. Use " + (activeGroupPage ? "Rescan selected page" : "Scan page") +
+              " to start a new review. Draft names and selections are kept until you replace the scan.";
+          }
+        } finally {
+          setBusy(false);
+          renderFound();
+          if (activeGroupPage) renderGroupPages();
+          if (!groupRecall.hidden) groupRecall.focus();
+          else if (!canSave() && saveStatus.hasAttribute("data-error")) (activeGroupPage ? groupControls.rescan : button).focus();
+        }
       };
     })();
     function appendJourneyTransition(container, transition) {
@@ -7574,6 +8583,32 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const refinementClose = $("manual-flow-refinement-close");
       const discoveryPreview = $("manual-element-observation-preview"), discoveryPanel = $("manual-element-observation");
       const discoveryWindow = $("manual-element-observation-window");
+      const flowPreviewEnabled = $("flow-preview-enabled");
+      const flowImageReviews = new Set();
+      async function openFlowImageReview(enabled) {
+        if (!enabled) return;
+        const result = await requestJSON("/api/discovery-elements/beginReview", { method: "POST",
+          headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => undefined);
+        if (result?.reviewId && !panel.hidden && $("workspace-main").dataset.workspace === "discovery") {
+          flowImageReviews.add(result.reviewId);
+          return result.reviewId;
+        }
+        void releaseDiscoveryReview(result?.reviewId);
+      }
+      function closeFlowImageReview(id) {
+        if (flowImageReviews.delete(id)) void releaseDiscoveryReview(id);
+      }
+      function closeFlowImages() {
+        for (const id of flowImageReviews) closeFlowImageReview(id);
+        if (elementImageDialog.open) elementImageDialog.close();
+        else clearElementImage();
+      }
+      const flowImageVisibility = new MutationObserver(() => {
+        if (panel.hidden || $("workspace-main").dataset.workspace !== "discovery") closeFlowImages();
+      });
+      flowImageVisibility.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+      flowImageVisibility.observe($("workspace-main"), { attributes: true, attributeFilter: ["data-workspace"] });
+      window.addEventListener("pagehide", closeFlowImages);
       const discoveryHeading = $("manual-element-observation-heading"), discoveryStatus = $("manual-element-observation-status");
       const discoveryRows = paginateDiscoveryRows("manual-element-observation", row => row, updateDiscoverySave);
       const discoveryClose = $("manual-element-observation-close"), discoveryRefresh = $("manual-element-observation-refresh");
@@ -7602,7 +8637,17 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       const lastDestination = () => destinations().at(-1);
       const previousDestinations = page => destinations().slice(0, destinations().indexOf(page));
       const pageBefore = page => previousDestinations(page).at(-1);
-      const pageLabel = page => "Page " + String.fromCharCode(66 + destinations().indexOf(page));
+      const maxAuthoredSteps = 50;
+      function pageLabel(page) {
+        let index = destinations().indexOf(page) + 2;
+        let letters = "";
+        while (index > 0) {
+          index--;
+          letters = String.fromCharCode(65 + index % 26) + letters;
+          index = Math.floor(index / 26);
+        }
+        return "Page " + letters;
+      }
       const segmentOffset = page => page ? draft.steps.length + previousDestinations(page).reduce((total, item) => total + item.steps.length, 0) : 0;
       const switchControlId = (page, id) => page === journey ? id : id + "-" + page.id;
       const sourceDirty = () => !!draft && JSON.stringify(draft) !== original;
@@ -7661,13 +8706,14 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       };
       const journeyInput = (page = lastDestination()) => ({ ...journeyPrefix(page), title: journey.title ?? draft.name.trim(), steps: page.steps });
       const clearJourneyObservation = () => {
+        closeFlowImageReview(journeyObservation?.previewReviewId);
         journeyRequest?.abort();
         journeyRequest = journeyObservation = undefined;
       };
 
       switchPage.onclick = () => {
         const previous = activeJourney() && lastDestination();
-        if (!entryCanSwitch(previous) || previous && (!entryReviewed(previous) || destinations().length >= 5)) return;
+        if (!entryCanSwitch(previous) || previous && !entryReviewed(previous)) return;
         const page = { id: crypto.randomUUID(), destination: "", steps: [], windowMs: 1000 };
         if (!journey) journey = { ...page, revision: 0, following: [] };
         else if (previous) journey.following.push(page);
@@ -7733,6 +8779,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       function observationMode(scan) {
         for (const control of [$("manual-element-observation-window-label"), discoveryWindow, $("manual-element-observation-window-help")])
           control.hidden = !scan;
+        $("flow-preview-option").hidden = !scan;
+        flowPreviewEnabled.checked = false;
         $("manual-element-observation-run").textContent = scan ? "Run and scan" : "Run and review";
       }
       function useSavedDestinationCatalog(page, catalog, savedRevision) {
@@ -7784,6 +8832,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
       async function captureDestination(confirmed) {
         const { page, scan } = confirmed;
+        const captureImages = scan && flowPreviewEnabled.checked;
+        let previewReviewId;
         const controller = new AbortController();
         journeyRequest = controller;
         page.windowMs = Number(discoveryWindow.value);
@@ -7792,8 +8842,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         status.textContent = scan ? "Replaying preceding pages and observing the destination…" : "Replaying preceding pages and checking the destination…";
         render();
         try {
+          previewReviewId = await openFlowImageReview(captureImages);
+          if (controller.signal.aborted) return;
           const result = await postJourney("capture", { ...confirmed.prefix, confirmed: true, windowMs: page.windowMs,
-            ...(!scan && { scan: false }) }, controller.signal);
+            previewReviewId, ...(!scan && { scan: false }) }, controller.signal);
           if (journeyRequest !== controller || !activeJourney() || sourceDirty() || !page.catalog ||
               JSON.stringify(confirmed.prefix) !== JSON.stringify(journeyPrefix(page))) return;
           if (result.report.status !== "passed") {
@@ -7803,12 +8855,15 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           }
           page.reviewedKey = reviewKey(page);
           if (scan) journeyObservation = { page, prefix: confirmed.prefix, scanId: result.scanId, confirmed: false,
+            previewReviewId: result.preview && previewReviewId, preview: result.preview, previewStatus: result.previewStatus, url: page.destination,
+            observedAt: result.observedAt, status: result.captureStatus,
             candidates: result.elements.map(item => ({ ...item, selected: false, alias: item.name })) };
           status.textContent = "Verified destination · " + page.destination +
             (result.captureStatus === "partial" ? " · Partial observation" : "");
         } catch (error) {
           if (journeyRequest === controller) showJourneyError(error);
         } finally {
+          if (journeyObservation?.previewReviewId !== previewReviewId) closeFlowImageReview(previewReviewId);
           if (journeyRequest === controller) {
             journeyRequest = undefined;
             render();
@@ -8072,7 +9127,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       function destinationCandidates(observed, page) {
         const results = make("details", null, "flow-switch-candidates");
         results.open = true;
-        results.append(make("summary", "Found destination elements"));
+        results.append(make("summary", "Found destination elements"), make("p", previewStatusText(observed, observed.candidates.length), "muted"));
         if (!observed.candidates.length) {
           results.append(make("p", "No new destination controls to save.", "muted"));
           return results;
@@ -8111,7 +9166,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         confirmation.onchange = () => { observed.confirmed = confirmation.checked; updateSave(); };
         confirmLabel.append(confirmation, " I reviewed the selected destination controls");
         const saveControls = observationButton("Save selected destination controls", () => void change(async () => {
-          const selected = observed.candidates.filter(item => item.selected).map(item => ({ id: item.id, name: item.alias.trim() }));
+          const selected = observed.candidates.filter(item => item.selected).map(item => ({ id: item.id,
+            name: item.refreshOptionsFor ?? item.alias.trim(), ...(item.refreshOptionsFor && { refreshOptions: true }) }));
           if (!observed.confirmed || !selected.length) return;
           if (sourceDirty() || !page.catalog || JSON.stringify(observed.prefix) !== JSON.stringify(journeyPrefix(page)))
             throw new Error("The reviewed pages changed. Discover destination controls again before saving.");
@@ -8148,7 +9204,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           check.checked = item.selected;
           check.onchange = () => { item.selected = check.checked; clearConfirmation(); };
           const description = item.description?.text || item.name;
-          caption.append(check, " Select " + description);
+          caption.append(check, item.refreshOptionsFor ? " Update options for " + item.refreshOptionsFor : " Select " + description);
           alias.type = "text";
           alias.value = item.alias;
           alias.maxLength = 120;
@@ -8156,8 +9212,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           selectCell.append(caption);
           const aliasLabel = make("label", "Name for " + description);
           alias.id = aliasLabel.htmlFor = "flow-candidate-" + item.id;
-          nameCell.append(aliasLabel, alias);
-          row.append(selectCell, nameCell, discoveryDescriptionCell(item, alias), ...discoveryElementCells(item));
+          if (item.refreshOptionsFor) nameCell.append(make("span", "Saved as " + item.refreshOptionsFor));
+          else nameCell.append(aliasLabel, alias);
+          row.append(selectCell, nameCell, discoveryDescriptionCell(item, item.refreshOptionsFor ? undefined : alias), ...discoveryElementCells(item),
+            previewCell(item, observed, flowImageReviews.has(observed.previewReviewId) ? observed.previewReviewId : undefined));
           return row;
         }, updateSave, results);
         paging.show(observed.candidates);
@@ -8182,6 +9240,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         for (const item of rowDisclosures.values()) item.update();
         if (journeyObservation && (!entryReviewed(journeyObservation.page) || !journeyObservation.page.catalog ||
             JSON.stringify(journeyObservation.prefix) !== JSON.stringify(journeyPrefix(journeyObservation.page)))) {
+          closeFlowImageReview(journeyObservation.previewReviewId);
           journeyObservation = undefined;
           const candidates = scope.querySelector(".flow-switch-candidates");
           if (candidates) candidates.hidden = true;
@@ -8189,11 +9248,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         const twoPages = activeJourney();
         const destination = twoPages && lastDestination();
         switchPage.hidden = !!draft.account;
-        switchPage.disabled = !entryCanSwitch(destination) || !!destination && (!entryReviewed(destination) || destinations().length >= 5);
+        switchPage.disabled = !entryCanSwitch(destination) || !!destination && !entryReviewed(destination);
         switchPage.textContent = journey?.suspended ? "Restore Switch page" : "Switch page";
         const switchHelp = $("manual-flow-switch-help");
-        switchHelp.textContent = destination && destinations().length >= 5 ? "This flow has reached the six-page limit." :
-          !entryCanSwitch(destination) ? "End the current page with a link or button Click to add a switch." :
+        switchHelp.textContent = !entryCanSwitch(destination) ? "End the current page with a link or button Click to add a switch." :
           destination && !entryReviewed(destination) ? "Review the current destination before adding a switch." : "";
         switchHelp.hidden = switchPage.hidden || !switchHelp.textContent;
         reviewJourney.hidden = !twoPages;
@@ -8205,7 +9263,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         const pages = twoPages ? destinations().length + 1 : 1;
         $("manual-flow-step-count").textContent = `· ${count} ${count === 1 ? "step" : "steps"} · ${pages} ${pages === 1 ? "page" : "pages"}`;
         $("manual-flow-element-help").hidden = !!count;
-        add.disabled = !matches || authoredSteps().length >= 50 || !!journeyRequest || (!!destination && !destination.catalog) ||
+        add.disabled = !matches || authoredSteps().length >= maxAuthoredSteps || !!journeyRequest || (!!destination && !destination.catalog) ||
           !!draft.account && !loaded.elements.some(element => choicesFor(element).length);
         save.disabled = remove.disabled = !matches || !!journeyRequest;
         remove.hidden = !draft.id;
@@ -8240,6 +9298,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
 
       function clearElementDiscovery() {
         const previous = elementObservation;
+        closeFlowImageReview(previous?.previewReviewId);
         pendingDiscovery = elementObservation = undefined;
         if (discoveryPreview.open) discoveryPreview.close();
         previous?.controller?.abort();
@@ -8378,7 +9437,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           waitBadge.hidden = !hasNext || step.waitForNextMs === undefined;
           waitBadge.textContent = waitBadge.hidden ? "" : nextStepWaitLabel(step.waitForNextMs);
           help.textContent = badge.hidden ? "Use the default execution timing."
-            : `Continue as soon as the target is ready. Fail this step if the interaction cannot complete within ${field.selectedOptions[0].textContent}.`;
+            : `Continue as soon as the target is ready. Fail this step if the interaction cannot complete within ${field.selectedOptions[0].textContent}. An opening step may use part of this time to let the page initialise.`;
         };
         toggle.onclick = () => {
           if (timingStepId && timingStepId !== step.id) {
@@ -8428,11 +9487,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
 
       function updateDiscoverySave() {
         const selected = Array.from(elementObservation?.selections?.values() ?? []);
-        const names = selected.map(({ name }) => name.value.trim().toLowerCase());
+        const names = selected.map(({ name, refreshOptions }) => refreshOptions ? undefined : name.value.trim().toLowerCase());
         const catalog = elementObservation?.destination?.catalog ?? loaded;
         const savedNames = new Set(catalog?.elements.map(element => element.name.toLowerCase()));
         let invalid = false;
-        selected.forEach(({ name, issue }, index) => {
+        selected.forEach(({ name, issue, refreshOptions }, index) => {
+          if (refreshOptions) return;
           const value = names[index];
           issue.textContent = !value ? "Enter a name for this control." :
             savedNames.has(value) ? "That name is already used for this page. Enter a different name." :
@@ -8458,7 +9518,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         selection.selections = new Map();
         discoveryReview.checked = false;
         discoverySave.hidden = discoverySelectedCount.hidden = $("manual-element-observation-review").hidden = !result.scanId;
-        const relevant = result.elements.filter(element => !element.savedAs || element.changes.length);
+        const relevant = result.elements.filter(element => !element.savedAs || element.changes.length || element.canRefreshOptions);
         discoveryHeading.textContent = `Elements observed after step ${selection.number}`;
         const catalog = selection.destination?.catalog ?? loaded;
         discoveryContext(result, relevant.length);
@@ -8478,24 +9538,25 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             nameCell.append(make("p", element.type === "textbox" && element.flowTextEntry && !element.identityFingerprint
               ? "This text field has no distinct label or identifier the flow can verify. Add one on the page and rescan."
               : "Rescan when the control has a distinct label or identifier."));
-          if ((element.canSave || element.canReviewTarget || position) && result.scanId) {
+          if ((element.canSave || element.canReviewTarget || position || element.canRefreshOptions) && result.scanId) {
             const label = make("label"), check = make("input"), name = make("input");
             const positionName = position && `${position.label} ${position.position} of ${position.count}`;
             const nameLabel = make("label", "Name for " + (positionName || displayName)), issue = make("p", null, "error");
             check.type = "checkbox";
             if (element.canSave) check.dataset.rescanNew = "true";
-            label.append(check, position ? ` Save position for ${positionName}` :
+            label.append(check, element.canRefreshOptions ? " Update options for " + element.savedAs :
+              position ? ` Save position for ${positionName}` :
               element.canReviewTarget ? ` Save ${displayName} as a new target` : ` Select ${displayName}`);
             name.type = "text";
             name.maxLength = 120;
-            name.value = positionName || (element.canReviewTarget ? displayName.slice(0, 120) : element.name);
+            name.value = element.canRefreshOptions ? element.savedAs : positionName || (element.canReviewTarget ? displayName.slice(0, 120) : element.name);
             if (element.canReviewTarget && catalog.elements.some(saved => saved.name.toLowerCase() === name.value.toLowerCase())) name.value = "";
             issue.id = "manual-element-name-issue-" + element.id;
             issue.hidden = true;
             name.setAttribute("aria-describedby", issue.id);
             nameLabel.append(name);
             check.onchange = () => {
-              if (check.checked) selection.selections.set(element.id, { name, issue, reviewChanged: element.canReviewTarget, reviewPosition: !!position });
+              if (check.checked) selection.selections.set(element.id, { name, issue, reviewChanged: element.canReviewTarget, reviewPosition: !!position, refreshOptions: element.canRefreshOptions });
               else {
                 selection.selections.delete(element.id);
                 issue.textContent = "";
@@ -8507,12 +9568,15 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             };
             name.oninput = () => { discoveryReview.checked = false; updateDiscoverySave(); };
             selectCell.prepend(label);
-            nameCell.prepend(nameLabel, issue);
-            nameInput = name;
+            if (!element.canRefreshOptions) {
+              nameCell.prepend(nameLabel, issue);
+              nameInput = name;
+            }
           } else if (!element.savedAs) {
             nameCell.prepend(make("span", element.name));
           }
-          row.append(selectCell, nameCell, discoveryDescriptionCell(element, nameInput), ...discoveryElementCells(element));
+          row.append(selectCell, nameCell, discoveryDescriptionCell(element, nameInput), ...discoveryElementCells(element),
+            previewCell(element, result, flowImageReviews.has(selection.previewReviewId) ? selection.previewReviewId : undefined));
           return row;
         }));
         updateDiscoverySave();
@@ -8527,6 +9591,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           (result.stable ? "The final samples agreed. " : "") + `${result.elements.length} controls observed. ` +
           (shown ? `${shown} shown. Unchanged saved controls are hidden. ` : "No new or changed controls to review. ") +
           (result.scanId ? "Select and name controls, then click Save selected elements." : "");
+        if (result.previewStatus) discoveryStatus.textContent += " " + previewStatusText(result, result.elements.length) + ".";
         if (result.limitations.length) discoveryStatus.textContent += " " + result.limitations.join(" ");
       }
 
@@ -8602,6 +9667,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         const selection = pendingDiscovery;
         pendingDiscovery = undefined;
         if (!selection || discoveryPreview.returnValue !== "scan" || !currentDiscovery(selection)) return;
+        const captureImages = flowPreviewEnabled.checked;
         clearVerification();
         const windowMs = Number(discoveryWindow.value);
         const controller = new AbortController();
@@ -8616,11 +9682,18 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         discoveryPanel.hidden = false;
         discoveryHeading.focus();
         updateControls();
+        let keepPreview = false;
         try {
-          const result = await (selection.destination ? postJourney : post)("discover", { ...selection.payload, confirmed: true, windowMs }, controller.signal);
+          selection.previewReviewId = await openFlowImageReview(captureImages);
+          if (controller.signal.aborted) return;
+          const result = await (selection.destination ? postJourney : post)("discover", { ...selection.payload, confirmed: true, windowMs,
+            previewReviewId: selection.previewReviewId }, controller.signal);
           if (elementObservation !== selection || !currentDiscovery(selection)) return;
           if (result.status === "failed") discoveryStatus.textContent = result.error;
-          else if (result.url === pageUrl && result.stepId === selection.payload.stepId) showDiscoveredElements(result, selection);
+          else if (result.url === pageUrl && result.stepId === selection.payload.stepId) {
+            showDiscoveredElements(result, selection);
+            keepPreview = !!result.preview;
+          }
           else discoveryStatus.textContent = "The result belongs to a different observation. Discover elements again.";
         } catch (error) {
           if (elementObservation === selection && !controller.signal.aborted && currentDiscovery(selection)) {
@@ -8629,6 +9702,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             else discoveryStatus.textContent = error.message || "Could not discover elements after this step.";
           }
         } finally {
+          if (!keepPreview) closeFlowImageReview(selection.previewReviewId);
           if (elementObservation === selection) {
             selection.controller = undefined;
             discoveryClose.textContent = "Close observation";
@@ -8647,8 +9721,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       discoverySave.onclick = () => {
         const selection = elementObservation;
         if (busy || discoverySave.disabled || !selection?.scanId || !currentDiscovery(selection)) return;
-        const selected = Array.from(selection.selections, ([id, { name, reviewChanged, reviewPosition }]) =>
-          ({ id, name: name.value.trim(), ...(reviewChanged ? { reviewChanged: true } : {}), ...(reviewPosition ? { reviewPosition: true } : {}) }));
+        const selected = Array.from(selection.selections, ([id, { name, reviewChanged, reviewPosition, refreshOptions }]) =>
+          ({ id, name: name.value.trim(), ...(reviewChanged && { reviewChanged: true }),
+            ...(reviewPosition && { reviewPosition: true }), ...(refreshOptions && { refreshOptions: true }) }));
         void change(async () => {
           let result;
           try { result = await (selection.destination ? postJourney : post)("saveDiscovered", { observation: selection.payload, scanId: selection.scanId, selected, confirmNew: true }); }
@@ -8708,7 +9783,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         const normalize = text => text.replace(/\s+/g, " ").trim();
         const expected = normalize(step.value);
         const matches = observation.entries.filter(item => !expected || item.text === expected);
-        const note = observation.truncated ? "Text capture was partial. Counts cover the text captured." :
+        const note = observation.truncated ? (observation.areas?.length
+          ? "Text capture was partial. Choose a search area, then save and verify again."
+          : "Text capture was partial. Counts cover the text captured.") :
           matches.length ? expected ? `${matches[0].count} exact ${matches[0].count === 1 ? "match" : "matches"} observed.` : "Choose observed text to complete this assertion." :
             "No matching visible text found in this observation.";
         refinementStatus.textContent = note + (observation.areasTruncated ? " The area list is partial." : "");
@@ -8751,7 +9828,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         for (const region of observation.areas)
           list.append(areaRow(region, "Choose area", () => applyRefinement(step, { area: region }), "Choose area"));
         const areas = make("details");
-        areas.open = !matches.length;
+        areas.open = observation.truncated || !matches.length;
         areas.append(make("summary", "Choose a search area"), list);
         refinementAreas.append(areas);
       }
@@ -9039,7 +10116,15 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             value.maxLength = 500;
             value.autocomplete = "off";
             value.value = step.value ?? "";
-            if (step.action === "select-option") value.placeholder = "Exact option label";
+            if (step.action === "select-option") {
+              value.placeholder = "Type exact option label";
+              if (available?.selectOptions) valueCell.append(discoveryOptions(available.selectOptions, label => {
+                value.value = label;
+                value.dispatchEvent(new Event("input"));
+                value.focus();
+              }));
+              else valueCell.append(make("p", "Scan and save this dropdown to see observed labels.", "muted"));
+            }
             if (step.action === "enter-number") { value.inputMode = "decimal"; value.placeholder = "Number"; }
             if (step.action === "set-slider") { value.inputMode = "decimal"; value.placeholder = "Slider value"; }
             if (step.action === "set-date") value.placeholder = "YYYY-MM-DD";
@@ -9121,7 +10206,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               const item = newStep();
               segment.splice(index, 0, item);
               return "manual-flow-element-" + item.id;
-            }, authoredSteps().length >= 50 || !!draft.account && !hasSupportedElements);
+            }, authoredSteps().length >= maxAuthoredSteps || !!draft.account && !hasSupportedElements);
           if (!draft.account && index) {
             const options = make("div", null, "manual-flow-add-options");
             options.append(insert, rescanControls(index, destination));
@@ -9396,11 +10481,11 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           }
         });
       }
-      function focusAssertion(stepId) {
+      function focusAssertion(stepId, reviewScope = false) {
         const workingStep = draft && authoredSteps().find(item => item.id === stepId && item.action === "find-text");
         if (!workingStep) return false;
         rowDisclosures.get(stepId)?.open(true);
-        $("manual-flow-value-" + stepId)?.focus();
+        ((reviewScope && $("manual-flow-refine-" + stepId)) || $("manual-flow-value-" + stepId))?.focus();
         return true;
       }
       openDiscoveryAssertion = async (source, stepId) => {
@@ -9637,7 +10722,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             if (step.expected) evidence.append(make("p", "Expected: " + step.expected));
             if (step.status !== "observed" && step.status !== "not-executed")
               evidence.append(make("p", "Observed: " + recordedFlowText(step.flowText.evidence)));
-            if (definition?.action === "find-text") evidence.append(observationButton("Review assertion", () => focusAssertion(step.id)));
+            if (definition?.action === "find-text") {
+              const canNarrow = step.status === "failed" && step.flowText.evidence?.partial && definition.target !== "heading";
+              if (canNarrow) evidence.append(make("p", "Choose a smaller search area for this exact text."));
+              evidence.append(observationButton(canNarrow ? "Review search area" : "Review assertion",
+                () => focusAssertion(step.id, canNarrow)));
+            }
           }
           details.append(summary, evidence);
           row.append(details);

@@ -247,7 +247,7 @@ export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, s
         const panel = page.getByRole("region", { name: "Elements observed after step 1" });
         if (discovery.windowMs) await expect(panel).toContainText(/Observed for [\d.]+ s \(5 s window\)/);
         const table = panel.getByRole("table", { name: "Discovered elements from Rescan" });
-        await expect(table.getByRole("columnheader")).toHaveText(["Select / status", "Name", "On the page", "Type", "Observed state", "Potential interactions"]);
+        await expect(table.getByRole("columnheader")).toHaveText(["Select / status", "Name", "On the page", "Type", "Observed state", "Potential interactions", "Preview"]);
         const rows = table.locator("tbody").getByRole("row");
         await expect(rows).toHaveCount(3);
         await expect(panel.getByText("Reveal fields", { exact: true })).toHaveCount(0);

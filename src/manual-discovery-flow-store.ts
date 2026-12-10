@@ -9,10 +9,9 @@ import type { DiscoveryCredentials } from "./discovery-credential-vault.js";
 import { createManualDiscoveryCredentialStore } from "./manual-discovery-credentials.js";
 import { discoveryPathSchema, type DiscoveryAccount } from "./discovery-flow.js";
 import { savedTextRegion } from "./discovery-text-region.js";
-import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
+import { isFlowNativeValueType, maxDiscoveryAuthoredSteps as maxSteps } from "./discovery-flow-control-policy.js";
 
 const maxFlows = 100;
-const maxSteps = 50;
 const maxStoreBytes = 3 * 1024 * 1024;
 const uuid = z.string().uuid();
 const name = z.string().min(1).max(120).refine(value => value === value.trim() && !/[\u0000-\u001f\u007f]/u.test(value));
@@ -112,7 +111,7 @@ function actionsFor(element: SavedDiscoveryElement): ActionOption[] {
   // Scan-time state is historical. An earlier authored step can enable or
   // unlock a control. The restricted runner still checks live eligibility
   // immediately before each action; never bypass the text-entry type guard.
-  if (element.type === "button" || element.type === "link") return click;
+  if (element.type === "button" || element.type === "link" || element.type === "option") return click;
   if (element.type === "checkbox") return checkbox;
   if (element.type === "textbox" && element.flowTextEntry && !element.credentialField) return textEntry;
   if (element.type === "file" && element.flowNativeFormControl !== true) return [];
@@ -175,7 +174,8 @@ function resolveSteps<T extends { id: string; elementId: string; action: Action 
     if (!element) throw new DiscoveryElementStoreError(409, "A step refers to an element that is no longer saved for this page.", "discovery-target-missing");
     const action = choices(element).find(action => action.id === item.action);
     if (!action) throw new DiscoveryElementStoreError(400, "A step uses an interaction that is unavailable for its saved element.");
-    return { step: item, element, actionLabel: action.label };
+    const { selectOptions: _observedOptions, sharedFrom: _sharedBinding, ...target } = element;
+    return { step: item, element: target, actionLabel: action.label };
   });
 }
 
@@ -206,6 +206,7 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
   const visibleCollection = (collection: Collection) => ({ ...collection, flows: collection.flows.filter(visibleFlow) });
   const pickerElements = (items: SavedDiscoveryElement[]) => items.map(element => ({
     id: element.id, name: element.name, type: element.type, actions: actionsFor(element),
+    ...(element.selectOptions && { selectOptions: element.selectOptions }),
     ...(element.identityFingerprint && !element.positionTarget && { canReuseAcrossPages: true }),
     ...(element.positionTarget && { positionTarget: element.positionTarget }),
     credentialActions: credentialsEnabled ? credentialActionsFor(element) : [], availabilityNote: availabilityNote(element),

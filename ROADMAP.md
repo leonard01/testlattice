@@ -1,6 +1,6 @@
 # TestLattice roadmap
 
-Updated 9 December 2026.
+Updated 10 December 2026.
 
 TestLattice is developing a complete browser-testing workflow: discover controls, reuse flows, review expectations, run tests, investigate results and maintain tests as applications change. Priorities are dependable execution, understandable evidence and accessible authoring. Approved tests should remain useful without AI.
 
@@ -8,7 +8,7 @@ This roadmap describes direction, not delivery dates. Small releases introduce f
 
 ## Current published release
 
-**v0.3.5 is released.** Named suites share membership across Test Management, New Test, Run Tests and reporting. Each test keeps its exact approved starting URL. Experimental multi-page Discovery supports up to six reviewed same-origin page visits in one browser session, including revisits. See the [README](README.md) for the walkthrough and the [changelog](CHANGELOG.md) for release details.
+**v0.3.6 is released.** Discovery adds URL Groups, filtered element review, advisory previews and observed dropdown options. Reviewed same-origin journeys can revisit pages within the flow step budget. See the [README](README.md), [changelog](CHANGELOG.md) and [live website guide](docs/live-site-examples.md).
 
 ## Upcoming release sequence
 
@@ -19,7 +19,7 @@ This roadmap describes direction, not delivery dates. Small releases introduce f
 
 **Navigation and composition:** v0.3.4 verifies reviewed destinations and can run actions or checks on each reached page. v0.4.0 adds composition of reusable flows and broader verified compatibility.
 
-The v0.3.5 increment stays focused on named suites. Suite hierarchy and safe revision editing with preserved results are separate follow-ons.
+Named suites were introduced in v0.3.5. Suite hierarchy and safe revision editing with preserved results are separate follow-ons.
 
 ## Components, tests and suite context
 

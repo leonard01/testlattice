@@ -2,6 +2,15 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.6] — Discovery groups and target review
+
+- **URL Groups** brings related pages into one Discovery workspace. Scan the group, switch between page results and save selected controls in separate batches. Search and filters work across paginated results.
+- **Element previews** offer an optional redacted crop with adjustable context. Discovery keeps the scan results available when an image cannot be safely retained.
+- **Flow authoring** can select observed native dropdown options, review supported options that appear after a step, and reuse explicitly reviewed shared controls on related pages as an experimental feature.
+- **Flow verification** improves native date and time target identification, reviewed navigation and exact text checks on larger pages. Longer reviewed same-origin journeys can include return visits within the flow budget.
+
+Start with the [live websites and tested interactions guide](docs/live-site-examples.md). Preview availability varies with page layout. Repeated saves were verified across URL Groups, including after reopening an existing catalogue.
+
 ## [0.3.5] — Named suites and Discovery reliability
 
 - **Test Management** adds named suites. Create and rename a suite, move approved tests, and return tests to their website groups when you delete a suite.

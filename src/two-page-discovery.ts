@@ -5,9 +5,10 @@ import type { Browser } from "playwright";
 import { z } from "zod";
 import { canonicalDiscoveryPageURL, DiscoveryElementStoreError, type createDiscoveryElementStore } from "./discovery-element-store.js";
 import { replaceDiscoveryJSON } from "./discovery-local-json.js";
+import type { PreviewCapture } from "./discovery-element-previews.js";
 import { discoverDestinationElements, discoverManualFlowElements, runMappedManualFlow, verifyManualDiscoveryFlow } from "./manual-discovery-flow-verification.js";
 import { resolvedJourneyPageSchema, resolvedManualFlowSchema, twoPageSteps, type createManualDiscoveryFlowStore, type ResolvedManualFlow } from "./manual-discovery-flow-store.js";
-import { maxDiscoveryPageSegments } from "./runner.js";
+import { maxDiscoveryAuthoredSteps } from "./discovery-flow-control-policy.js";
 
 const url = z.string().refine(value => canonicalDiscoveryPageURL(value) === value);
 const revision = z.number().int().nonnegative().safe();
@@ -15,7 +16,7 @@ const entry = z.object({ url, id: z.string().uuid(), expectedRevision: revision.
 const segmentAddress = z.object({ destination: url, destinationRevision: revision, draftId: z.string().uuid() }).strict();
 const observationWindow = z.number().int().min(1000).max(15000).multipleOf(1000);
 const precedingSegment = segmentAddress.extend({ steps: twoPageSteps, windowMs: observationWindow.optional() });
-const prefix = segmentAddress.extend({ entry, preceding: z.array(precedingSegment).max(maxDiscoveryPageSegments - 2).optional() });
+const prefix = segmentAddress.extend({ entry, preceding: z.array(precedingSegment).max(maxDiscoveryAuthoredSteps - 1).optional() });
 const captureInput = prefix.extend({ confirmed: z.literal(true), windowMs: observationWindow, scan: z.literal(false).optional() });
 const saveInput = z.object({ prefix, scanId: z.string().uuid(), selected: z.unknown(), confirmed: z.literal(true) }).strict();
 export const twoPageSelection = prefix.extend({
@@ -29,7 +30,7 @@ const saveDiscoveredInput = z.object({ observation: destinationPrefix, scanId: z
 type DestinationSteps = z.infer<typeof twoPageSelection>;
 export const journeySnapshot = z.discriminatedUnion("schemaVersion", [
   z.object({ schemaVersion: z.literal(1), flow: resolvedManualFlowSchema }).strict(),
-  z.object({ schemaVersion: z.literal(2), pages: z.array(resolvedJourneyPageSchema).min(1).max(maxDiscoveryPageSegments - 1) }).strict(),
+  z.object({ schemaVersion: z.literal(2), pages: z.array(resolvedJourneyPageSchema).min(1).max(maxDiscoveryAuthoredSteps) }).strict(),
 ]);
 
 export function journeyPages(snapshot?: z.infer<typeof journeySnapshot>): ResolvedManualFlow[] {
@@ -39,7 +40,7 @@ export function journeyPages(snapshot?: z.infer<typeof journeySnapshot>): Resolv
 const recallDraftInput = entry.pick({ url: true, id: true });
 const journeyDraft = twoPageSelection.extend({
   needsReview: z.boolean().optional(),
-  reviewedSegments: z.array(z.string().uuid()).max(maxDiscoveryPageSegments - 1).optional(),
+  reviewedSegments: z.array(z.string().uuid()).max(maxDiscoveryAuthoredSteps).optional(),
   suspended: z.boolean().optional(),
   windowMs: observationWindow.optional(),
 });
@@ -58,9 +59,9 @@ function reviewedClick(flow: ResolvedManualFlow) {
 function validJourneySequence(source: ResolvedManualFlow, continuation: readonly ResolvedManualFlow[]) {
   const pages = [source, ...continuation];
   const steps = pages.flatMap(page => page.steps);
-  return continuation.length > 0 && pages.length <= maxDiscoveryPageSegments &&
+  return continuation.length > 0 &&
     continuation.every((page, index) => correctPages(pages[index].url, page.url) && reviewedClick(pages[index])) &&
-    steps.length <= 50 && new Set(steps.map(({ step }) => step.id)).size === steps.length &&
+    steps.length <= maxDiscoveryAuthoredSteps && new Set(steps.map(({ step }) => step.id)).size === steps.length &&
     steps.every(item => !("element" in item) || !!item.element.identityFingerprint);
 }
 
@@ -189,6 +190,10 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       const { expectedDraftRevision, ...draft } = parsed.data;
       return flows.withOrdinarySnapshot(draft.entry, async source => {
         checkPages(draft);
+        const actionCount = (draft.preceding ?? []).reduce((count, segment) => count + segment.steps.length,
+          source.steps.length + draft.steps.length);
+        if (actionCount > maxDiscoveryAuthoredSteps)
+          throw new DiscoveryElementStoreError(400, "Use at most 50 steps across the flow.");
         if (draft.reviewedSegments) {
           const ids = [...(draft.preceding ?? []), draft].map(page => page.draftId);
           const prefixReviewed = draft.reviewedSegments.every((id, index) => id === ids[index]);
@@ -234,7 +239,7 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       await catalogFor(value);
       return result;
     },
-    async discover(input: unknown, signal?: AbortSignal) {
+    async discover(input: unknown, signal?: AbortSignal, preview?: PreviewCapture) {
       const parsed = discoverInput.safeParse(input);
       if (!parsed.success || parsed.data.steps.at(-1)?.id !== parsed.data.stepId ||
           parsed.data.steps.some(step => step.action === "find-text" && !step.value)) {
@@ -245,14 +250,14 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       if (!validJourneySequence(flow, continuation))
         throw new DiscoveryElementStoreError(400, "Review the targets and keep the prefix within 50 steps.");
       const catalog = await catalogFor(observation);
-      const result = await discoverManualFlowElements(flow, catalog.elements, windowMs, browser, signal, continuation);
+      const result = await discoverManualFlowElements(flow, catalog.elements, windowMs, browser, signal, continuation, preview);
       signal?.throwIfAborted();
       if (result.status === "failed") return result;
       await sourceFor(observation);
       await catalogFor(observation);
       signal?.throwIfAborted();
-      const candidates = result.elements.filter(element => element.canSave || element.canReviewTarget)
-        .map(({ canSave, changes, savedAs, changedFrom, canReviewTarget, canSavePosition, positionCandidate, ...element }) => element);
+      const candidates = result.elements.filter(element => element.canSave || element.canReviewTarget || element.canRefreshOptions)
+        .map(({ canSave, changes, savedAs, changedFrom, canReviewTarget, canSavePosition, canRefreshOptions, positionCandidate, ...element }) => element);
       const scan = elements.registerScan(destination.url, { ...result, elements: candidates }, rescanKey(observation));
       return { ...result, ...scan, url: destination.url, stepId: observation.stepId };
     },
@@ -263,7 +268,7 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       const saved = await saveObserved(observation, scanId, selected, confirmNew, rescanKey(observation));
       return { ...await flows.recall({ url: observation.destination }), savedElementRevision: saved.revision };
     },
-    async capture(input: unknown, signal?: AbortSignal) {
+    async capture(input: unknown, signal?: AbortSignal, preview?: PreviewCapture) {
       const parsed = captureInput.safeParse(input);
       if (!parsed.success) throw new DiscoveryElementStoreError(400, "Review and confirm the Page A replay and destination scan.");
       const value = parsed.data;
@@ -278,18 +283,30 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
         await catalogFor(value);
         return { report, elements: [] };
       }
-      const { report, observed } = await discoverDestinationElements(source, value.destination, catalog.elements, value.windowMs, browser, signal, preceding);
+      const { report, observed } = await discoverDestinationElements(source, value.destination, catalog.elements, value.windowMs, browser, signal, preceding, preview);
       if (!observed || report.status !== "passed") return { report, elements: [] };
       signal?.throwIfAborted();
       await sourceFor(value);
       await catalogFor(value);
       signal?.throwIfAborted();
-      const candidates = observed.stable ? observed.elements.filter(candidate => candidate.identityFingerprint &&
-        candidate.flowNativeFormControl !== false && (candidate.type !== "textbox" || candidate.flowTextEntry) &&
-        !catalog.elements.some(saved => saved.locator.selector === candidate.locator.selector ||
-          saved.identityFingerprint === candidate.identityFingerprint)) : [];
-      const scan = elements.registerScan(value.destination, { ...observed, elements: candidates }, key(value));
-      return { report, ...scan, elements: candidates, captureStatus: observed.status };
+      const candidates = observed.stable ? observed.elements.flatMap(candidate => {
+        if (!candidate.identityFingerprint || candidate.flowNativeFormControl === false ||
+            candidate.type === "textbox" && !candidate.flowTextEntry) return [];
+        const overlaps = catalog.elements.filter(saved => saved.locator.selector === candidate.locator.selector ||
+          saved.identityFingerprint === candidate.identityFingerprint);
+        if (!overlaps.length) return [candidate];
+        const saved = overlaps.find(item => item.type === "dropdown" && item.locator.selector === candidate.locator.selector &&
+          item.identityFingerprint === candidate.identityFingerprint);
+        return saved && candidate.selectOptions
+          ? [{ ...candidate, refreshOptionsFor: saved.name }]
+          : [];
+      }) : [];
+      const scan = elements.registerScan(value.destination, { ...observed, elements: candidates.map(candidate => {
+        if (!("refreshOptionsFor" in candidate)) return candidate;
+        const { refreshOptionsFor: _refreshOptionsFor, ...element } = candidate;
+        return element;
+      }) }, key(value));
+      return { report, ...scan, elements: candidates, captureStatus: observed.status, observedAt: observed.observedAt };
     },
     async saveElements(input: unknown) {
       const parsed = saveInput.safeParse(input);

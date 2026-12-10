@@ -295,7 +295,7 @@ test.describe("Discovery full UI lifecycle", () => {
       await exerciseDiscoveryLifecycle(page, browser, {
         id: "native-form-refusal", url: `${await listenOnLoopback(app)}/native`,
         controls: { [textInput]: "Inventory text" }, steps: [fill(textInput, "Synthetic text")], failure: 0, assertionFailure: false,
-        failureReason: "The target has changed or cannot be used for this interaction.", state: { [textInput]: "" },
+        failureReason: "This control belongs to a form with a password or sensitive field. Discovery verification blocks this interaction.", state: { [textInput]: "" },
       });
     } finally { await closeFixture(app); }
   });

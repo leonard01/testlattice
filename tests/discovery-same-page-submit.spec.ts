@@ -669,6 +669,44 @@ test("reviews an exact native link handled in the same document and rejects an u
   } finally { await close(server); }
 });
 
+test("reviews a real document click on a page that requests speculative navigation", async ({ browser }) => {
+  const requests: { path: string; speculative: boolean }[] = [];
+  const app = createServer((request, response) => {
+    const path = request.url ?? "";
+    if (path === "/favicon.ico") { response.writeHead(204).end(); return; }
+    requests.push({ path, speculative: !!request.headers["sec-purpose"] });
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
+    response.end(path === "/details" ? "<h1>Reviewed details</h1>" : `<!doctype html>
+      <script type="speculationrules">{"prefetch":[{"source":"list","urls":["/details"],"eagerness":"immediate"}]}</script>
+      <style>#open:not([data-ready]) { pointer-events: none; }</style>
+      <main><a id="open" href="/details">Open details</a></main>
+      <script>setTimeout(() => document.querySelector("#open").dataset.ready = "true", 600);</script>`);
+  });
+  const origin = await listen(app), source = origin + "/start", destination = origin + "/details";
+  try {
+    const scan = await scanPageElements(source, browser);
+    const link = scan.elements.find(element => element.description?.text === "Open details")!;
+    expect(link.identityFingerprint).toBeTruthy();
+    const definition: TestDefinition = {
+      schemaVersion: 1, id: "speculative-link", title: "Review details", version: 1, sourceUrl: source,
+      steps: [
+        { id: "open", description: "Open the source", action: { kind: "navigate", url: source } },
+        { id: "click", description: "Use the reviewed link", action: { kind: "click", target: { by: "css", value: link.locator.selector } } },
+        { id: "find", description: "Check the destination", action: {
+          kind: "assert-text", target: { by: "css", value: "body" }, expected: "Reviewed details", match: "exact", provenance: "requirements",
+        } },
+      ],
+    };
+    requests.length = 0;
+    const report = await runDiscoveryFlow(definition, source, new Map([["click", link]]), browser, 5000, {
+      transitions: [{ stepId: "click", source, destination }], findSteps: new Set(["find"]), headingSteps: new Set(["find"]),
+    });
+    expect(report.steps.map(step => step.status), JSON.stringify({ steps: report.steps, requests })).toEqual(["passed", "passed", "passed"]);
+    expect(report.steps[1].transition?.actualUrl).toBe(destination);
+    expect(requests).toEqual([{ path: "/start", speculative: false }, { path: "/details", speculative: false }]);
+  } finally { await close(app); }
+});
+
 test("identifies a uniquely captioned native select and uses an obscured input’s own label", async ({ browser }) => {
   const states: string[] = [];
   const server = createServer((request, response) => {
@@ -795,4 +833,76 @@ test("reports pointer interception and stops while the overlay still covers the 
     expect(report.steps.map(step => step.status)).toEqual(["passed", "passed", "execution-error", "skipped"]);
     expect(report.steps[2].error).toMatch(/another element is covering this target/i);
   } finally { await close(server); }
+});
+
+for (const captionSource of ["heading", "tab"] as const) test("an unlabelled select uses a unique local " + captionSource, async ({ browser }) => {
+  const effects: string[] = [];
+  let variant: "ordinary" | "changed" | "ambiguous" | "disabled" = "ordinary";
+  const app = createServer((request, response) => {
+    if (request.url?.startsWith("/selected/")) { effects.push(request.url); response.writeHead(204).end(); return; }
+    const select = `<p><select ${variant === "disabled" ? "disabled" : ""} onchange="fetch(\'/selected/\'+this.value)">
+      <option>Choose</option><option value="ca">Canada</option></select></p>`;
+    const caption = variant === "changed" ? "Choose destination" : "Select Country";
+    const section = captionSource === "heading" ? `<div><h3>${caption}</h3><div>${select}</div></div>` : `<div>
+      <ul><li role="tab" aria-controls="country-picker">${caption}</li></ul>
+      <div><h3 hidden role="tab" aria-controls="country-picker">${caption}</h3>
+        <div aria-labelledby="country-picker">${select}</div></div></div>`;
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
+    response.end(`<!doctype html><main>${section}${variant === "ambiguous" ? section : ""}</main>`);
+  });
+  const url = await listen(app) + "/";
+  try {
+    const scan = await scanPageElements(url, browser);
+    const original = scan.elements.find(element => element.description?.text === "Select Country")!;
+    expect(original.description?.source).toBe("Nearby text");
+    expect(original.identityFingerprint).toBeTruthy();
+    const definition: TestDefinition = { schemaVersion: 1, id: "choose-country", title: "Select country", version: 1, sourceUrl: url, steps: [
+      { id: "open", description: "Open the reviewed page", action: { kind: "navigate", url } },
+      { id: "select", description: "Select Canada", action: { kind: "select-option", target: { by: "css", value: original.locator.selector }, value: "Canada" } },
+    ] };
+    const targets = new Map([["select", { ...original, timeoutMs: 1000 }]]);
+    expect((await runDiscoveryFlow(definition, url, targets, browser)).status).toBe("passed");
+    expect(effects).toEqual(["/selected/ca"]);
+    for (const change of ["changed", "ambiguous", "disabled"] as const) {
+      variant = change;
+      expect((await runDiscoveryFlow(definition, url, targets, browser)).steps[1].status).toBe("execution-error");
+    }
+    expect(effects).toEqual(["/selected/ca"]);
+  } finally { await close(app); }
+});
+
+test("an explicit opening timeout gives asynchronous setup time without retrying clicks", async ({ browser }) => {
+  const effects: string[] = [];
+  const app = createServer(async (request, response) => {
+    if (request.url === "/hydrate.js") {
+      await delay(400);
+      response.setHeader("Content-Type", "text/javascript; charset=utf-8");
+      response.end(`document.querySelector("#dismiss").onclick = () => {
+        fetch("/dismissed"); document.querySelector("#cover").remove();
+      }; document.querySelector("#submit").onclick = () => {
+        fetch("/submitted"); document.querySelector("output").textContent = "Order submitted"; };`);
+      return;
+    }
+    if (request.url === "/dismissed" || request.url === "/submitted") { effects.push(request.url); response.writeHead(204).end(); return; }
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
+    response.end(`<!doctype html><script async src="/hydrate.js"></script><main>
+      <div id="cover"><button id="dismiss">Dismiss banner</button></div>
+      <button id="submit">Submit Order</button><output></output></main>`);
+  });
+  const url = await listen(app) + "/";
+  try {
+    const scan = await scanPageElements(url, browser);
+    const buttons = ["Dismiss banner", "Submit Order"].map(name => scan.elements.find(element => element.description?.text === name)!);
+    const definition: TestDefinition = { schemaVersion: 1, id: "settle-first-action", title: "Run the order exercise", version: 1, sourceUrl: url, steps: [
+      { id: "open", description: "Open the reviewed page", action: { kind: "navigate", url } },
+      ...buttons.map((target, index): TestStep => ({ id: "click" + index, description: "Click " + target.description!.text,
+        action: { kind: "click", target: { by: "css", value: target.locator.selector } } })),
+      { id: "outcome", description: "Verify the order result", action: { kind: "assert-text", target: { by: "css", value: "body" },
+        expected: "Order submitted", match: "exact", provenance: "requirements" } },
+    ] };
+    const targets = new Map(buttons.map((target, index) => ["click" + index, { ...target, ...(index === 0 && { timeoutMs: 3000 }) }]));
+    const report = await runDiscoveryFlow(definition, url, targets, browser, undefined, { findSteps: new Set(["outcome"]) });
+    expect(report.steps.map(step => step.status)).toEqual(["passed", "passed", "passed", "passed"]);
+    expect(effects).toEqual(["/dismissed", "/submitted"]);
+  } finally { await close(app); }
 });

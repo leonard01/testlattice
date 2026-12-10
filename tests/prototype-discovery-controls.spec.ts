@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createDiscoveryElementsFixture } from "../src/demo/discovery-elements-fixture.js";
 import { createReviewServer } from "../src/review-server.js";
 import { runDiscoveryFlow } from "../src/runner.js";
+import { scanPageElements } from "../src/application-discovery.js";
 
 async function listen(server: Server) {
   await new Promise<void>((resolve, reject) => {
@@ -18,9 +19,8 @@ async function listen(server: Server) {
   return "http://127.0.0.1:" + (server.address() as AddressInfo).port;
 }
 
-async function setup(browser: Browser, request: APIRequestContext) {
+async function setup(browser: Browser, request: APIRequestContext, fixture = createDiscoveryElementsFixture()) {
   const root = await mkdtemp(join(tmpdir(), "prototype-flow-"));
-  const fixture = createDiscoveryElementsFixture();
   const url = await listen(fixture) + "/prototype-controls";
   const review = await createReviewServer(root, browser, async () => { throw new Error("Unexpected model call"); });
   const reviewURL = await listen(review);
@@ -185,5 +185,114 @@ test("demo attachment rejects another page and a multiple-file input", async ({ 
     }
   } finally {
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+  }
+});
+
+test("native date and time with generated IDs replay only with matching unique test hooks and labels", async ({ page, browser, request }) => {
+  test.setTimeout(75_000);
+  let nextId = 0;
+  let variant: "reviewed" | "different-hook" | "different-label" | "duplicate" = "reviewed";
+  const fixture = createServer((_req, res) => {
+    const suffix = ++nextId;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html><label for="day-${suffix}">Day</label><input id="day-${suffix}" type="date" data-testid="booking-day">
+      <label for="time-${suffix}">${variant === "different-label" ? "Other time" : "Time"}</label>
+      <input id="time-${suffix}" type="time" data-testid="${variant === "different-hook" ? "other-time" : "booking-time"}">
+      ${variant === "duplicate" ? '<label for="duplicate">Other time</label><input id="duplicate" type="time" data-testid="booking-time">' : ""}
+      <button id="print">Show selection</button><output id="result"></output>
+      <script>document.querySelector('#print').onclick = () => {
+        document.querySelector('#result').textContent = Array.from(document.querySelectorAll('input')).map(input => input.value).join(' / ');
+      };</script>`);
+  });
+  const f = await setup(browser, request, fixture);
+  try {
+    const name = "Generated native input IDs";
+    const saved = await authorFlow(page, f, name, [
+      ["date1 (Date input)", "Set date", "2027-01-15"], ["time1 (Time input)", "Set time", "13:45"],
+      ["button1 (Button)", "Click"], ["Visible page text", "Find text", "2027-01-15 / 13:45"],
+    ]);
+    await approveAndRun(page, request, f, saved.flows[0].id, name + " approved", async () => {
+      await expect(page.locator("#step-list")).toContainText("13:45");
+    });
+    for (const negative of ["different-hook", "different-label", "duplicate"] as const) {
+      variant = negative;
+      const response = await f.post("manual-discovery-flows/verify",
+        { url: f.url, id: saved.flows[0].id, expectedRevision: saved.revision, expectedElementRevision: 1 });
+      expect(response.ok()).toBe(true);
+      const report = await response.json();
+      expect(report).toMatchObject({ status: "failed", passed: 1, failed: 1, notExecuted: 2 });
+      expect(report.steps[1].reason).toContain("identity could not be confirmed");
+    }
+  } finally { await f.close(); }
+});
+
+test("a reviewed modal close reports hidden until the opening step is allowed to wait", async ({ browser }) => {
+  let effects: string[] = [];
+  let mode: "hidden" | "reveal" | "wrong-target" = "hidden";
+  const fixture = createServer((req, res) => {
+    if (req.url?.startsWith("/effect/")) {
+      effects.push(req.url.slice("/effect/".length));
+      res.writeHead(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html><button id="open">Open modal</button>
+      <div id="modal" hidden><p>Some text here</p><button id="close">Close</button></div>
+      <script>
+        const modal = document.querySelector('#modal');
+        document.querySelector('#open').onclick = () => {
+          fetch('/effect/open');
+          if (!${mode === "hidden"}) setTimeout(() => {
+            if (${mode === "wrong-target"}) document.querySelector('#close').textContent = "Wrong control";
+            modal.hidden = false;
+          }, 120);
+        };
+        document.querySelector('#close').onclick = () => {
+          fetch('/effect/close');
+          modal.hidden = true;
+        };
+      </script>`);
+  });
+  const url = await listen(fixture) + "/modal";
+  try {
+    const { elements } = await scanPageElements(url, browser);
+    const [open, close] = ["Open modal", "Close"].map((caption, index) => {
+      // The hidden button has no presentation label yet, but it has a reviewed DOM identity.
+      const target = elements.filter(control => control.type === "button")[index];
+      expect(target.identityFingerprint, caption).toBeTruthy();
+      return target;
+    });
+    const click = (id: string, target: typeof open) => ({ id, description: id, action:
+      { kind: "click" as const, target: { by: "css" as const, value: target.locator.selector } } });
+    const definition = { schemaVersion: 1 as const, id: randomUUID(), title: "Open, close and reopen", version: 1, sourceUrl: url,
+      steps: [
+        { id: "navigate", description: "Open practice page", action: { kind: "navigate" as const, url } },
+        click("open", open), click("close", close), click("reopen", open),
+        { id: "result", description: "Confirm reopened modal", action: { kind: "assert-text" as const,
+          target: { by: "css" as const, value: "body" }, expected: "Some text here", match: "exact" as const, provenance: "requirements" as const } },
+      ] };
+    const targets = new Map([["open", open], ["close", close], ["reopen", open]]);
+    const run = (wait = false) => runDiscoveryFlow(definition, url, targets, browser, undefined, {
+      findSteps: new Set(["result"]), ...(wait && { readinessWaits: new Map([["close", 5000], ["result", 5000]]) }),
+    });
+    const initial = await run();
+    expect(initial.steps[2]).toMatchObject({ status: "execution-error", error: expect.stringContaining("set Wait for next step") });
+    expect(initial.steps[3].status).toBe("skipped");
+    expect(effects).toEqual(["open"]);
+    effects = [];
+    mode = "reveal";
+    const timed = await run(true);
+    expect(timed.steps.map(step => step.status), JSON.stringify(timed.steps)).toEqual(["passed", "passed", "passed", "passed", "passed"]);
+    expect(effects).toEqual(["open", "close", "open"]);
+    effects = [];
+    mode = "wrong-target";
+    const wrongTarget = await run(true);
+    expect(wrongTarget.steps[2]).toMatchObject({ status: "execution-error", error: expect.stringMatching(/identity could not be confirmed/) });
+    expect(effects).toEqual(["open"]);
+  } finally {
+    await new Promise<void>(resolve => {
+      fixture.close(() => resolve());
+      fixture.closeAllConnections();
+    });
   }
 });

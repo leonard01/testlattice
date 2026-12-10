@@ -7,10 +7,13 @@ import { savedButtonPosition } from "./discovery-button-position.js";
 import { replaceDiscoveryJSON } from "./discovery-local-json.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
 
+import { selectOptionsSchema } from "./discovery-select-options.js";
+
 const maxStoredElements = 2000;
 const maxStoreBytes = 3 * 1024 * 1024;
 const scanLifetime = 15 * 60_000;
 const maxScans = 20;
+const maxElementReviews = 20;
 const urlError = "Use an HTTP or HTTPS page URL without sign-in information, a query, or a fragment to save or recall elements.";
 const uuid = z.string().uuid();
 const revision = z.number().int().nonnegative().safe();
@@ -20,11 +23,14 @@ const savedElement = z.object({
   id: uuid, name, type: z.enum(types), visible: z.boolean(), disabled: z.boolean(), readOnly: z.boolean(),
   flowTextEntry: z.literal(true).optional(),
   flowNativeFormControl: z.boolean().optional(),
+  selectOptions: selectOptionsSchema.optional(),
   flowFieldEvidence: z.enum(["text", "username", "password", "blocked"]).optional(),
   flowUsernameInput: z.literal(true).optional(),
   flowFieldFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   identityFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   positionTarget: savedButtonPosition.optional(),
+  sharedFrom: z.object({ groupId: uuid, sourceUrl: z.string().max(discoveryLimits.urlChars)
+    .refine(value => canonicalDiscoveryPageURL(value) === value), elementId: uuid }).strict().optional(),
   credentialField: z.literal("username").optional(),
   locator: z.object({ strategy: z.literal("css"), matches: z.literal(1), selector: z.string().max(1024)
     .regex(/^html(?: > (?:[a-z][a-z0-9-]*:nth-of-type|:nth-child)\([1-9][0-9]*\))+$/) }).strict(),
@@ -32,6 +38,8 @@ const savedElement = z.object({
 }).strict().refine(element => {
   const actions = discoveryElementActions[element.type];
   return (!(element.flowTextEntry || element.flowFieldEvidence) || element.type === "textbox") &&
+    (!element.sharedFrom || !!element.identityFingerprint && ["button", "link"].includes(element.type)) &&
+    (!element.selectOptions || element.type === "dropdown" && element.flowNativeFormControl === true) &&
     (!element.positionTarget || element.type === "button" && !element.identityFingerprint) &&
     (element.flowNativeFormControl === undefined || ["dropdown", "radio", "number", "switch", "disclosure", "file"].includes(element.type) || isFlowNativeValueType(element.type)) &&
     (!element.flowFieldEvidence || !!element.flowTextEntry === (element.flowFieldEvidence === "text")) &&
@@ -51,7 +59,8 @@ type ScanReport = Awaited<ReturnType<typeof scanPageElements>>;
 const recallInput = z.object({ url: z.string() }).strict();
 const saveInput = recallInput.extend({ scanId: uuid, expectedRevision: revision, confirmNew: z.boolean().optional(),
   selected: z.array(z.object({ id: uuid, name: z.string().trim().pipe(name), reviewChanged: z.literal(true).optional(),
-    reviewPosition: z.literal(true).optional() }).strict())
+    reviewPosition: z.literal(true).optional(), refreshOptions: z.literal(true).optional() }).strict()
+    .refine(item => !item.refreshOptions || !(item.reviewChanged || item.reviewPosition)))
     .min(1).max(discoveryLimits.controls) });
 const changeInput = recallInput.extend({ id: uuid, expectedRevision: revision });
 const renameInput = changeInput.extend({ name: z.string().trim().pipe(name) });
@@ -65,7 +74,7 @@ const writes = new Set<string>();
 
 export class DiscoveryElementStoreError extends Error {
   constructor(public readonly status: 400 | 409 | 500, message: string,
-    public readonly category?: "discovery-snapshot-stale" | "discovery-entry-stale" | "discovery-target-missing") { super(message); }
+    public readonly category?: "discovery-snapshot-stale" | "discovery-entry-stale" | "discovery-target-missing" | "discovery-scan-expired") { super(message); }
 }
 
 export function canonicalDiscoveryPageURL(input: string): string | undefined {
@@ -90,7 +99,8 @@ function checkNewTarget(elements: SavedDiscoveryElement[], observed: ScanReport[
 
 export function createDiscoveryElementStore(root: string) {
   const directory = join(resolve(root), "discovery-elements");
-  const scans = new Map<string, { url: string; expiresAt: number; report: ScanReport; workingPrefix?: string }>();
+  const scans = new Map<string, { url: string; expiresAt?: number; report: ScanReport; workingPrefix?: string; reviewId?: string }>();
+  const reviews = new Map<string, Map<string, string>>();
   const fileFor = (url: string) => join(directory, createHash("sha256").update(url).digest("hex") + ".json");
 
   async function read(url: string): Promise<Collection> {
@@ -136,20 +146,62 @@ export function createDiscoveryElementStore(root: string) {
 
   return {
     withPageWrite,
-    registerScan(input: string, report: ScanReport, workingPrefix?: string) {
+    hasReview: (id: string) => reviews.has(id),
+    beginReview() {
+      if (reviews.size >= maxElementReviews)
+        throw new DiscoveryElementStoreError(409, "Too many Elements reviews are open. Close one before starting a new scan.");
+      const reviewId = randomUUID();
+      reviews.set(reviewId, new Map());
+      return { reviewId };
+    },
+    releaseReview(input: unknown) {
+      const parsed = z.object({ reviewId: uuid }).strict().safeParse(input);
+      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Choose an Elements review to close.");
+      for (const id of reviews.get(parsed.data.reviewId)?.values() ?? []) scans.delete(id);
+      reviews.delete(parsed.data.reviewId);
+      return { released: true };
+    },
+    forgetReviewPage(reviewId: string, url: string) {
+      const review = reviews.get(reviewId);
+      const scanId = review?.get(url);
+      if (scanId) scans.delete(scanId);
+      review?.delete(url);
+    },
+    registerScan(input: string, report: ScanReport, workingPrefix?: string, reviewId?: string) {
       const url = canonicalDiscoveryPageURL(input);
       if (report.status !== "observed" && report.status !== "partial") return {};
       if (!url) return { saveUnavailable: urlError };
       if (!report.requestedPageMatched) return { saveUnavailable: "The page redirected. Scan its final address to save elements for that page." };
       if (!report.elements.length) return {};
+      const review = reviewId && reviews.get(reviewId);
+      if (reviewId !== undefined && !review) return { saveUnavailable: "The Elements review has closed. Scan the page to start a new review." };
       const now = Date.now();
-      for (const [id, scan] of scans) if (scan.expiresAt <= now) scans.delete(id);
-      if (scans.size >= maxScans) scans.delete(scans.keys().next().value!);
+      if (review) {
+        const previous = review.get(url);
+        if (previous) scans.delete(previous);
+        else if (review.size >= discoveryLimits.pages) return { saveUnavailable: "This Elements review has reached its page limit." };
+      } else {
+        const transient: string[] = [];
+        for (const [id, scan] of scans) {
+          if (scan.expiresAt === undefined) continue;
+          if (scan.expiresAt <= now) scans.delete(id);
+          else transient.push(id);
+        }
+        if (transient.length >= maxScans) scans.delete(transient[0]);
+      }
       const scanId = randomUUID();
       // Scan descriptions are display-only and must stay outside every saved record.
-      const elements = report.elements.map(({ description, ...element }) => element);
-      scans.set(scanId, { url, report: { ...report, elements }, expiresAt: now + scanLifetime, workingPrefix });
+      const elements = report.elements.map(({ description, sharedIdentity, ...element }) => element);
+      scans.set(scanId, { url, report: { ...report, elements },
+        ...(review ? { reviewId } : { expiresAt: now + scanLifetime }), workingPrefix });
+      if (review) review.set(url, scanId);
       return { scanId, url };
+    },
+
+    canUseScan(url: string, id: string, reviewId?: string) {
+      const scan = scans.get(id);
+      return !!scan && scan.url === url && scan.reviewId === reviewId && !scan.workingPrefix &&
+        (scan.expiresAt === undefined || scan.expiresAt > Date.now());
     },
 
     async recall(input: unknown) {
@@ -159,7 +211,8 @@ export function createDiscoveryElementStore(root: string) {
       return read(url);
     },
 
-    async save(input: unknown, observation?: { workingPrefix: string; checkFlow: () => Promise<void> }) {
+    async save(input: unknown, observation?: { workingPrefix: string; checkFlow: () => Promise<void> },
+      sharedBindings?: ReadonlyMap<string, NonNullable<SavedDiscoveryElement["sharedFrom"]>>) {
       const parsed = saveInput.safeParse(input);
       if (!parsed.success) throw new DiscoveryElementStoreError(400, "Select scanned elements and give each a valid name.");
       const { url: address, scanId, expectedRevision, selected, confirmNew } = parsed.data;
@@ -168,8 +221,8 @@ export function createDiscoveryElementStore(root: string) {
       const url = canonicalDiscoveryPageURL(address);
       if (!url) throw new DiscoveryElementStoreError(400, urlError);
       const scan = scans.get(scanId);
-      if (!scan || scan.url !== url || scan.expiresAt <= Date.now() || scan.workingPrefix !== observation?.workingPrefix)
-        throw new DiscoveryElementStoreError(409, "Scan this page again before saving elements.");
+      if (!scan || scan.url !== url || (scan.expiresAt !== undefined && scan.expiresAt <= Date.now()) || scan.workingPrefix !== observation?.workingPrefix)
+        throw new DiscoveryElementStoreError(409, "Scan this page again before saving elements.", "discovery-scan-expired");
 
       const selectedById = new Map(selected.map(item => [item.id, item]));
       const additions = scan.report.elements.filter(element => selectedById.has(element.id)).map(({ positionCandidate, ...element }) => {
@@ -178,17 +231,27 @@ export function createDiscoveryElementStore(root: string) {
           throw new DiscoveryElementStoreError(400, "Explicitly review the repeated button position before saving it.");
         if (selected.reviewPosition && (!positionCandidate || !observation || scan.report.status !== "observed" || selected.reviewChanged))
           throw new DiscoveryElementStoreError(400, "Review a position from a complete Rescan before saving the repeated button.");
+        const sharedFrom = sharedBindings?.get(element.id);
         return { ...element, ...(selected.reviewPosition && { positionTarget: positionCandidate! }),
-          name: selected.name, observedAt: scan.report.observedAt };
+          ...(sharedFrom && { sharedFrom }), name: selected.name, observedAt: scan.report.observedAt };
       });
       if (selectedById.size !== selected.length || additions.length !== selected.length)
         throw new DiscoveryElementStoreError(400, "Some selected elements do not belong to this scan.");
 
       const next = await update(url, expectedRevision, async elements => {
         await observation?.checkFlow();
+        const newElements = additions.filter(element => !selectedById.get(element.id)?.refreshOptions);
+        const updates = new Map<string, NonNullable<SavedDiscoveryElement["selectOptions"]>>();
+        for (const observed of additions.filter(element => selectedById.get(element.id)?.refreshOptions)) {
+          const matches = elements.filter(element => observed.identityFingerprint && element.type === "dropdown" &&
+            element.identityFingerprint === observed.identityFingerprint && element.locator.selector === observed.locator.selector);
+          if (matches.length !== 1 || !observed.selectOptions || updates.has(matches[0].id))
+            throw new DiscoveryElementStoreError(409, "Review the dropdown again before updating its observed options.");
+          updates.set(matches[0].id, observed.selectOptions);
+        }
         if (observation) {
           const names = new Set(elements.map(element => element.name.toLowerCase()));
-          for (const element of additions) {
+          for (const element of newElements) {
             const key = element.name.toLowerCase();
             if (names.has(key)) throw new DiscoveryElementStoreError(409, "Choose a different saved name for each control on this page.");
             names.add(key);
@@ -196,7 +259,7 @@ export function createDiscoveryElementStore(root: string) {
         }
         const positions = new Set(elements.filter(element => !element.positionTarget).map(element => element.locator.selector));
         const reviewedPositions = new Set(elements.flatMap(element => element.positionTarget ? [JSON.stringify(element.positionTarget)] : []));
-        for (const element of additions) {
+        for (const element of newElements) {
           if (element.positionTarget) {
             const key = JSON.stringify(element.positionTarget);
             if (reviewedPositions.has(key)) throw new DiscoveryElementStoreError(409, "That button position is already saved for this page.");
@@ -209,14 +272,17 @@ export function createDiscoveryElementStore(root: string) {
         }
         if (elements.length && !confirmNew)
           throw new DiscoveryElementStoreError(409, "Review the selected controls and confirm each is new before saving.");
-        if (elements.length + additions.length > maxStoredElements)
+        if (elements.length + newElements.length > maxStoredElements)
           throw new DiscoveryElementStoreError(409, "This page has reached the saved element limit.");
 
-        return [...elements, ...additions];
+        return [...elements.map(element => {
+          const selectOptions = updates.get(element.id);
+          return selectOptions ? { ...element, selectOptions } : element;
+        }), ...newElements];
       });
       if (observation) {
         scans.delete(scanId);
-      } else {
+      } else if (!scan.reviewId) {
         scan.report.elements = scan.report.elements.filter(element => !selectedById.has(element.id));
         if (!scan.report.elements.length) scans.delete(scanId);
       }
@@ -231,7 +297,7 @@ export function createDiscoveryElementStore(root: string) {
       if (!url) throw new DiscoveryElementStoreError(400, urlError);
       const scan = scans.get(scanId);
       const observed = scan?.report.elements.find(element => element.id === observedId);
-      if (!scan || scan.workingPrefix || scan.url !== url || scan.expiresAt <= Date.now() || !observed?.identityFingerprint)
+      if (!scan || scan.workingPrefix || scan.url !== url || (scan.expiresAt !== undefined && scan.expiresAt <= Date.now()) || !observed?.identityFingerprint)
         throw new DiscoveryElementStoreError(409, "Scan the page again and choose a control with a unique identity.");
       // The other observations in this scan may still need individual review.
       return update(url, expectedRevision, async elements => {
@@ -280,7 +346,7 @@ export function createDiscoveryElementStore(root: string) {
       if (!url) throw new DiscoveryElementStoreError(400, urlError);
       const scan = scans.get(scanId);
       const observation = scan?.report.elements.find(element => element.id === observedId);
-      if (!scan || scan.workingPrefix || scan.url !== url || scan.expiresAt <= Date.now() || !observation?.flowFieldEvidence)
+      if (!scan || scan.workingPrefix || scan.url !== url || (scan.expiresAt !== undefined && scan.expiresAt <= Date.now()) || !observation?.flowFieldEvidence)
         throw new DiscoveryElementStoreError(409, "Scan this page again before reviewing the input evidence.");
       return update(url, expectedRevision, async elements => {
         const current = elements.find(element => element.id === id);
@@ -309,7 +375,7 @@ export function createDiscoveryElementStore(root: string) {
             ". Reselect the intended target in those flows and save them before deleting this element.");
         return elements.filter(element => element.id !== id);
       });
-      for (const [scanId, scan] of scans) if (scan.url === url) scans.delete(scanId);
+      for (const [scanId, scan] of scans) if (scan.url === url && !scan.reviewId) scans.delete(scanId);
       return next;
     },
   };

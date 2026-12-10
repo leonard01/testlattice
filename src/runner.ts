@@ -87,7 +87,7 @@ export async function runTest(
 
 type FlowTargets = ReadonlyMap<string, FlowTarget>;
 export type ReviewedFlowTransition = { stepId: string; source: string; destination: string };
-export const maxDiscoveryPageSegments = 6;
+
 type FlowTextCapture = {
   readinessWaits?: ReadonlyMap<string, number>;
   transitions?: readonly ReviewedFlowTransition[];
@@ -163,8 +163,9 @@ async function executeTest(
       throw new Error("baseURL must be an HTTP(S) URL without credentials");
     const inspectIndex = definition.steps.findIndex(step => step.id === textCapture?.inspectStepId);
     const transitions = discovery ? textCapture?.transitions ?? [] : [];
+    if (transitions.length > definition.steps.length - 1) throw new DiscoveryRunFailure("transition");
     const transitionByStep = new Map(transitions.map(transition => [transition.stepId, transition]));
-    if (transitions.length >= maxDiscoveryPageSegments || transitionByStep.size !== transitions.length)
+    if (transitionByStep.size !== transitions.length)
       throw new DiscoveryRunFailure("transition");
     let precedingPage = base.href;
     let precedingBoundary = 0;
@@ -399,6 +400,18 @@ async function executeTest(
           }
           if (flowPage) {
             await flowPage.check();
+            // An explicitly timed opening action can arrive before the page's
+            // async scripts attach handlers. Wait briefly before pinning it.
+            // Network quiet is advisory and shares the action's existing budget.
+            if (flowTarget?.timeoutMs !== undefined && (index === 1 || transitionByStep.has(definition.steps[index - 1].id))) {
+              const settlingMs = Math.min(1500, Math.floor(remainingStepTime() / 2));
+              if (settlingMs > 0) {
+                try { await page.waitForLoadState("networkidle", { timeout: settlingMs }); }
+                catch (error) { if (!(error instanceof errors.TimeoutError)) throw error; }
+              }
+              signal?.throwIfAborted();
+              await flowPage.check();
+            }
             const attachmentWaitMs = index > 1 ? Math.min(timeout, 1000) : 0;
             const wait = targetTimeoutMs === undefined ? undefined : { deadline, timeoutMs: targetTimeoutMs, checkPage: flowPage.check, signal, waitForIdentity: readinessWaitMs !== undefined };
             if (flowTarget?.positionTarget) {

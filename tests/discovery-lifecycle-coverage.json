@@ -2,6 +2,17 @@
   "baselineCommit": "97e83db",
   "actions": [
     {
+      "element": "option",
+      "action": "click",
+      "status": "covered",
+      "evidence": [
+        "tests/manual-discovery-flow-verification.spec.ts"
+      ],
+      "scenarios": [
+        "D40"
+      ]
+    },
+    {
       "element": "button",
       "action": "click",
       "status": "covered",
@@ -530,6 +541,13 @@
   ],
   "scenarioSpec": "tests/discovery-lifecycle.spec.ts",
   "scenarios": [
+    {
+      "id": "D40",
+      "spec": "tests/manual-discovery-flow-verification.spec.ts",
+      "steps": 3,
+      "outcome": "passed",
+      "oracle": "Trusted click on the reviewed Firefox listbox option and exact visible result in verification and approved replay."
+    },
     {
       "id": "task-list",
       "fixture": "Task list",

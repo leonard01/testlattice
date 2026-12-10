@@ -1,12 +1,37 @@
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 import { discoveryDemoAttachment } from "../discovery-flow-control-policy.js";
+import { discoverySharedControlsFixture } from "./discovery-shared-controls-fixture.js";
+
+function longJourneyPage(visit: number) {
+  const next = visit + 1;
+  return `<!doctype html><h1>Journey visit ${visit}</h1>
+    <p id="progress"></p>
+    ${visit < 52 ? '<a id="continue" href="/long-journey/' + next + '">Continue to visit ' + next + '</a>' : ''}
+    <script>
+      const visit = ${visit};
+      const history = visit === 1 ? [] : JSON.parse(sessionStorage.getItem("long-journey") || "[]");
+      history.push(visit);
+      const inOrder = history.every((value, index) => value === index + 1) && history.length === visit;
+      document.getElementById("progress").textContent = inOrder
+        ? "Completed " + visit + " visits in order" : "Journey history is incomplete";
+      document.getElementById("continue")?.addEventListener("click", () =>
+        sessionStorage.setItem("long-journey", JSON.stringify(history)));
+    </script>`;
+}
 
 /** Loopback fixture for the Discovery acceptance checklist. */
 export function createDiscoveryElementsFixture(variant: () => "original" | "append" | "remove" | "failed" = () => "original", omitFlowButton = false, expandFlow: () => boolean = () => false,
   replaceIdentityTarget = false) {
   return createServer((request, response) => {
     response.setHeader("Content-Type", "text/html; charset=utf-8");
+    const sharedFixture = discoverySharedControlsFixture(request.url ?? "");
+    if (sharedFixture) return response.end(sharedFixture);
+    const journeyPage = /^\/long-journey\/([1-9]\d?)$/.exec(request.url ?? "");
+    if (journeyPage) {
+      const visit = Number(journeyPage[1]);
+      if (visit <= 52) return response.end(longJourneyPage(visit));
+    }
     if (request.url === "/two-page/start") return response.end(`<!doctype html><h1>Choose an item</h1>
       <p>Item added</p>
       <button id="add-item" type="button" onclick="document.body.dataset.wrongPageAction = 'true'">Add item</button>
@@ -220,6 +245,18 @@ export function createDiscoveryElementsFixture(variant: () => "original" | "appe
           ].join(' / ');
         };
       </script>`);
+    if (request.url === "/element-previews" || request.url === "/element-previews-next") {
+      const cards = request.url === "/element-previews" ? ["Red gloves", "Blue boots"] : ["Red bag", "Blue coat"];
+      return response.end(
+        "<!doctype html><main style=\"font:16px sans-serif;padding:10px\"><h1>Preview practice</h1>" +
+        "<article style=\"display:inline-block;background:#cf2233;color:white;padding:30px\"><h2>" + cards[0] + "</h2><button>Add to cart</button></article> " +
+        "<article style=\"display:inline-block;background:#1357d1;color:white;padding:30px\"><h2>" + cards[1] + "</h2><button>Add to cart</button></article>" +
+        "<p><button id=open aria-label=\"Open catalog\" onclick=\"document.getElementById('details').hidden=false\">&#x2605;</button> " +
+        "<label>Search <input id=search value=\"SYNTHETIC-PREVIEW-INPUT\" style=\"color:lime;background:lime\"></label></p>" +
+        "<section id=details hidden><h2>Catalog details</h2><button id=continue>Continue shopping</button></section>" +
+        "<button hidden>Hidden control</button><button style=\"position:absolute;top:1900px\">Below viewport</button></main>",
+      );
+    }
     if (request.url === "/flow") return response.end(`<!doctype html><h1>Flow authoring fixture</h1>
       <label>Task <input id="task" type="text"></label>
       ${omitFlowButton ? "" : '<button type="button" onclick="document.getElementById(\'task-result\').textContent = document.getElementById(\'task\').value">Add task</button>'}

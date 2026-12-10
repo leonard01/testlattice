@@ -18,7 +18,7 @@ async function close(server: Server) {
   await new Promise<void>(resolve => server.close(() => resolve()));
 }
 
-async function startScenario(browser: Browser, request: APIRequestContext) {
+async function startScenario(browser: Browser, request: APIRequestContext, elementTargetReview: boolean) {
   const root = await mkdtemp(join(tmpdir(), "flow-target-identity-"));
   const effects: string[] = [];
   let rendering = "original";
@@ -58,7 +58,8 @@ async function startScenario(browser: Browser, request: APIRequestContext) {
       }
     </script>`);
   });
-  const review = await createReviewServer(root, trackedBrowser, async () => { throw Error("Unexpected model call"); });
+  const review = await createReviewServer(root, trackedBrowser, async () => { throw Error("Unexpected model call"); },
+    undefined, false, { elementTargetReview });
   const dispose = async () => {
     await close(review);
     await close(app);
@@ -111,14 +112,36 @@ async function startScenario(browser: Browser, request: APIRequestContext) {
   }
 }
 
-const test = base.extend<{ scenario: Awaited<ReturnType<typeof startScenario>> }>({
-  scenario: async ({ browser, request }, use) => {
-    const fixture = await startScenario(browser, request);
+const test = base.extend<{ scenario: Awaited<ReturnType<typeof startScenario>>; elementTargetReview: boolean }>({
+  elementTargetReview: [false, { option: true }],
+  scenario: async ({ browser, request, elementTargetReview }, use) => {
+    const fixture = await startScenario(browser, request, elementTargetReview);
     try { await use(fixture); }
     finally { await fixture.dispose(); }
   },
 });
 test.describe.configure({ timeout: 90_000 });
+
+test("normal Elements reviews leave an occupied position unavailable to save", async ({ scenario, page }) => {
+  const { url, reviewURL, renamed, post, render } = scenario;
+  render("replacement");
+  await page.goto(reviewURL);
+  await page.getByRole("button", { name: "Discovery", exact: true }).click();
+  await page.getByLabel("Page URL", { exact: true }).fill(url);
+  const pendingScan = page.waitForResponse(response => response.url().endsWith("/discovery-elements/scan"));
+  await page.getByRole("button", { name: "Scan page", exact: true }).click();
+  const scan = await (await pendingScan).json();
+  const found = page.getByRole("table", { name: "Discovered elements" });
+  await expect(found.getByText("Position in use", { exact: true })).toBeVisible();
+  await expect(found.getByRole("button", { name: "Review as new target", exact: true })).toHaveCount(0);
+  await expect(found.getByText("Target changed", { exact: true })).toHaveCount(0);
+  const observed = { url, scanId: scan.scanId, expectedRevision: renamed.revision };
+  await post("discovery-elements/reviewTarget", { ...observed, observedId: scan.elements[0].id,
+    name: "Archive draft control", confirmed: true }, 404);
+  await post("discovery-elements/save", { ...observed, confirmNew: true,
+    selected: [{ id: scan.elements[0].id, name: "Archive draft control" }] }, 409);
+  expect(await post("discovery-elements/recall", { url })).toEqual(renamed);
+});
 
 test("saved flow and approved test reject a replacement at the saved position @sanity", async ({ scenario }) => {
     const { approved, effects, verify, run, render } = scenario;
@@ -136,7 +159,9 @@ test("saved flow and approved test reject a replacement at the saved position @s
     }
 });
 
-test("a reviewed target requires explicit reselection and a fresh approval @sanity", async ({ scenario, page }) => {
+const reviewEnabledTest = test.extend({ elementTargetReview: true });
+
+reviewEnabledTest("a reviewed target requires explicit reselection and a fresh approval @sanity", async ({ scenario, page }) => {
     const { url, reviewURL, root, element, renamed, step, flows, selection, approved, effects, post, verify, approve, run, render } = scenario;
     render("replacement");
     await page.goto(reviewURL);
@@ -221,7 +246,7 @@ test("a reviewed target requires explicit reselection and a fresh approval @sani
     expect(effects).toEqual([]);
 });
 
-test("review multiple changed targets from a single scan @sanity", async ({ scenario, page }) => {
+reviewEnabledTest("review multiple changed targets from a single scan @sanity", async ({ scenario, page }) => {
   const { url, reviewURL, renamed, post, render } = scenario;
   render("pair-original");
   const initialScan = await post("discovery-elements/scan", { url });

@@ -27,10 +27,12 @@ import { discoverApplication, saveApplicationDiscovery, discoveryPageURLs, disco
 import { canonicalDiscoveryPageURL, createDiscoveryElementStore, DiscoveryElementStoreError } from "./discovery-element-store.js";
 import { createManualDiscoveryFlowStore } from "./manual-discovery-flow-store.js";
 import { discoverManualFlowElements, runMappedManualFlow, verifyManualDiscoveryFlow } from "./manual-discovery-flow-verification.js";
+import { createElementPreviewStore, type PreviewAvailability, type PreviewCapture, type PreviewFrame, type PreviewStatus } from "./discovery-element-previews.js";
 import { flowRunMessage } from "./discovery-flow-run-policy.js";
 import { createSavedFlowTests, isSavedFlowTest, savedFlowTestView } from "./saved-flow-tests.js";
 import { createTwoPageDiscovery, journeyPages } from "./two-page-discovery.js";
 import { createDiscoveryScanHistory } from "./discovery-scan-history.js";
+import { createDiscoveryUrlGroups } from "./discovery-url-groups.js";
 import { createGuidedDiscovery } from "./guided-discovery.js";
 import { readDiscoveryFlowWorkspace, saveDiscoveryFlowWorkspace, DiscoveryFlowStorageError } from "./discovery-flow-storage.js";
 import { DiscoveryCredentialVaultError } from "./discovery-credential-vault.js";
@@ -274,7 +276,7 @@ function failureShareDetails(report: RunReport, diagnosis: ReturnType<typeof dia
  * there is deliberately no public-network listener or user authentication.
  */
 export async function createReviewServer(outputDir = "generated", suppliedBrowser?: Browser, groqOverride?: ModelProvider, discoveryVaultKey?: string,
-  authenticationDiscovery = false, { experimentalMemory = false, advancedDiscovery: guidedDiscoveryOptIn = false, manualCredentialDiscovery = false } = {}) {
+  authenticationDiscovery = false, { experimentalMemory = false, advancedDiscovery: guidedDiscoveryOptIn = false, manualCredentialDiscovery = false, elementTargetReview = false } = {}) {
   // Only an isolated server created for tests or benchmarks can opt in.
   const advancedDiscovery = experimentalMemory && guidedDiscoveryOptIn;
   const authenticationDiscoveryEnabled = experimentalMemory && authenticationDiscovery;
@@ -286,16 +288,70 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   ).replace("const authenticationDiscoveryEnabled = false;", "const authenticationDiscoveryEnabled = " + authenticationDiscoveryEnabled + ";")
     .replace("const advancedDiscoveryEnabled = false;", "const advancedDiscoveryEnabled = " + advancedDiscovery + ";")
     .replace("const experimentalMemoryEnabled = false;", "const experimentalMemoryEnabled = " + experimentalMemory + ";")
-    .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";");
+    .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";")
+    .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
   const savedDir = resolve(outputDir);
   const testSuites = createTestSuiteStore(savedDir, () => listApproved(true));
   const discoveryElements = createDiscoveryElementStore(savedDir);
+  const previews = createElementPreviewStore();
+  type PreviewElement = Parameters<typeof previews.retain>[3][number];
+  function previewObservation(reviewId?: string, enabled = false) {
+    let frame: PreviewFrame | undefined, status: PreviewStatus | undefined;
+    const capture: PreviewCapture | undefined = enabled && reviewId && discoveryElements.hasReview(reviewId)
+      ? Object.assign((image: PreviewFrame) => { frame = image; }, { onStatus: (report: PreviewStatus) => { status = report; } })
+      : undefined;
+    return {
+      capture,
+      evidence(url: string | undefined, elements: PreviewElement[]) {
+        const preview = url && reviewId && discoveryElements.hasReview(reviewId) ? previews.retain(reviewId, url, frame, elements) : undefined;
+        const targets = Object.fromEntries(elements.flatMap(({ id, locator }) => {
+          const reason = status?.targets?.[locator.selector];
+          return reason ? [[id, reason]] : [];
+        }));
+        const previewStatus: PreviewAvailability = { reason: preview ? "available" : !enabled ? "disabled" :
+          frame ? elements.some(element => frame?.targets.some(target => target.selector === element.locator.selector)) ? "budget" : "no-eligible" :
+            status?.reason ?? "unsupported", scanned: elements.length,
+          available: preview?.elementIds.length ?? 0, targets,
+          ...(status?.coverage && { coverage: status.coverage }) };
+        if (status?.detail) previewStatus.detail = status.detail;
+        else if (previewStatus.reason === "unsupported" && !capture) previewStatus.detail = "review";
+        return { previewStatus, ...(preview && { preview }) };
+      },
+    };
+  }
+  function flowPreviewInput(body: unknown) {
+    const record = body && typeof body === "object" && !Array.isArray(body) ? body : undefined;
+    if (!record || !("previewReviewId" in record)) return { payload: body, ...previewObservation() };
+    const { previewReviewId, ...payload } = record;
+    return { payload, ...previewObservation(typeof previewReviewId === "string" ? previewReviewId : undefined, true) };
+  }
   const manualCredentials = createManualDiscoveryCredentialStore(savedDir, discoveryVaultKey);
   const manualFlows = createManualDiscoveryFlowStore(savedDir, discoveryElements, manualCredentials, manualCredentialDiscovery);
   const twoPage = createTwoPageDiscovery(savedDir, manualFlows, discoveryElements, suppliedBrowser);
   const savedFlowTests = createSavedFlowTests(savedDir, manualFlows, twoPage);
   let flowVerificationRunning = false;
   const discoveryScanHistory = createDiscoveryScanHistory(savedDir);
+  async function scanDiscoveryElements(value: string, reviewId?: string, capturePreview = false) {
+    const address = canonicalDiscoveryPageURL(value);
+    if (address && reviewId) {
+      discoveryElements.forgetReviewPage(reviewId, address);
+      previews.forgetPage(reviewId, address);
+    }
+    const observation = previewObservation(reviewId, capturePreview);
+    const report = await scanPageElements(validatedBaseURL(value).href, suppliedBrowser, observation.capture);
+    let historyWarning: string | undefined;
+    if (address && report.requestedPageMatched && (report.status === "observed" || report.status === "partial")) {
+      try { await discoveryScanHistory.record(address); }
+      catch { historyWarning = "The scan succeeded, but this page could not be added to scan history."; }
+    }
+    const scan = discoveryElements.registerScan(value, report, undefined, reviewId);
+    return { ...report, ...scan, historyWarning, ...observation.evidence(scan.scanId ? address : undefined, report.elements) };
+  }
+  const discoveryUrlGroups = createDiscoveryUrlGroups(savedDir, async (address, reviewId, capturePreview) => {
+    try { return await scanDiscoveryElements(address, reviewId, capturePreview); }
+    catch { return { status: "unavailable", elements: [], observedAt: new Date().toISOString(), requestedPageMatched: false,
+      limitations: ["The browser could not scan this page."] }; }
+  }, discoveryElements);
   const discoveryCredentials = createDiscoveryCredentials(savedDir, discoveryVaultKey);
   const manualAccounts = createManualDiscoveryAccounts(savedDir, manualCredentials);
   const discoveryAuth = createDiscoveryAuth(savedDir, discoveryVaultKey);
@@ -879,7 +935,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
-          "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'",
+          "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'",
         });
         res.end(html);
         return;
@@ -1138,13 +1194,15 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       const credentialAction = /^\/api\/discovery-credentials\/(status|save|remove)$/.exec(path)?.[1] as "status" | "save" | "remove" | undefined;
       const authAction = /^\/api\/discovery-auth\/(prepare|run|retain|list|quarantine|suggest)$/.exec(path)?.[1] as keyof typeof authOperations | undefined;
-      const elementAction = /^\/api\/discovery-elements\/(scan|history|recall|save|rename|remove|classify|reviewEvidence|reviewTarget)$/.exec(path)?.[1];
+      const elementAction = /^\/api\/discovery-elements\/(scan|beginReview|releaseReview|preview|history|recall|save|rename|remove|classify|reviewEvidence|reviewTarget)$/.exec(path)?.[1];
+      const urlGroupAction = /^\/api\/discovery-url-groups\/(list|save|remove|page|scan|proposeShared|saveShared)$/.exec(path)?.[1] as
+        keyof typeof discoveryUrlGroups | undefined;
       const manualFlowAction = /^\/api\/manual-discovery-flows\/(recall|save|remove|verify|observe|refine|discover|saveDiscovered)$/.exec(path)?.[1] as
         "recall" | "save" | "remove" | "verify" | "observe" | "refine" | "discover" | "saveDiscovered" | undefined;
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|draft|approve)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft)$/.exec(path)?.[1];
-      if (req.method !== "POST" || (!credentialAction && !authAction && !elementAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
+      if (req.method !== "POST" || (!credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
       }
@@ -1152,7 +1210,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         json(res, 403, { error: "Requests must originate from this local review interface" });
         return;
       }
-      if (!manualCredentialDiscovery && (accountAction || elementAction === "classify" || elementAction === "reviewEvidence")) {
+      if ((!manualCredentialDiscovery && (accountAction || elementAction === "classify" || elementAction === "reviewEvidence")) ||
+          (!elementTargetReview && elementAction === "reviewTarget")) {
         json(res, 404, { error: "Not found" });
         return;
       }
@@ -1182,28 +1241,57 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         json(res, 503, { error: "Authentication discovery is paused." });
         return;
       }
+      if (urlGroupAction) {
+        try {
+          json(res, 200, await discoveryUrlGroups[urlGroupAction](body));
+        } catch (error) {
+          if (error instanceof DiscoveryElementStoreError) json(res, error.status, { error: error.message });
+          else json(res, 500, { error: "URL groups are unavailable." });
+        }
+        return;
+      }
+      if (elementAction === "beginReview" || elementAction === "releaseReview") {
+        try {
+          if (elementAction === "beginReview") json(res, 200, discoveryElements.beginReview());
+          else {
+            const result = discoveryElements.releaseReview(body);
+            previews.close((body as { reviewId: string }).reviewId);
+            json(res, 200, result);
+          }
+        } catch (error) {
+          if (error instanceof DiscoveryElementStoreError) json(res, error.status, { error: error.message });
+          else json(res, 500, { error: "The Elements review is unavailable." });
+        }
+        return;
+      }
+      if (elementAction === "preview") {
+        const crop = previews.read(body, discoveryElements.hasReview);
+        if (!crop) json(res, 404, { error: "This preview is unavailable." });
+        else if ("reason" in crop) json(res, 410, { reason: crop.reason });
+        else {
+          const { image, context, region } = crop;
+          res.writeHead(200, { "Content-Type": "image/png", "Content-Length": image.length,
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Preview-Context": JSON.stringify(context), "X-Preview-Region": JSON.stringify(region) });
+          res.end(image);
+        }
+        return;
+      }
       if (elementAction === "scan") {
-        const value = (body as { url?: unknown } | null)?.url;
-        if (typeof value !== "string" || value.length > discoveryLimits.urlChars) {
+        const { url: value, reviewId, capturePreview } = (body as { url?: unknown; reviewId?: unknown; capturePreview?: unknown } | null) ?? {};
+        if (typeof value !== "string" || value.length > discoveryLimits.urlChars ||
+            reviewId !== undefined && typeof reviewId !== "string") {
           json(res, 400, { error: "Enter a valid HTTP or HTTPS page URL." });
           return;
         }
-        let url: URL;
         try {
-          url = validatedBaseURL(value);
+          validatedBaseURL(value);
         } catch {
           json(res, 400, { error: "Enter a valid HTTP or HTTPS page URL." });
           return;
         }
         try {
-          const report = await scanPageElements(url.href, suppliedBrowser);
-          const address = canonicalDiscoveryPageURL(value);
-          let historyWarning: string | undefined;
-          if (address && report.requestedPageMatched && (report.status === "observed" || report.status === "partial")) {
-            try { await discoveryScanHistory.record(address); }
-            catch { historyWarning = "The scan succeeded, but this page could not be added to scan history."; }
-          }
-          json(res, 200, { ...report, ...discoveryElements.registerScan(value, report), historyWarning });
+          json(res, 200, await scanDiscoveryElements(value, reviewId, capturePreview === true));
         } catch {
           json(res, 502, { error: "The browser could not scan this page." });
         }
@@ -1222,7 +1310,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             : await discoveryElements[action](body);
           json(res, 200, result);
         } catch (error) {
-          if (error instanceof DiscoveryElementStoreError) json(res, error.status, { error: error.message });
+          if (error instanceof DiscoveryElementStoreError) json(res, error.status, { error: error.message, category: error.category });
           else json(res, 500, { error: "Saved elements are unavailable." });
         }
         return;
@@ -1246,17 +1334,19 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
                     const result = await verifyManualDiscoveryFlow(flow, suppliedBrowser, { refineStepId: stepId, signal: controller.signal });
                     if (!controller.signal.aborted) json(res, 200, result);
                   } else {
-                    const { flow, catalog, workingPrefix, windowMs } = await manualFlows.prepareElementObservation(body);
-                    const result = await discoverManualFlowElements(flow, catalog, windowMs, suppliedBrowser, controller.signal);
+                    const observation = flowPreviewInput(body);
+                    const { flow, catalog, workingPrefix, windowMs } = await manualFlows.prepareElementObservation(observation.payload);
+                    const result = await discoverManualFlowElements(flow, catalog, windowMs, suppliedBrowser, controller.signal, [], observation.capture);
                     if (controller.signal.aborted) return;
                     if (result.status === "failed") json(res, 200, result);
                     else {
-                      await manualFlows.prepareElementObservation(body);
+                      await manualFlows.prepareElementObservation(observation.payload);
                       if (controller.signal.aborted) return;
-                      const candidates = result.elements.filter(element => element.canSave || element.canReviewTarget || element.canSavePosition)
-                        .map(({ canSave, changes, savedAs, changedFrom, canReviewTarget, canSavePosition, ...element }) => element);
+                      const candidates = result.elements.filter(element => element.canSave || element.canReviewTarget || element.canSavePosition || element.canRefreshOptions)
+                        .map(({ canSave, changes, savedAs, changedFrom, canReviewTarget, canSavePosition, canRefreshOptions, ...element }) => element);
                       const scan = discoveryElements.registerScan(flow.url, { ...result, elements: candidates }, workingPrefix);
-                      json(res, 200, { ...result, ...scan, url: flow.url, stepId: flow.steps.at(-1)?.step.id });
+                      json(res, 200, { ...result, ...scan, url: flow.url, stepId: flow.steps.at(-1)?.step.id,
+                        ...observation.evidence(flow.url, result.elements) });
                     }
                   }
                 } finally { res.off("close", cancel); }
@@ -1319,8 +1409,13 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             flowVerificationRunning = true;
             res.once("close", cancel);
             try {
-              const result = twoPageAction === "capture" || twoPageAction === "refine" || twoPageAction === "discover" ?
-                await twoPage[twoPageAction](body, controller.signal) : await (async () => {
+              const result = twoPageAction === "capture" || twoPageAction === "discover" ? await (async () => {
+                const observation = flowPreviewInput(body);
+                const result = await twoPage[twoPageAction](observation.payload, controller.signal, observation.capture);
+                const data = observation.payload as { destination?: unknown } | undefined;
+                return { ...result, ...observation.evidence(typeof data?.destination === "string" && !controller.signal.aborted
+                  ? canonicalDiscoveryPageURL(data.destination) : undefined, result.elements) };
+              })() : twoPageAction === "refine" ? await twoPage.refine(body, controller.signal) : await (async () => {
                 const { flow, destination, continuation, title } = await twoPage.resolve(body);
                 return runMappedManualFlow(flow, { id: destination.flowId, title, version: 1 },
                   suppliedBrowser, undefined, { signal: controller.signal }, continuation);
@@ -2717,6 +2812,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     });
   });
   reviewServer.on("close",()=>{void guidedDiscovery.close();});
+  reviewServer.once("close", () => previews.clear());
   return reviewServer;
 }
 

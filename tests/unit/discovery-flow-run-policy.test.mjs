@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { restrictFlowPage } from "../../dist/discovery-flow-run-policy.js";
 
 test("the restricted flow waits for its intercepted response to be released before browser cleanup", async () => {
-  let intercept;
+  let intercept, init;
   const context = { on() {}, async route(_pattern, handler) { intercept = handler; } };
   const frame = { page: () => page, parentFrame: () => null };
-  const page = { on() {}, mainFrame: () => frame };
+  const page = { on() {}, mainFrame: () => frame, async addInitScript(script) { init = script; } };
   const url = "http://127.0.0.1:3201/prototype-controls";
   const policy = await restrictFlowPage(context, page, url, 1000);
+  assert.equal(typeof init, "function");
   let release;
   const disposal = new Promise(resolve => { release = resolve; });
   let disposing;

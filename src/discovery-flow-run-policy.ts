@@ -15,6 +15,7 @@ export const flowRunMessage = {
   missing: "The saved target was not found. Check it in Elements.",
   ambiguous: "The saved target matched more than one element.",
   changed: "The target has changed or cannot be used for this interaction.",
+  hidden: "The saved target is hidden. If an earlier step reveals it, set Wait for next step on that earlier step.",
   protectedForm: "This control belongs to a form with a password or sensitive field. Discovery verification blocks this interaction.",
   identityMissing: "The saved target has no verified identity. Scan the page, save the reviewed control as a new target, and reselect it in the flow. Create and approve a new test from the updated flow.",
   identityChanged: "The saved target identity could not be confirmed. Scan the page, review the intended control, and reselect it in the flow. Create and approve a new test from the updated flow.",
@@ -151,6 +152,24 @@ async function nativeFormRequest(handle: ElementHandle, url: string, scope: stri
 }
 
 export async function restrictFlowPage(context: BrowserContext, page: Page, url: string, timeout: number) {
+  // Chromium can commit a prefetched document without delivering its request to
+  // Playwright's route. Keep inline speculative loads out of this runner so a
+  // reviewed click still has to pass the ordinary document request checks.
+  await page.addInitScript(() => {
+    const selector = 'script[type="speculationrules" i]';
+    const removeRules = (node: Node) => {
+      if (!(node instanceof Element)) return;
+      if (node.matches(selector)) node.remove();
+      else for (const rule of node.querySelectorAll(selector)) rule.remove();
+    };
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === "attributes") removeRules(record.target);
+        else for (const added of record.addedNodes) removeRules(added);
+      }
+    });
+    observer.observe(window.document, { childList: true, subtree: true, attributes: true, attributeFilter: ["type"] });
+  });
   let initialRequest = true;
   let blocked = false;
   let activeURL = url;
@@ -581,7 +600,7 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
       const form = control ? node.form ?? node.closest("form") : node.closest("form");
       if (form && Array.from(form.elements).some(element =>
         (element instanceof HTMLInputElement && element.type === "password") || sensitiveAutocomplete(element)))
-        return kind === "check" || kind === "uncheck" ? "protectedForm" as const : false;
+        return "protectedForm" as const;
       const role = (node.getAttribute("role") ?? "").split(/\s+/)[0];
       if (type === "file") return kind === "click" && node instanceof HTMLInputElement && node.type === "file" &&
         node.id === demoFileInputId && !node.multiple && !sensitiveAutocomplete(node);
@@ -589,6 +608,10 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
         node.parentElement instanceof HTMLDetailsElement && node.parentElement.querySelector(":scope > summary") === node;
       if (type === "switch") return (kind === "check" || kind === "uncheck") && node instanceof HTMLInputElement &&
         node.type === "checkbox" && role === "switch" && !node.indeterminate && !sensitiveAutocomplete(node);
+      if (type === "option") return kind === "click" && role === "option" &&
+        (node.localName === "li" || node.localName === "div") &&
+        node.parentElement?.getAttribute("role") === "listbox" && !node.closest('[hidden],[aria-hidden="true"]') &&
+        !node.isContentEditable;
       if (type === "dropdown") return kind === "select-option" && node instanceof HTMLSelectElement &&
         !node.multiple && node.size <= 1 && !sensitiveAutocomplete(node);
       if (type === "radio") return kind === "check" && node instanceof HTMLInputElement &&
@@ -639,10 +662,10 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
       if (node.matches(":disabled") || node.closest('[aria-disabled="true"],[inert]')) return "disabled" as const;
       if (action === "fill" && node.matches('[aria-readonly="true"],input[readonly],textarea[readonly]')) return "read-only" as const;
     }, kind) ?? (!await handle.isVisible() ? "hidden" : !await handle.isEnabled() ? "disabled" : undefined);
-    if (state && !wait) throw new DiscoveryRunFailure("changed");
     if (!identityFingerprint) throw new DiscoveryRunFailure("identityMissing");
     if (await readPinnedDiscoveryIdentity(locator.page(), handle, url, identityFingerprint, targetSourceUrl) !== identityFingerprint)
       throw new DiscoveryRunFailure("identityChanged");
+    if (state && !wait) throw new DiscoveryRunFailure(state === "hidden" ? "hidden" : "changed");
     if (eligible === "sameSiteNavigation" || eligible === "transition") throw new DiscoveryRunFailure(eligible);
     return state;
   }
@@ -666,6 +689,9 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
     }
 
     if (!identityFingerprint) throw new DiscoveryRunFailure("identityMissing");
+    const matchesReviewedActivation = (handle: ElementHandle) => readPinnedDiscoveryIdentity(
+      locator.page(), handle, url, identityFingerprint, targetSourceUrl, true,
+    ).then(fingerprint => fingerprint === identityFingerprint);
     let verified = false;
     while (true) {
       wait.signal?.throwIfAborted();
@@ -675,9 +701,17 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
       else {
         // Once present, keep the verified handle even if another element takes its position.
         if (!found) throw new DiscoveryRunFailure("identityChanged");
+        let keepReplacement = false;
         try {
-          if (!await pinned.evaluate((node, match) => node === match, found)) throw new DiscoveryRunFailure("identityChanged");
-        } finally { await found.dispose(); }
+          if (!await pinned.evaluate((node, match) => node === match, found)) {
+            // A predecessor wait may re-render an initially disabled control with the same reviewed activation identity.
+            if (!wait.waitForIdentity || !await matchesReviewedActivation(found))
+              throw new DiscoveryRunFailure("identityChanged");
+            await pinned.dispose();
+            pinned = found;
+            keepReplacement = true;
+          }
+        } finally { if (!keepReplacement) await found.dispose(); }
       }
       let state: UnavailableTarget | undefined = "missing";
       let awaitingIdentity = false;
@@ -686,13 +720,28 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
           state = await unavailable(pinned);
           verified = true;
         } catch (error) {
-          if (verified || !wait.waitForIdentity || !(error instanceof DiscoveryRunFailure) || error.reason !== "identityChanged")
+          if (!wait.waitForIdentity || !(error instanceof DiscoveryRunFailure) || error.reason !== "identityChanged")
             throw error;
-          // An explicit predecessor wait can observe the change. Nothing is
-          // actionable until the new, unique fingerprint matches.
-          await pinned.dispose();
-          pinned = undefined;
-          awaitingIdentity = true;
+          if (verified) {
+            // The node can detach between resolving its locator and checking its state.
+            // Keep the strict failure for a live node whose reviewed identity changed.
+            if (await pinned.evaluate(node => node.isConnected)) throw error;
+            const replacement = await uniqueTarget();
+            if (!replacement) throw error;
+            let keepReplacement = false;
+            try {
+              if (!await matchesReviewedActivation(replacement)) throw error;
+              await pinned.dispose();
+              pinned = replacement;
+              keepReplacement = true;
+              state = await unavailable(pinned);
+            } finally { if (!keepReplacement) await replacement.dispose(); }
+          } else {
+            // Nothing is actionable until the new, unique fingerprint matches.
+            await pinned.dispose();
+            pinned = undefined;
+            awaitingIdentity = true;
+          }
         }
       }
       const remaining = wait.deadline - performance.now();

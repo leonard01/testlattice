@@ -20,13 +20,13 @@ async function close(server: Server) {
   await new Promise<void>(resolve => server.close(() => resolve()));
 }
 
-type Variant = "original" | "missing" | "delayed-replacement" | "disabled" | "password" | "credential-form" | "navigation" | "history" | "popup" | "redirect" | "external" | "unavailable" | "deferred" | "toast-only" | "missing-area" | "duplicate-area" | "partial-area" | "non-heading" | "with-frame" | "timed-absent" | "timed-late" | "timed-never" | "timed-replacement" | "timed-duplicate";
+type Variant = "original" | "missing" | "delayed-replacement" | "disabled" | "password" | "credential-form" | "navigation" | "history" | "popup" | "redirect" | "external" | "unavailable" | "deferred" | "toast-only" | "missing-area" | "duplicate-area" | "partial-area" | "non-heading" | "with-frame" | "timed-absent" | "timed-late" | "timed-never" | "timed-replacement" | "timed-duplicate" | "activation-replacement" | "activation-duplicate" | "activation-changed" | "option-duplicate" | "option-changed";
 
 type NativeVariant = "original" | "duplicate-option" | "multiple-select" | "disabled-radio" | "tight-range";
 type FlowStepInput = { id: string; action: string; elementId?: string; afterStepId?: string; value?: string; region?: SavedTextRegion; timeoutMs?: number; waitForNextMs?: number };
 
 async function fixture(browser: Browser, request: APIRequestContext, { nativeControls = false, visibleText = false, regionalText = false,
-  headingText = false, navigationLink = false, privateAreas = false, slowTarget = false } = {}) {
+  headingText = false, navigationLink = false, privateAreas = false, slowTarget = false, largePage = false, activation = false, listbox = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), "manual-flow-verification-"));
   const events: string[] = [], visits: string[] = [];
   let variant: Variant = "original", providerCalls = 0, redirectedRequests = 0;
@@ -68,7 +68,7 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
       variant === "history" ? "history.pushState({}, '', '#away')" :
       variant === "popup" ? "window.open('/outside')" :
       variant === "deferred" ? "document.querySelectorAll('[data-deferred]').forEach(e => { e.disabled = false; e.readOnly = false; }); record('enabled')" :
-      slowTarget ? "scheduleField()" : headingText ? "showDetails()" :
+      activation ? "activateButton()" : slowTarget ? "scheduleField()" : headingText ? "showDetails()" :
       visibleText || regionalText ? "addVisibleText(document.getElementById('field').value)" : "record('middle:' + document.getElementById('field').value)";
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.end(`<!doctype html><main>
@@ -80,6 +80,16 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
       <section>${variant === "missing" || variant === "delayed-replacement" ? "<p>Removed</p>" : `<button ${variant === "disabled" ? "disabled" : ""} onclick="${action}">Middle</button>`}</section>
       <input id="complete-task" type="checkbox" onchange="record('check:' + this.checked)">
       <aside><button onclick="record('alternative:' + document.getElementById('field').value)">Alternative</button></aside>
+      ${activation ? '<button id="delayed-action" data-testid="reviewed-action" disabled onclick="record(\'activated:\' + event.isTrusted)">Enables shortly</button>' : ""}
+      ${listbox ? `<section>
+        <button type="button" id="browser-trigger" role="combobox" aria-label="Browser" aria-expanded="false" aria-controls="browser-options" onclick="openOptions()">Choose browser</button>
+        <ul id="browser-options" role="listbox" hidden aria-label="Browser">
+          <li role="option" onclick="selectBrowser(event)">${variant === "option-changed" ? "Nightly" : "Firefox"}</li>
+          <li role="option" aria-disabled="true" onclick="selectBrowser(event)">Disabled browser</li>
+          <li role="option" hidden onclick="selectBrowser(event)">${variant === "option-duplicate" ? "Firefox" : "Hidden browser"}</li>
+        </ul>
+        <p id="browser-result">Browser: none</p>
+      </section>` : ""}
       ${navigationLink ? `<a href="/outside" onclick="record('navigation link clicked')">Open another page</a>` : ""}
       ${variant === "with-frame" ? '<iframe srcdoc="<button>Uninspected frame control</button>"></iframe>' : ""}
       ${slowTarget ? '<output id="delayed-status" role="status" aria-label="Readiness">Preparing</output>' : ""}
@@ -101,6 +111,7 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
         <p hidden>Hidden item</p><p style="opacity:0">Transparent item</p>
         <div contenteditable="true">Editable value</div>
         <form><input type="password"><output>Synthetic protected form text</output></form>` : ""}
+      ${largePage ? "<p>Practice page content</p>".repeat(270) : ""}
       ${regionalText ? '<h2 id="tasks-title">Tasks</h2><div id="task-area"></div><div role="status" id="notification" aria-label="Notifications"></div>' : ""}
       ${privateAreas ? `<section aria-label="Suppressed section" data-private><p>Do not capture this sample</p></section>
         <section aria-label="Hidden section" hidden><p>Not visible</p></section>
@@ -147,6 +158,41 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
             document.getElementById('delayed-status').textContent = 'Delayed control ready';
             record('ready');
           }, variant === 'timed-late' ? 6000 : 2600);
+        }
+        ` : ""}
+        ${activation ? `
+        function activateButton() {
+          record("scheduled");
+          setTimeout(() => {
+            let control = document.getElementById("delayed-action");
+            if (${variant === "activation-replacement"}) {
+              const replacement = control.cloneNode(true);
+              control.replaceWith(replacement);
+              control = replacement;
+            }
+            if (${variant === "activation-duplicate"}) {
+              const duplicate = control.cloneNode(true);
+              duplicate.id = "other-action";
+              control.after(duplicate);
+            }
+            if (${variant === "activation-changed"}) control.dataset.testid = "different-action";
+            control.disabled = false;
+            control.textContent = "Now enabled";
+            record("ready");
+          }, 420);
+        }
+        ` : ""}
+        ${listbox ? `
+        function openOptions() {
+          document.getElementById("browser-options").hidden = false;
+          document.getElementById("browser-trigger").setAttribute("aria-expanded", "true");
+          record("opened");
+        }
+        function selectBrowser(event) {
+          const value = event.currentTarget.textContent;
+          document.getElementById("browser-result").textContent = "Browser: " + value;
+          document.getElementById("browser-options").hidden = true;
+          record("selected:" + value + ":" + event.isTrusted);
         }
         ` : ""}
         function replaceMiddle() {
@@ -930,6 +976,47 @@ test("Find text offers explicit text and area choices for an unsaved working ass
     await expect(page.getByText('Verify "Missing task" is visible on the whole page.')).toBeVisible();
     expect(saveRequests).toEqual([]);
     expect(f.events).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test("partial whole-page text evidence leads to an explicit bounded search area", async ({ browser, page, request }) => {
+  const f = await fixture(browser, request, { regionalText: true, largePage: true });
+  try {
+    const expected = "Reviewed report";
+    const saved = await f.save([f.step("textbox1", "fill", expected), f.step("button1", "click"),
+      { id: randomUUID(), action: "find-text", value: expected }]);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
+    await button("Create/Edit Flows").click();
+    await page.getByLabel("Saved flow", { exact: true }).selectOption(saved.flows[0].id);
+    await button("Verify with test run").click();
+    const results = page.getByRole("region", { name: "Latest test run · Failed" }).getByRole("list", { name: "Verification steps" });
+    await expect(results.getByText("Search scope · Whole page", { exact: true })).toBeVisible();
+    await expect(results.getByText(/exceeded the visible text capture limit/)).toBeVisible();
+
+    const contexts = f.contexts();
+    await results.getByRole("button", { name: "Review search area", exact: true }).click();
+    const replay = button("Run preceding steps and find text");
+    await expect(replay).toBeFocused();
+    expect(f.contexts()).toBe(contexts);
+    await replay.click();
+    const panel = page.getByRole("region", { name: "Fresh authoring observation" });
+    await expect(panel.getByRole("status")).toContainText("Choose a search area");
+    await panel.getByRole("button", { name: "Choose area · task-area · Region", exact: true }).click();
+    await expect(page.getByLabel("Step 3 expected text", { exact: true })).toHaveValue(expected);
+    await expect(page.getByLabel("Step 3 search scope", { exact: true }).locator("option:checked")).toHaveText("Saved area · task-area");
+    await button("Save flow").click();
+    await button("Verify with test run").click();
+    const passed = page.getByRole("region", { name: "Latest test run · Passed" });
+    await expect(passed).toContainText("3 passed · 0 failed");
+    f.variant("toast-only");
+    await button("Verify with test run").click();
+    await expect(results.getByText("Search scope · Saved area · task-area", { exact: true })).toBeVisible();
+    await expect(results.getByText(/expected text was not visible/)).toBeVisible();
+    expect(f.counts().providerCalls).toBe(0);
   } finally { await f.close(); }
 });
 
@@ -1794,7 +1881,7 @@ test("verification pins saved definitions and stops safely on failure or navigat
       f.variant(variant);
       const result = await run(verify({ expectedRevision: edited.revision }));
       expect(result, variant).toMatchObject({ status: "failed", passed: 0, failed: 1, notExecuted: 2 });
-      expect(result.steps[0].reason).toMatch(/cannot be used/);
+      expect(result.steps[0].reason).toMatch(/form with a password or sensitive field/);
       expect(f.events).toEqual([]);
     }
     for (const variant of ["redirect", "external", "unavailable"] as const) {
@@ -2075,5 +2162,130 @@ test("rediscover three initially unavailable textboxes and a checkbox after savi
     const recalled = await (await f.post("manual-discovery-flows/recall", { url: f.url })).json();
     for (const item of additions) expect(recalled.elements.find((element: { id: string }) => element.id === item.id).actions.length).toBeGreaterThan(0);
     expect(f.counts()).toEqual({ providerCalls: 0, redirectedRequests: 0 });
+  } finally { await f.close(); }
+});
+
+test("a reviewed native button can enable and change caption without accepting a competing target", async ({ browser, request }) => {
+  test.setTimeout(75_000);
+  const f = await fixture(browser, request, { activation: true });
+  try {
+    const trigger = { ...f.step("button1", "click"), waitForNextMs: 5000 };
+    const target = f.step("button3", "click");
+    const saved = await f.save([trigger, target]);
+    const selection = { url: f.url, id: saved.flows[0].id, expectedRevision: saved.revision, expectedElementRevision: 1 };
+    for (const variant of ["original", "activation-replacement", "activation-duplicate", "activation-changed"] as const) {
+      f.variant(variant);
+      const result = await f.post("manual-discovery-flows/verify", selection);
+      expect(result.ok()).toBe(true);
+      const report = await result.json();
+      const accepted = variant === "original" || variant === "activation-replacement";
+      expect(report.status, JSON.stringify({ variant, setupError: report.setupError, steps: report.steps, events: f.events }))
+        .toBe(accepted ? "passed" : "failed");
+      if (!accepted) expect(report.steps[1].reason).toMatch(/identity could not be confirmed/);
+      expect(f.events).toEqual(accepted ? ["scheduled", "ready", "activated:true"] : ["scheduled", "ready"]);
+    }
+    expect((await f.post("manual-discovery-flows/save", { url: f.url, id: selection.id, expectedRevision: saved.revision, name: "Invalid non-click action",
+      steps: [trigger, { ...target, action: "clear" }] })).status()).toBe(400);
+
+    f.variant("activation-replacement");
+    const testName = "Reviewed activation";
+    const drafted = await f.post("saved-flow-tests/draft", { ...selection, testName });
+    expect(drafted.ok()).toBe(true);
+    const draft = await drafted.json();
+    const approved = await f.post("saved-flow-tests/approve", { draftId: draft.draftId, testName,
+      approvedStepIds: draft.definition.steps.map(({ id }: { id: string }) => id) });
+    expect(approved.ok()).toBe(true);
+    const closed = f.awaitContextClose();
+    const run = await f.post("run", { id: (await approved.json()).id, baseURL: f.url });
+    if (run.ok()) await closed;
+    expect(run.ok()).toBe(true);
+    const { id } = await run.json();
+    await expect.poll(async () => (await request.get(f.reviewURL + "/api/runs/" + id).then(response => response.json())).report?.status)
+      .toBe("passed");
+    expect(f.events).toEqual(["scheduled", "ready", "activated:true"]);
+    expect(f.counts().providerCalls).toBe(0);
+  } finally { await f.close(); }
+});
+
+test("D40", async ({ page, browser, request }) => {
+  test.setTimeout(110_000);
+  const f = await fixture(browser, request, { listbox: true });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  try {
+    const trigger = f.step("button3", "click");
+    const saved = await f.save([trigger], { name: "Choose a reviewed browser" });
+    const id = saved.flows[0].id;
+    const initial = await (await f.post("manual-discovery-flows/recall", { url: f.url })).json();
+    expect(initial.elements.some((element: { type: string }) => element.type === "option")).toBe(false);
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await field("Flow page URL").fill(f.url);
+    await button("Create/Edit Flows").click();
+    await field("Saved flow").selectOption(id);
+    await button("Rescan after all steps").click();
+    await field("Rescan observation window").selectOption("3000");
+    const observed = page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/discover"));
+    await button("Run and scan").click();
+    const report = await (await observed).json();
+    expect(report).toMatchObject({ status: "observed", stable: true, windowMs: 3000 });
+    const options = report.elements.filter((element: { type: string }) => element.type === "option");
+    expect(options.map((option: { description: { text: string }; disabled: boolean }) => [option.description.text, option.disabled]))
+      .toEqual([["Firefox", false], ["Disabled browser", true]]);
+    const results = page.locator("#manual-element-observation");
+    const table = results.getByRole("table", { name: "Discovered elements from Rescan" });
+    for (const name of ["Firefox", "Disabled browser"])
+      await table.getByRole("row").filter({ hasText: name }).getByRole("checkbox").check();
+    await results.getByRole("checkbox", { name: "I reviewed the selected controls" }).check();
+    const added = page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/saveDiscovered"));
+    await results.getByRole("button", { name: "Save selected elements", exact: true }).click();
+    expect((await added).ok()).toBe(true);
+    if (await button("Close observation").isVisible()) await button("Close observation").click();
+
+    await button("Add step").click();
+    await field("Step 2 element").selectOption(options[0].id);
+    await field("Step 2 interaction").selectOption("click");
+    await button("Add step").click();
+    await field("Step 3 element").selectOption({ label: "Visible page text" });
+    await field("Step 3 expected text").fill("Browser: Firefox");
+    await button("Save flow").click();
+    const verified = page.waitForResponse(response => response.url().endsWith("/manual-discovery-flows/verify"));
+    await button("Verify with test run").click();
+    expect(await (await verified).json()).toMatchObject({ status: "passed", passed: 3 });
+    expect(f.events.slice(-2)).toEqual(["opened", "selected:Firefox:true"]);
+
+    let catalogue = await (await f.post("manual-discovery-flows/recall", { url: f.url })).json();
+    const flow = catalogue.flows[0];
+    const selection = { url: f.url, id, expectedRevision: catalogue.revision, expectedElementRevision: 2 };
+    const testName = "D40 approved listbox choice";
+    const drafted = await f.post("saved-flow-tests/draft", { ...selection, testName });
+    expect(drafted.ok()).toBe(true);
+    const draft = await drafted.json();
+    const approved = await f.post("saved-flow-tests/approve", { draftId: draft.draftId, testName,
+      approvedStepIds: draft.definition.steps.map(({ id }: { id: string }) => id) });
+    expect(approved.ok()).toBe(true);
+    f.variant("original");
+    const closed = f.awaitContextClose();
+    const run = await f.post("run", { id: (await approved.json()).id, baseURL: f.url });
+    if (run.ok()) await closed;
+    expect(run.ok()).toBe(true);
+    const { id: job } = await run.json();
+    await expect.poll(async () => (await request.get(f.reviewURL + "/api/runs/" + job).then(response => response.json())).report?.status)
+      .toBe("passed");
+    expect(f.events).toEqual(["opened", "selected:Firefox:true"]);
+
+    for (const variant of ["option-duplicate", "option-changed"] as const) {
+      f.variant(variant);
+      const failed = await (await f.post("manual-discovery-flows/verify", selection)).json();
+      expect(failed.steps[1]).toMatchObject({ status: "failed", reason: expect.stringMatching(/identity could not be confirmed/) });
+      expect(f.events).toEqual(["opened"]);
+    }
+    f.variant("original");
+    catalogue = await f.save([trigger, { ...flow.steps[1], elementId: options[1].id }], { id, expectedRevision: catalogue.revision });
+    const disabled = await (await f.post("manual-discovery-flows/verify", { ...selection, expectedRevision: catalogue.revision })).json();
+    expect(disabled.steps[1]).toMatchObject({ status: "failed" });
+    expect(f.events).toEqual(["opened"]);
+    expect(f.counts().providerCalls).toBe(0);
   } finally { await f.close(); }
 });

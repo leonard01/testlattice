@@ -2,11 +2,11 @@
 
 **Discover elements. Build reusable flows. Run approved tests. Investigate results.**
 
-TestLattice v0.3.5 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
+TestLattice v0.3.6 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
 
 **No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
 
-[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#035--named-suites-and-discovery-reliability)
+[Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Discovery-to-Results tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#036--discovery-groups-and-target-review)
 
 > TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
 
@@ -18,8 +18,9 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What you can do in v0.3.5 |
+| Area | What you can do in v0.3.6 |
 | --- | --- |
+| **Discovery** | Scan named URL Groups, filter found controls, review optional redacted previews and save controls in separate batches. |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
 | **Discovery — Flows** | Construct and save reusable single-page flows or experimental multi-page flows with reviewed same-origin switches. Replay the steps preceding a **Find text** assertion to review visible matches and select a search scope. Keep one working draft while visiting other workspaces. |
 | **Flow verification** | Execute a saved flow directly from Discovery, inspect step outcomes, correct the flow and verify again. |
@@ -55,7 +56,7 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 Requires Node.js **22+**, npm and Playwright Chromium. Run the following in Git Bash on Windows or a shell on macOS/Linux:
 
 ```bash
-git clone --branch v0.3.5 --depth 1 https://github.com/leonard01/testlattice.git
+git clone --branch v0.3.6 --depth 1 https://github.com/leonard01/testlattice.git
 cd testlattice
 npm ci
 npx playwright install chromium
@@ -218,14 +219,14 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 ## Limitations and known gaps
 
 - **Live-site compatibility.** Some reviewed switches can report a missed destination. Whole-page Find text can reach its capture limit on large pages.
-- **Reviewed multi-page Discovery.** The experimental preview supports up to six visits in one Chromium session, including revisits. Each switch follows a reviewed click to an exact same-origin URL. The editor shows the execution page and the saved-control source. Full composition of reusable flows is planned.
+- **Reviewed multi-page Discovery.** The experimental preview supports reviewed visits and revisits in one Chromium session, within the 50-step flow budget. Each switch follows a reviewed click to an exact same-origin URL. The editor shows the execution page and the saved-control source. Full composition of reusable flows is planned.
 - **Bounded DOM observations.** Initial scans show existing controls. Use **Rescan** after a reviewed flow prefix to find changes on the reached page. Query and fragment URLs have save and recall restrictions.
 - **Supported interactions only:** custom widgets, frames, shadow DOM and complex browser interactions are not comprehensively supported. Credential and sensitive forms are restricted. Dedicated authentication and advanced application memory are disabled.
 - **Human-controlled expectations:** AI-generated drafts require review. No guarantee of live-model quality. A passing test does not establish requirement completeness or backend correctness. Screenshots/traces are available on some execution paths, not all.
 - **Local Chromium POC:** no API, mobile or load testing, manual interaction recorder or full component composer yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
 - **History retention.** Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
-See the [v0.3.5 release notes](CHANGELOG.md#035--named-suites-and-discovery-reliability) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+See the [v0.3.6 release notes](CHANGELOG.md#036--discovery-groups-and-target-review) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
 
 ## What's next
 
@@ -275,6 +276,7 @@ Local regression concurrency can be selected with `npm run test:low-spec`, `npm 
 | Guide | Focus |
 | --- | --- |
 | [Release notes](CHANGELOG.md) | Version history, capabilities and limitations |
+| [Live websites and tested interactions](docs/live-site-examples.md) | Practice websites, verified workflows and known limitations |
 | [Test review UI](docs/test-review-ui.md) | Ordinary test review and execution |
 | [Requirements generation](docs/requirements-generation.md) | Optional provider configuration |
 | [Website test suites](docs/website-test-suites.md) | Organisation and suite execution |

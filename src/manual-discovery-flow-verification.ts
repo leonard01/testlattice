@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Browser, Page } from "playwright";
 import { scanLivePageElements } from "./application-discovery.js";
+import type { PreviewCapture, PreviewFrame } from "./discovery-element-previews.js";
 import type { RunReport, TestAction, TestDefinition, TestStep } from "./domain.js";
 import { DiscoveryRunFailure, flowRunMessage } from "./discovery-flow-run-policy.js";
 import type { SavedDiscoveryElement } from "./discovery-element-store.js";
@@ -163,7 +164,18 @@ async function sampleElements(page: Page, url: string, remaining: number, signal
   } finally { timer.abort(); }
 }
 
-async function observeElements(page: Page, url: string, windowMs: number, signal?: AbortSignal) {
+function elementStateSignature(scan: ElementScan) {
+  return JSON.stringify(scan.elements.map(element => [element.locator.selector, element.identityFingerprint,
+    element.type, element.visible, element.disabled, element.readOnly, element.flowNativeFormControl, element.flowTextEntry, element.positionCandidate,
+    element.selectOptions && [element.selectOptions.count, element.selectOptions.partial, element.selectOptions.entries]]));
+}
+
+function canPreviewFlow(flow: ResolvedManualFlow, continuation: readonly ResolvedManualFlow[]) {
+  return [flow, ...continuation].every(page => page.steps.every(({ step }) =>
+    ["click", "expand", "collapse", "check", "uncheck", "select-radio", "turn-on", "turn-off", "find-text"].includes(step.action)));
+}
+
+async function observeElements(page: Page, url: string, windowMs: number, signal?: AbortSignal, capture?: PreviewCapture) {
   const started = performance.now();
   const deadline = started + windowMs;
   let last: ElementScan | undefined;
@@ -178,8 +190,7 @@ async function observeElements(page: Page, url: string, windowMs: number, signal
       stable &&= performance.now() - lastSampleAt <= elementSampleIntervalMs * 2;
       break;
     }
-    const currentSignature = JSON.stringify(current.elements.map(element => [element.locator.selector, element.identityFingerprint,
-      element.type, element.visible, element.disabled, element.readOnly, element.flowNativeFormControl, element.flowTextEntry, element.positionCandidate]));
+    const currentSignature = elementStateSignature(current);
     stable = signature === currentSignature;
     signature = currentSignature;
     last = current;
@@ -193,6 +204,16 @@ async function observeElements(page: Page, url: string, windowMs: number, signal
   if (!last) throw new DiscoveryRunFailure("elementCapture");
   if (!stable) return { ...last, status: "partial" as const,
     limitations: [...last.limitations, "The observed controls could not be confirmed stable within the observation window."], stable, observedForMs };
+  if (capture && !signal?.aborted) {
+    let frame: PreviewFrame | undefined;
+    const pictured = await scanLivePageElements(page, url,
+      Object.assign((image: PreviewFrame) => { frame = image; }, { onStatus: capture.onStatus })).catch(() => undefined);
+    if (!signal?.aborted && frame && pictured && elementStateSignature(pictured) === signature) {
+      capture(frame);
+      return { ...pictured, stable, observedForMs };
+    }
+    if (frame) capture.onStatus?.({ reason: "unstable" });
+  }
   return { ...last, stable, observedForMs };
 }
 
@@ -212,7 +233,11 @@ function compareElements(before: ElementScan, after: ElementScan & { stable: boo
       ? previous.name : undefined;
     const needsReview = !saved && (!element.identityFingerprint || (!prior && before.elements.some(item => atPosition(item) || sameIdentity(item))) ||
       overlaps.length > 0 || catalog.some(sameIdentity));
+    const signature = (control: Control | undefined) => control?.selectOptions &&
+      JSON.stringify([control.selectOptions.count, control.selectOptions.partial, control.selectOptions.entries]);
+    const canRefreshOptions = !!(after.stable && saved && element.selectOptions && signature(saved) !== signature(element));
     const changes = changedFrom ? ["Target changed"] : needsReview ? ["Identity needs review"] : prior ? [
+      ...(canRefreshOptions ? ["Observed options changed"] : []),
       ...(prior.visible !== element.visible ? [element.visible ? "Became visible" : "Became hidden"] : []),
       ...(prior.disabled !== element.disabled ? [element.disabled ? "Became disabled" : "Became enabled"] : []),
       ...(prior.readOnly !== element.readOnly ? [element.readOnly ? "Became read-only" : "Became editable"] : []),
@@ -222,7 +247,7 @@ function compareElements(before: ElementScan, after: ElementScan & { stable: boo
       (element.type !== "file" || element.flowNativeFormControl === true);
     const savedPosition = element.positionCandidate && catalog.find(item =>
       item.positionTarget && JSON.stringify(item.positionTarget) === JSON.stringify(element.positionCandidate));
-    return { ...element, changes, savedAs: saved?.name ?? savedPosition?.name, changedFrom,
+    return { ...element, changes, savedAs: saved?.name ?? savedPosition?.name, changedFrom, canRefreshOptions,
       canSave: after.stable && supported && !needsReview && !saved,
       canReviewTarget: after.status === "observed" && supported && !!changedFrom,
       canSavePosition: after.status === "observed" && after.stable && !!element.positionCandidate && !savedPosition };
@@ -230,7 +255,8 @@ function compareElements(before: ElementScan, after: ElementScan & { stable: boo
 }
 
 export async function discoverManualFlowElements(flow: ResolvedManualFlow, catalog: SavedDiscoveryElement[], windowMs: number,
-  browser?: Browser, signal?: AbortSignal, continuation: readonly ResolvedManualFlow[] = []) {
+  browser?: Browser, signal?: AbortSignal, continuation: readonly ResolvedManualFlow[] = [], capture?: PreviewCapture) {
+  if (capture && !canPreviewFlow(flow, continuation)) capture.onStatus?.({ reason: "sensitive" });
   let before: ElementScan | undefined;
   let after: Awaited<ReturnType<typeof observeElements>> | undefined;
   const pageUrl = continuation.at(-1)?.url ?? flow.url;
@@ -240,7 +266,9 @@ export async function discoverManualFlowElements(flow: ResolvedManualFlow, catal
         before = await sampleElements(page, pageUrl, baselineCaptureMs, signal);
         if (!before) throw new DiscoveryRunFailure("elementCapture");
       },
-      after: async page => { after = await observeElements(page, pageUrl, windowMs, signal); },
+      after: async page => {
+        after = await observeElements(page, pageUrl, windowMs, signal, canPreviewFlow(flow, continuation) ? capture : undefined);
+      },
     },
   }, continuation);
   if (report.status !== "passed" || !before || !after) return {
@@ -251,13 +279,14 @@ export async function discoverManualFlowElements(flow: ResolvedManualFlow, catal
 }
 
 export async function discoverDestinationElements(flow: ResolvedManualFlow, url: string, catalog: SavedDiscoveryElement[],
-  windowMs: number, browser?: Browser, signal?: AbortSignal, continuation: readonly ResolvedManualFlow[] = []) {
+  windowMs: number, browser?: Browser, signal?: AbortSignal, continuation: readonly ResolvedManualFlow[] = [], capture?: PreviewCapture) {
+  if (capture && !canPreviewFlow(flow, continuation)) capture.onStatus?.({ reason: "sensitive" });
   let observed: Awaited<ReturnType<typeof observeElements>> | undefined;
   const report = await runMappedManualFlow(flow, { id: flow.flowId, title: flow.title, version: 1 }, browser, undefined, {
     signal,
     transitionTo: url,
     elementObservation: { before: async () => {}, after: async page => {
-      observed = await observeElements(page, url, windowMs, signal);
+      observed = await observeElements(page, url, windowMs, signal, canPreviewFlow(flow, continuation) ? capture : undefined);
     } },
   }, continuation);
   return { report, observed, saved: catalog };

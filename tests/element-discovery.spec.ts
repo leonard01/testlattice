@@ -453,7 +453,7 @@ test("save across found pages, recall offline after restart, and review addition
     await previousFound.click();
     await expect(firstRow.getByRole("textbox")).toHaveValue("Primary test control");
     await expect(firstRow.getByRole("checkbox")).toBeChecked();
-    await expect(page.locator("#element-selected-count")).toHaveText("12 selected across all pages");
+    await expect(page.locator("#element-selected-count")).toHaveText("12 selected across all pages · 11 outside this view");
     await save.click();
     await expect(saveStatus).toHaveText("Saved 12 elements.");
     await expect(savedRows.first()).toHaveAttribute("data-element-id", firstId!);
@@ -586,9 +586,10 @@ test("an all-saved rescan shows overlapping positions without adding or replacin
     await scanFromWorkspace(page);
     await expect(page.locator("#element-scan-summary")).toHaveText("2 found · 2 at saved positions · 0 available to add");
     await expect(found.getByText("Already saved", { exact: true })).toHaveCount(1);
-    await expect(found.getByText("Saved position overlap", { exact: true })).toHaveCount(1);
-    await expect(found.getByText("Previously saved here as Task submission", { exact: true })).toBeVisible();
-    await expect(page.getByText("A saved position can overlap a different control after the page changes.")).toBeVisible();
+    await expect(found.getByText("Position in use", { exact: true })).toHaveCount(1);
+    await expect(found.getByText("Saved entry at this position · Task submission", { exact: true })).toBeVisible();
+    await expect(found.getByText("Identity needs review", { exact: true })).toHaveCount(0);
+    await expect(found.getByRole("button", { name: "Review as new target", exact: true })).toHaveCount(0);
     await expect(found.getByRole("checkbox")).toHaveCount(0);
     await expect(save).toBeHidden();
     await expect(addPage).toBeHidden();
@@ -644,7 +645,7 @@ test("bulk selection is page-local and saved element management works after rest
     await found.getByRole("checkbox", { name: "Select button11", exact: true }).check();
     await previous.click();
     await addAll.click();
-    await expect(counter).toHaveText("11 selected across all pages");
+    await expect(counter).toHaveText("11 selected across all pages · 1 outside this view");
     expect((await readSaved()).elements).toEqual([]);
     await next.click();
     await expect(found.locator('input[type="checkbox"]:checked')).toHaveCount(1);
@@ -700,6 +701,75 @@ test("bulk selection is page-local and saved element management works after rest
   } finally {
     await close(review);
     await close(fixture);
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+test("an active Elements review supports late saves on a large scan and closes on replacement or navigation", async ({ page, browser, request }) => {
+  const root = await mkdtemp(join(tmpdir(), "active-element-review-"));
+  const visited: string[] = [];
+  const fixture = createServer((req, res) => {
+    if (req.url === "/favicon.ico") { res.writeHead(204).end(); return; }
+    visited.push(req.url!);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end("<main>" + Array.from({ length: 42 }, (_, index) =>
+      "<button id=control-" + index + ">Control " + (index + 1) + "</button>").join("") + "</main>");
+  });
+  const review = await createReviewServer(root, browser, async () => { throw Error("Unexpected AI call"); });
+  const now = Date.now;
+  try {
+    const site = await listen(fixture);
+    const home = await listen(review);
+    const post = (action: string, data: object) => request.post(home + "/api/discovery-elements/" + action, { data });
+    await page.setViewportSize({ width: 1000, height: 730 });
+    await page.goto(home);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const select = (name: string) => page.getByRole("checkbox", { name: "Select " + name, exact: true });
+    const url = page.getByLabel("Page URL", { exact: true });
+    const save = button("Save selected elements");
+    const confirm = page.getByLabel("I confirm each selected control is new");
+    await button("Discovery").click();
+    await url.fill(site + "/many");
+    const first = await (await scanFromWorkspace(page)).json();
+    await select("button1").check();
+    await save.click();
+    await expect(page.getByText("Saved as button1", { exact: true })).toBeVisible();
+    for (let index = 0; index < 3; index++) await button("Next found page").click();
+    await expect(page.locator("#element-scan-range")).toHaveText("31–40 of 42");
+    await select("button40").check();
+    await expect(save).toBeInViewport();
+    await expect(save).toBeDisabled();
+    Date.now = () => now() + 16 * 60_000;
+    await confirm.check();
+    await save.click();
+    await expect(page.getByText("Saved as button40", { exact: true })).toBeVisible();
+    Date.now = now;
+    const saved = await (await post("recall", { url: site + "/many" })).json();
+    expect(saved.elements.map((element: { name: string }) => element.name)).toEqual(["button1", "button40"]);
+    expect(visited).toEqual(["/many"]);
+
+    await url.fill(site + "/another");
+    await expect(page.locator("#element-found-url")).toHaveText("Scanned page · " + site + "/many");
+    await expect(select("button31")).toBeEnabled();
+    const next = await (await scanFromWorkspace(page)).json();
+    await expect(select("button1")).toBeEnabled();
+    const retired = await post("save", { url: site + "/many", scanId: first.scanId, expectedRevision: saved.revision,
+      confirmNew: true, selected: [{ id: first.elements[1].id, name: "Retired scope" }] });
+    expect(retired.status()).toBe(409);
+
+    const released = page.waitForResponse(result => result.url().endsWith("/api/discovery-elements/releaseReview"));
+    await button("Flows").click();
+    expect((await released).ok()).toBe(true);
+    await button("Elements").click();
+    await expect(save).toBeHidden();
+    await expect(select("button1")).toBeDisabled();
+    const closed = await post("save", { url: site + "/another", scanId: next.scanId, expectedRevision: 0,
+      selected: [{ id: next.elements[0].id, name: "Closed review" }] });
+    expect(closed.status()).toBe(409);
+    expect(visited).toEqual(["/many", "/another"]);
+  } finally {
+    Date.now = now;
+    await Promise.all([close(review), close(fixture)]);
     await rm(root, { force: true, recursive: true });
   }
 });

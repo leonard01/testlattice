@@ -49,14 +49,16 @@ async function fixture(browser: Browser, request: APIRequestContext) {
   } });
   const target = createDiscoveryElementsFixture();
   let destinationRequests = 0;
+  const longJourneyVisits: string[] = [];
   target.on("request", request => {
     if (request.url === "/two-page/details") destinationRequests++;
+    if (request.url?.startsWith("/long-journey/")) longJourneyVisits.push(request.url);
   });
   const app = await listen(target);
   const startReview = () => createReviewServer(root, tracked, async () => { throw Error("Unexpected provider call"); });
   let review = await startReview(), origin = await listen(review);
   return {
-    app, source: app + "/two-page/start", destination: app + "/two-page/details", effects,
+    app, source: app + "/two-page/start", destination: app + "/two-page/details", effects, longJourneyVisits,
     get origin() { return origin; },
     get destinationRequests() { return destinationRequests; },
     post: (path: string, data: object) => request.post(origin + "/api/" + path, { data }),
@@ -160,7 +162,7 @@ test("two-page-stateful-journey", async ({ page, browser, request }) => {
     const addItem = destinationTable.getByRole("row").filter({ has: label("Select Add item") });
     await label("Select Add item").check();
     await expect(destinationTable.getByRole("columnheader")).toHaveText([
-      "Select / status", "Name", "On the page", "Type", "Observed state", "Potential interactions",
+      "Select / status", "Name", "On the page", "Type", "Observed state", "Potential interactions", "Preview",
     ]);
     await expect(addItem.getByLabel("Name for Add item")).toHaveValue("button1");
     await expect(addItem).toContainText("Visible");
@@ -388,7 +390,7 @@ test("page-b-authoring-parity", async ({ page, browser, request }) => {
     expect(beforeSave.elements.map((element: { name: string }) => element.name)).toEqual(["Add item"]);
     const rescanTable = page.getByRole("table", { name: "Discovered elements from Rescan" });
     await expect(rescanTable.getByRole("columnheader")).toHaveText([
-      "Select / status", "Name", "On the page", "Type", "Observed state", "Potential interactions",
+      "Select / status", "Name", "On the page", "Type", "Observed state", "Potential interactions", "Preview",
     ]);
     await rescanTable.getByRole("row").filter({ has: label("Select Clear item") })
       .getByRole("button", { name: "Use suggested name" }).click();
@@ -547,4 +549,95 @@ test("a reviewed transition rejects redirects, history, popup, reload, other ori
     expect(received).not.toContain("/unreviewed");
     expect(received.filter(path => path === "/approved")).toHaveLength(2);
   } finally { await close(server); }
+});
+
+test("eleven-page discovery reopens and executes one reviewed visit per page", async ({ page, browser, request }) => {
+  test.setTimeout(125_000);
+  const f = await fixture(browser, request);
+  const visitUrl = (visit: number) => f.app + "/long-journey/" + visit;
+  const expectedVisits = (length: number) => Array.from({ length }, (_, index) => "/long-journey/" + (index + 1));
+  const title = "Approved eleven-page route";
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const label = (name: string) => page.getByLabel(name, { exact: true });
+  async function post(path: string, data: object) {
+    const response = await f.post(path, data);
+    expect(response.ok(), path + ": " + await response.text()).toBe(true);
+    return response.json();
+  }
+  const findText = (value: string) => ({ id: randomUUID(), action: "find-text", value });
+  try {
+    const catalogues: { elements: { id: string }[] }[] = [];
+    for (let visit = 1; visit <= 10; visit++) {
+      const url = visitUrl(visit);
+      const scan = await post("discovery-elements/scan", { url });
+      const link = scan.elements.find((element: { type: string }) => element.type === "link");
+      const saved = await post("discovery-elements/save", { url, scanId: scan.scanId, expectedRevision: 0,
+        selected: [{ id: link.id, name: "Continue to visit " + (visit + 1) }] });
+      catalogues.push(saved);
+    }
+    const switchClick = (visit: number) => ({ id: randomUUID(), elementId: catalogues[visit - 1].elements[0].id, action: "click" });
+    const source = await post("manual-discovery-flows/save", {
+      url: visitUrl(1), name: title, expectedRevision: 0, steps: [switchClick(1)],
+    });
+    const entry = { url: visitUrl(1), id: source.flows[0].id, expectedRevision: source.revision, expectedElementRevision: 1 };
+    const pages = Array.from({ length: 9 }, (_, index) => {
+      const visit = index + 2;
+      const action = switchClick(visit);
+      return { destination: visitUrl(visit), destinationRevision: 1, draftId: randomUUID(),
+        steps: visit === 7 ? [findText("Completed 7 visits in order"), action] : [action], windowMs: 1000 };
+    });
+    const terminal = { destination: visitUrl(11), destinationRevision: 0, draftId: randomUUID() };
+    const journey = { entry, title, preceding: pages, ...terminal, steps: [findText("Completed 11 visits in order")] };
+    const boundary = { ...terminal, entry, preceding: pages, windowMs: 1000, confirmed: true, scan: false };
+    f.longJourneyVisits.length = 0;
+    const captured = await post("discovery-two-page/capture", boundary);
+    expect(captured.report.status).toBe("passed");
+    expect(f.longJourneyVisits).toEqual(expectedVisits(11));
+
+    f.longJourneyVisits.length = 0;
+    const wrong = await post("discovery-two-page/capture", { ...boundary, destination: visitUrl(12) });
+    expect(wrong.report.status).not.toBe("passed");
+    expect(f.longJourneyVisits).toEqual(expectedVisits(10));
+    const tooLong = await f.post("discovery-two-page/saveDraft", { ...journey, expectedDraftRevision: 0,
+      steps: Array.from({ length: 50 }, () => findText("Required output")) });
+    expect(tooLong.status()).toBe(400);
+    expect(await tooLong.json()).toMatchObject({ error: "Use at most 50 steps across the flow." });
+
+    const reviewedSegments = [...pages.map(({ draftId }) => draftId), terminal.draftId];
+    await post("discovery-two-page/saveDraft", { ...journey, expectedDraftRevision: 0, reviewedSegments, windowMs: 1000 });
+    await f.restart();
+    await page.goto(f.origin);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await label("Flow page URL").fill(visitUrl(1));
+    await button("Create/Edit Flows").click();
+    await label("Saved flow").selectOption({ label: title });
+    await expect(page.getByRole("heading", { name: "Steps · 12 steps · 11 pages" })).toBeVisible();
+    f.longJourneyVisits.length = 0;
+    const verified = await post("discovery-two-page/verify", journey);
+    expect(verified.steps).toHaveLength(12);
+    expect(verified.steps.every((step: { status: string }) => step.status === "passed")).toBe(true);
+    expect(f.longJourneyVisits).toEqual(expectedVisits(11));
+
+    const approvedDraft = await post("discovery-two-page/draft", journey);
+    expect(approvedDraft.flowSource.steps.flatMap((step: { destinationUrl?: string }) => step.destinationUrl ? [step.destinationUrl] : []))
+      .toEqual(Array.from({ length: 10 }, (_, index) => visitUrl(index + 2)));
+    const { id } = await post("saved-flow-tests/approve", {
+      draftId: approvedDraft.draftId, testName: title,
+      approvedStepIds: approvedDraft.definition.steps.map((step: { id: string }) => step.id),
+    });
+    f.longJourneyVisits.length = 0;
+    await button("Run Tests").click();
+    await label("Test suite (website URL)").selectOption(f.app);
+    await page.getByRole("region", { name: "Run Tests", exact: true }).getByLabel("Test", { exact: true }).selectOption(id);
+    await button("Run selected test").click();
+    await expect(page.locator("#run-summary")).toContainText(title, { timeout: 25_000 });
+    expect(f.longJourneyVisits).toEqual(expectedVisits(11));
+    await button("Test Execution History").click();
+    const historic = page.getByRole("row", { name: /Approved eleven-page route.*PASSED/ });
+    await historic.getByRole("button", { name: "Open results" }).click();
+    await expect(page.locator("#run-steps").getByText("Step 12 · Find text", { exact: true })).toBeVisible();
+  } finally {
+    await f.close();
+  }
 });
