@@ -56,7 +56,7 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 Requires Node.js **22+**, npm and Playwright Chromium. Run the following in Git Bash on Windows or a shell on macOS/Linux:
 
 ```bash
-git clone --branch v0.3.6+url-groups --depth 1 https://github.com/leonard01/testlattice.git
+git clone --branch v0.3.6 --depth 1 https://github.com/leonard01/testlattice.git
 cd testlattice
 npm ci
 npx playwright install chromium
