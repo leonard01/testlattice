@@ -1,6 +1,6 @@
 # TestLattice roadmap
 
-Updated 10 December 2026.
+Updated 11 December 2026.
 
 TestLattice is developing a complete browser-testing workflow: discover controls, reuse flows, review expectations, run tests, investigate results and maintain tests as applications change. Priorities are dependable execution, understandable evidence and accessible authoring. Approved tests should remain useful without AI.
 
@@ -8,13 +8,12 @@ This roadmap describes direction, not delivery dates. Small releases introduce f
 
 ## Current published release
 
-**v0.3.6 is released.** Discovery adds URL Groups, filtered element review, advisory previews and observed dropdown options. Reviewed same-origin journeys can revisit pages within the flow step budget. See the [README](README.md), [changelog](CHANGELOG.md) and [live website guide](docs/live-site-examples.md).
+**v0.3.7 is released.** Create suites from related pages, insert saved flows into a journey and transfer selected authoring data. See the [flow guide](docs/group-flows-and-transfer.md) and [changelog](CHANGELOG.md).
 
 ## Upcoming release sequence
 
 | Release | Status | Intended outcome |
 | --- | --- | --- |
-| **Later v0.3.x — Composition preview** | Optional POC; number unassigned | Prove a complete build → review → save → execute journey using reusable whole flows. Two compatible flows on one page are the proposed first slice; exact preview scope still needs sizing. |
 | **v0.4.0 — Dependable composed tests and basic GUI** | Planned capability milestone | Select, order and inspect whole-flow components in a simple graphical builder, save an approved test, and execute supported multi-page journeys in one browser session with clear component and step results. |
 
 **Navigation and composition:** v0.3.4 verifies reviewed destinations and can run actions or checks on each reached page. v0.4.0 adds composition of reusable flows and broader verified compatibility.

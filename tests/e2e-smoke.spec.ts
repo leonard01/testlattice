@@ -186,6 +186,7 @@ test.describe("@e2e-smoke application smoke", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     }
     await nav.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(demoURL);
     const [scan] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith("/api/discovery-elements/scan")),

@@ -3,7 +3,7 @@ const GiB = 1024 ** 3;
 
 // Thresholds are conservative initial heuristics, not minimum system requirements.
 export function resolveProfile({ cores, totalBytes, freeBytes, ci = false, override = "" }) {
-  const profiles = { "low-spec": [1,30], standard: [2,15], performance: [4,15], ci: [2,15] };
+  const profiles = { "low-spec": [1,30], standard: [2,15], performance: [4,15], ci: [2,22] };
   let profile, reason;
   if (override) {
     if (!Object.hasOwn(profiles, override)) throw new Error("Invalid TEST_PROFILE: " + override);

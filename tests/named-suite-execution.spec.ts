@@ -54,6 +54,7 @@ test("runs exact ordinary and signed-flow suite members and retains their histor
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const detailsUrl = website + "/details";
     await button("Discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(detailsUrl);
     await button("Scan page").click();
     await page.getByRole("checkbox", { name: "Select button1", exact: true }).check();
@@ -75,10 +76,10 @@ test("runs exact ordinary and signed-flow suite members and retains their histor
     await button("New Test").click();
     await page.getByRole("textbox", { name: "Test name (required)", exact: true }).fill("Details saved case");
     await page.getByRole("textbox", { name: "Application URL (required)", exact: true }).fill(detailsUrl);
-    await page.locator("#new-test-suite").selectOption(suiteId);
+    await expect(page.locator("#new-test-suite")).toHaveValue("");
     await page.getByLabel("Saved flow to reuse", { exact: true }).selectOption({ label: "Details action" });
     await button("Generate draft").click();
-    await expect(page.locator("#approve-test-suite")).toHaveValue(suiteId);
+    await page.locator("#approve-test-suite").selectOption(suiteId);
     await button("Approve all steps").click();
     const approval = page.waitForResponse(response => response.url().endsWith("/api/saved-flow-tests/approve"));
     await button("Save Test").click();

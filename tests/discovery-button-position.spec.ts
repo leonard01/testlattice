@@ -56,6 +56,7 @@ test("reviewed-button-position", async ({ browser, page, request }) => {
 
     await page.goto(origin);
     await button("Discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await label("Page URL").fill(url);
     await clickAndRead("Scan page", "discovery-elements/scan");
     const add = page.getByRole("region", { name: "Found elements" }).getByRole("row").filter({ hasText: "Add item" });
@@ -80,7 +81,8 @@ test("reviewed-button-position", async ({ browser, page, request }) => {
       clickAndRead("Run and scan", "manual-discovery-flows/discover"),
     ]);
     expect(scan.status).toBe("observed");
-    const { confirmed: _confirmed, windowMs: _windowMs, ...observation } = observationRequest.postDataJSON();
+    const { confirmed: _confirmed, windowMs: _windowMs, previewReviewId: _preview,
+      collectPageSuggestions: _suggestions, ...observation } = observationRequest.postDataJSON();
     const captured = scan.elements.find((element: { positionCandidate?: { position: number } }) => element.positionCandidate?.position === 2);
     const unreviewed = await request.post(origin + "/api/manual-discovery-flows/saveDiscovered", { data: {
       observation, scanId: scan.scanId, confirmNew: true, selected: [{ id: captured.id, name: "Unreviewed" }],

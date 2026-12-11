@@ -2,13 +2,15 @@
 
 **Discover elements. Build reusable flows. Run approved tests. Investigate results.**
 
-TestLattice v0.3.6 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
+TestLattice v0.3.7 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
 
 **No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
 
-[DemoQA walkthrough](#walkthrough-a-three-page-demoqa-test) · [Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Local task-list tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#036--discovery-groups-and-target-review)
+[DemoQA walkthrough](#walkthrough-a-three-page-demoqa-test) · [Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Local task-list tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#037--suite-pages-and-reusable-flows)
 
 > TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
+
+See [Suite pages, reusable flows and workspace transfer](docs/group-flows-and-transfer.md) for the new 0.3.7 workflow.
 
 ## Walkthrough: a three-page DemoQA test
 
@@ -16,8 +18,8 @@ Start at the [DemoQA home page](https://demoqa.com/), follow **Elements → Web 
 
 ### Scan the three pages as a group
 
-1. Open **Discovery → Elements → URL Groups · POC**. Choose **New group**, name it `DemoQA web tables`, add the three URLs below and click **Save group**.
-2. Select the saved group, enable **Capture previews for this public or synthetic page**, then click **Scan group**. When the scan finishes, select each URL under **Group URLs** to see its own **Found elements**.
+1. Open **Discovery → Elements → New suite**. Name it `DemoQA web tables`, add the three URLs below and choose **Create suite**.
+2. Select the suite, enable **Capture previews for this public or synthetic page**, then choose **Scan pages**. Select each suite page to review its discovered elements.
 3. For each page, find the control in the table below. Open its preview when available, check its label and type, then select the row, choose **Use suggested name** and click **Save selected elements**. If a preview is unavailable, the row still shows the control description.
 
 | URL to add | Control to save | What it does |
@@ -47,7 +49,7 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What you can do in v0.3.6 |
+| Area | What you can do in v0.3.7 |
 | --- | --- |
 | **Discovery** | Scan named URL Groups (experimental POC), filter found controls, review optional redacted previews and save controls in separate batches. |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
@@ -85,7 +87,7 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 Requires Node.js **22+**, npm and Playwright Chromium. Run the following in Git Bash on Windows or a shell on macOS/Linux:
 
 ```bash
-git clone --branch v0.3.6 --depth 1 https://github.com/leonard01/testlattice.git
+git clone --branch v0.3.7 --depth 1 https://github.com/leonard01/testlattice.git
 cd testlattice
 npm ci
 npx playwright install chromium
@@ -248,14 +250,14 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 ## Limitations and known gaps
 
 - **Live-site compatibility.** Some reviewed switches can report a missed destination. Whole-page Find text can reach its capture limit on large pages.
-- **Reviewed multi-page Discovery.** The experimental preview supports reviewed visits and revisits in one Chromium session, within the 50-step flow budget. Each switch follows a reviewed click to an exact same-origin URL. The editor shows the execution page and the saved-control source. Full composition of reusable flows is planned.
+- **Reviewed multi-page Discovery.** The experimental preview supports reviewed visits and revisits in one Chromium session, within the 50-step flow budget. Each switch follows a reviewed click to an exact same-origin URL. The editor shows the execution page and the saved-control source. Suite page groups now support inserting saved flows and choosing which consumers receive later changes.
 - **Bounded DOM observations.** Initial scans show existing controls. Use **Rescan** after a reviewed flow prefix to find changes on the reached page. Query and fragment URLs have save and recall restrictions.
 - **Supported interactions only:** custom widgets, frames, shadow DOM and complex browser interactions are not comprehensively supported. Credential and sensitive forms are restricted. Dedicated authentication and advanced application memory are disabled.
 - **Human-controlled expectations:** AI-generated drafts require review. No guarantee of live-model quality. A passing test does not establish requirement completeness or backend correctness. Screenshots/traces are available on some execution paths, not all.
 - **Local Chromium POC:** no API, mobile or load testing, manual interaction recorder or full component composer yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
 - **History retention.** Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
-See the [v0.3.6 release notes](CHANGELOG.md#036--discovery-groups-and-target-review) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+See the [v0.3.7 release notes](CHANGELOG.md#037--suite-pages-and-reusable-flows) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
 
 ## What's next
 
@@ -263,7 +265,7 @@ Small, independently validated releases expand the complete test lifecycle:
 
 | Stage | Planned capability |
 | --- | --- |
-| Later v0.3.x — number unassigned | Optional experimental preview: compose existing flows using a basic test builder |
+| v0.3.7 | Reusable group flows, suite pages and workspace transfer |
 | v0.4.0 | Dependable multi-page tests in one browser session, a basic graphical builder, and flow/step results |
 | Around stable composition — number unassigned | Reviewed deterministic sign-in using configured accounts and secure credential references |
 | Early v0.4.x — numbers unassigned | Manual interaction recording, with graphical authoring and execution/results improvements in separate increments |

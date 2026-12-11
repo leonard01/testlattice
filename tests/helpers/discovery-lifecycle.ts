@@ -118,6 +118,7 @@ export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, s
   try {
     await page.goto(await listenOnLoopback(review));
     await button("Discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await field("Page URL").fill(url);
     const scan = await submit("Scan page", "discovery-elements/scan");
     expect(scan.status).toBe(scenario.scanLimitations ? "partial" : "observed");
@@ -238,7 +239,9 @@ export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, s
         expect(discoveryRequests).toBe(discovery.windowMs ? 3 : 2);
         expect(saveRequests).toBe(0);
         expect(await recallCatalog()).toEqual(originalCatalog);
-        const { confirmed, windowMs, ...prefix } = (await inspection).postDataJSON();
+        const { confirmed, windowMs, collectPageSuggestions, previewReviewId, ...prefix } = (await inspection).postDataJSON();
+        expect(collectPageSuggestions).toBe(false);
+        expect(previewReviewId).toBeUndefined();
         expect(confirmed).toBe(true);
         expect(windowMs).toBe(discovery.windowMs ?? 1000);
         expect(prefix.steps).toHaveLength(discovery.after);

@@ -83,6 +83,7 @@ test("scan one rendered page for editable sequential element names and transient
     await page.goto(reviewURL);
     await expect(page.getByRole("button", { name: "Open guided browser" })).toBeHidden();
     await page.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     const url = page.getByLabel("Page URL", { exact: true });
     const table = page.getByRole("table", { name: "Discovered elements" });
     await url.fill(origin);
@@ -162,6 +163,7 @@ test("the scanner reports partial coverage and clears found results after an HTT
     const origin = await listen(fixture), reviewURL = await listen(review);
     await page.goto(reviewURL);
     await page.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     const scan = async (path: string) => {
       await page.getByLabel("Page URL", { exact: true }).fill(origin + path);
       await scanFromWorkspace(page);
@@ -193,6 +195,7 @@ test("found descriptions separate observed labels from aliases and saved data @s
     const reviewURL = await listen(review);
     await page.goto(reviewURL);
     await page.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(url);
     const raw = await (await scanFromWorkspace(page)).text();
     const scan = JSON.parse(raw);
@@ -307,6 +310,7 @@ test("the login fixture displays its visible field labels without submitting the
     const url = await listen(fixture.server) + "/login";
     await page.goto(await listen(review));
     await page.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(url);
     const { elements } = await (await scanFromWorkspace(page)).json();
     expect(elements).toEqual(expect.arrayContaining([
@@ -368,6 +372,7 @@ test("23 discovered controls paginate 10, 10 and 3 and retain a rename @sanity",
     const origin = await listen(fixture);
     await page.goto(await listen(review));
     await page.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(origin);
     await scanFromWorkspace(page);
     const names = page.getByRole("table", { name: "Discovered elements" }).getByRole("textbox");
@@ -425,6 +430,7 @@ test("save across found pages, recall offline after restart, and review addition
       reviewURL = await listen(review);
       await page.goto(reviewURL);
       await page.getByRole("button", { name: "Discovery", exact: true }).click();
+      await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
       await url.fill(address);
     };
     const readSaved = async () => {
@@ -471,6 +477,7 @@ test("save across found pages, recall offline after restart, and review addition
     const requestsBeforeRecall = siteRequests;
     await page.reload();
     await page.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await url.fill(address);
     await recall.click();
     await expect(savedRows.first()).toHaveAttribute("data-element-id", firstId!);
@@ -568,6 +575,7 @@ test("an all-saved rescan shows overlapping positions without adding or replacin
     const recall = async () => (await request.post(reviewURL + "/api/discovery-elements/recall", { data: { url: address } })).json();
     await page.goto(reviewURL);
     await page.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(address);
     await scanFromWorkspace(page);
     const found = page.getByRole("table", { name: "Discovered elements" });
@@ -632,6 +640,7 @@ test("bulk selection is page-local and saved element management works after rest
       reviewURL = await listen(review);
       await page.goto(reviewURL);
       await page.getByRole("button", { name: "Discovery", exact: true }).click();
+      await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     };
     const readSaved = async () => {
       const response = await request.post(reviewURL + "/api/discovery-elements/recall", { data: { url: address } });
@@ -689,11 +698,11 @@ test("bulk selection is page-local and saved element management works after rest
     expect(renamed.elements).toEqual([{ ...initial.elements[0], name: "Retained primary control" }, ...initial.elements.slice(1)]);
 
     const remove = saved.getByRole("button", { name: "Delete saved element button2", exact: true });
-    page.once("dialog", dialog => dialog.dismiss());
     await remove.click();
+    await page.getByRole("dialog", { name: "Delete element", exact: true }).getByRole("button", { name: "Cancel", exact: true }).click();
     expect(await readSaved()).toEqual(renamed);
-    page.once("dialog", dialog => dialog.accept());
     await remove.click();
+    await page.getByRole("dialog", { name: "Delete element", exact: true }).getByRole("button", { name: "Delete element", exact: true }).click();
     await expect(page.locator("#element-saved-status")).toContainText("Saved element deleted");
     expect((await readSaved()).elements).toEqual(renamed.elements.filter((element: {name: string}) => element.name !== "button2"));
     expect(requests).toBe(beforeRecall);
@@ -729,6 +738,7 @@ test("an active Elements review supports late saves on a large scan and closes o
     const save = button("Save selected elements");
     const confirm = page.getByLabel("I confirm each selected control is new");
     await button("Discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await url.fill(site + "/many");
     const first = await (await scanFromWorkspace(page)).json();
     await select("button1").check();
@@ -761,6 +771,7 @@ test("an active Elements review supports late saves on a large scan and closes o
     await button("Flows").click();
     expect((await released).ok()).toBe(true);
     await button("Elements").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await expect(save).toBeHidden();
     await expect(select("button1")).toBeDisabled();
     const closed = await post("save", { url: site + "/another", scanId: next.scanId, expectedRevision: 0,

@@ -101,12 +101,13 @@ export async function runMappedManualFlow(flow: ResolvedManualFlow, identity: Pi
     const transition = transitionByStep.get(step.id);
     const result = error ? undefined : byId.get(step.id);
     return {
+      ...(item.componentPath && {componentPath:item.componentPath}),
       id: step.id, description: "element" in item ? actionLabel + " — " + flowElementName(item.element) :
         step.action === "find-text" && step.region ? actionLabel + " in " + step.region.alias : definition.steps[index + 1].description,
       actionKind: definition.steps[index + 1].action.kind,
       status: result?.status ?? "skipped", durationMs: result?.durationMs ?? 0,
-      ...(transitions.length && { pageUrl: pageByStep.get(step.id) }),
-      ...(transition && { transition: result?.transition ?? { expectedUrl: transition.destination } }),
+      ...((transitions.length || item.componentPath) && { pageUrl: pageByStep.get(step.id) }),
+      ...(result?.transition ? {transition:result.transition} : transition ? {transition:{expectedUrl:transition.destination}} : {}),
       ...(!("element" in item) && { expected: item.step.value,
         ...(step.action !== "find-text" || (!step.region && !step.target) ? { domWideAssertion: true as const } : {}), textMatch: "exact" as const }),
       ...(step.action === "find-text" && { flowText: { scope: textScopeName(step), ...result?.flowText } }),
@@ -133,9 +134,10 @@ export async function verifyManualDiscoveryFlow(flow: ResolvedManualFlow, browse
   const observed = !!inspectStepId && textObservation?.afterStepId === inspectStepId && report.status === "passed";
   const results = steps.map((item, index) => {
     const { step, actionLabel } = item;
-    const { status, error, expected, flowText } = report.steps[index];
+    const { status, error, expected, flowText, pageUrl, transition } = report.steps[index];
     return { id: step.id, action: actionLabel, element: "element" in item ? flowElementName(item.element) : manualTextTargetName(item.step),
       status: observed && step.id === inspectStepId ? "observed" : status === "passed" ? "passed" : status === "skipped" ? "not-executed" : "failed",
+      ...(pageUrl && { pageUrl }), ...(transition && { transition }),
       ...(flowText && { flowText, expected }),
       ...(error && { reason: error }) };
   });
@@ -151,12 +153,12 @@ const baselineCaptureMs = 1000;
 const elementSampleIntervalMs = 125;
 type ElementScan = Awaited<ReturnType<typeof scanLivePageElements>>;
 
-async function sampleElements(page: Page, url: string, remaining: number, signal?: AbortSignal) {
+async function sampleElements(page: Page, url: string, remaining: number, signal?: AbortSignal, collectLinks = false) {
   signal?.throwIfAborted();
   const timer = new AbortController();
   try {
     return await Promise.race([
-      scanLivePageElements(page, url),
+      scanLivePageElements(page, url, undefined, collectLinks),
       delay(Math.max(0, remaining), undefined, { signal: signal ? AbortSignal.any([signal, timer.signal]) : timer.signal }),
     ]);
   } catch {
@@ -175,7 +177,7 @@ function canPreviewFlow(flow: ResolvedManualFlow, continuation: readonly Resolve
     ["click", "expand", "collapse", "check", "uncheck", "select-radio", "turn-on", "turn-off", "find-text"].includes(step.action)));
 }
 
-async function observeElements(page: Page, url: string, windowMs: number, signal?: AbortSignal, capture?: PreviewCapture) {
+async function observeElements(page: Page, url: string, windowMs: number, signal?: AbortSignal, capture?: PreviewCapture, collectLinks = false) {
   const started = performance.now();
   const deadline = started + windowMs;
   let last: ElementScan | undefined;
@@ -183,7 +185,7 @@ async function observeElements(page: Page, url: string, windowMs: number, signal
   let signature: string | undefined;
   let stable = false;
   while (performance.now() < deadline) {
-    const current = await sampleElements(page, url, deadline - performance.now(), signal);
+    const current = await sampleElements(page, url, deadline - performance.now(), signal, collectLinks);
     if (!current) {
       // A sample started near the deadline may use the rest of the budget.
       // Recent agreeing samples still describe the last observable state.
@@ -207,7 +209,7 @@ async function observeElements(page: Page, url: string, windowMs: number, signal
   if (capture && !signal?.aborted) {
     let frame: PreviewFrame | undefined;
     const pictured = await scanLivePageElements(page, url,
-      Object.assign((image: PreviewFrame) => { frame = image; }, { onStatus: capture.onStatus })).catch(() => undefined);
+      Object.assign((image: PreviewFrame) => { frame = image; }, { onStatus: capture.onStatus }), collectLinks).catch(() => undefined);
     if (!signal?.aborted && frame && pictured && elementStateSignature(pictured) === signature) {
       capture(frame);
       return { ...pictured, stable, observedForMs };
@@ -255,7 +257,7 @@ function compareElements(before: ElementScan, after: ElementScan & { stable: boo
 }
 
 export async function discoverManualFlowElements(flow: ResolvedManualFlow, catalog: SavedDiscoveryElement[], windowMs: number,
-  browser?: Browser, signal?: AbortSignal, continuation: readonly ResolvedManualFlow[] = [], capture?: PreviewCapture) {
+  browser?: Browser, signal?: AbortSignal, continuation: readonly ResolvedManualFlow[] = [], capture?: PreviewCapture, collectLinks = false) {
   if (capture && !canPreviewFlow(flow, continuation)) capture.onStatus?.({ reason: "sensitive" });
   let before: ElementScan | undefined;
   let after: Awaited<ReturnType<typeof observeElements>> | undefined;
@@ -267,7 +269,7 @@ export async function discoverManualFlowElements(flow: ResolvedManualFlow, catal
         if (!before) throw new DiscoveryRunFailure("elementCapture");
       },
       after: async page => {
-        after = await observeElements(page, pageUrl, windowMs, signal, canPreviewFlow(flow, continuation) ? capture : undefined);
+        after = await observeElements(page, pageUrl, windowMs, signal, canPreviewFlow(flow, continuation) ? capture : undefined, collectLinks);
       },
     },
   }, continuation);

@@ -60,8 +60,8 @@ test("the default Discovery workspace manages write-only test accounts without a
     await password.fill("synthetic-another-pass");
     await page.getByRole("button", { name: "Replace credentials", exact: true }).click();
     await expect(page.locator("#manual-account-status")).toHaveText("Credentials replaced.");
-    page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Delete account", exact: true }).click();
+    await page.getByRole("dialog", { name: "Delete account", exact: true }).getByRole("button", { name: "Delete account", exact: true }).click();
     await expect(page.locator("#manual-account-status")).toHaveText("Account deleted.");
     expect(siteRequests).toBe(0);
   } finally {
@@ -114,6 +114,7 @@ test("session credentials verify a protected outcome and can be restored to the 
       classification: "standard" })).status()).toBe(409);
     await page.goto(reviewURL);
     await button("Discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(entry);
     await button("Recall saved elements").click();
     await button("Classify as Username · textbox1").click();
@@ -251,6 +252,7 @@ test("session credentials verify a protected outcome and can be restored to the 
     expect(await readFile(join(root, flowFile), "utf8")).toBe(onDisk);
     await page.goto(reviewURL);
     await button("Discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await expect(button("Credentials")).toHaveCount(0);
     await page.getByLabel("Page URL", { exact: true }).fill(entry);
     await button("Recall saved elements").click();

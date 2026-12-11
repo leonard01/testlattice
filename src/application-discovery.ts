@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { chromium, type Browser, type ElementHandle, type Page } from "playwright";
 import { ensureAllowedNavigation } from "./inspect.js";
 import { browserRequestDecision } from "./browser-request-policy.js";
-import { observeWithPreview, type PreviewCapture, type PreviewGeometry } from "./discovery-element-previews.js";
+import { observeWithPreview, type PreviewCapture, type PreviewGeometry, type PreviewStatus } from "./discovery-element-previews.js";
 import { discoveryDemoAttachment, flowNativeValueInputs, flowTextInputTypes, isDiscoveryDemoAttachmentPage, sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
 import { buttonPositionGroup, buttonPositionGroupId, buttonPositionLabel, buttonPositionLimit, type SavedButtonPosition } from "./discovery-button-position.js";
 
@@ -36,6 +36,8 @@ type ElementObservation = {
   flowTextEntry?: true;
   flowNativeFormControl?: boolean;
   selectOptions?: Omit<DiscoverySelectOptions, "observedAt">;
+  linkDestination?: string;
+  linkDestinationFingerprint?: string;
   sharedMaterial?: string;
   sharedIdentity?: string;
   flowFieldEvidence?: "text" | "username" | "password" | "blocked";
@@ -48,10 +50,12 @@ type ElementObservation = {
 };
 
 /** Transient interactive controls from a single rendering. A new scan creates new IDs. */
-export async function scanPageElements(url: string, browser?: Browser, capture?: PreviewCapture) {
+export async function scanPageElements(url: string, browser?: Browser, capture?: PreviewCapture, collectLinks = false) {
   const observations: ElementObservation[] = [];
-  const report = await discoverApplication(url, browser, undefined, observations, capture);
-  return presentElementScan(observations, report, report.pageFingerprint === report.requestedPageFingerprint);
+  const links: SuggestedPage[] | undefined = collectLinks ? [] : undefined;
+  const report = await discoverApplication(url, browser, undefined, observations, capture, links);
+  return { ...presentElementScan(observations, report, report.pageFingerprint === report.requestedPageFingerprint),
+    ...(links && { suggestedPages: links }) };
 }
 
 function presentElementScan(observations: ElementObservation[],
@@ -125,7 +129,7 @@ export interface ApplicationDiscovery {
  * GET/HEAD are not a guarantee of side-effect-free application behavior.
  * Like the existing browser policy, this is not a network sandbox.
  */
-export async function discoverApplication(baseURL: string, suppliedBrowser?: Browser, reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[], capture?: PreviewCapture): Promise<ApplicationDiscovery> {
+export async function discoverApplication(baseURL: string, suppliedBrowser?: Browser, reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[], capture?: PreviewCapture, links?: SuggestedPage[]): Promise<ApplicationDiscovery> {
   const entry = ensureAllowedNavigation(baseURL, new URL(baseURL));
   const report: ApplicationDiscovery = {
     schemaVersion:1,source:"read-only-dom-observation",siteOrigin:entry.origin,
@@ -164,7 +168,7 @@ export async function discoverApplication(baseURL: string, suppliedBrowser?: Bro
       report.pageFingerprint=hash(page.url());
       const redirected=report.pageFingerprint!==report.requestedPageFingerprint;
       if(redirected)report.limitations.push("The requested URL resolved to a different URL; the requested page was not directly observed.");
-      await inventoryPage(page,report,page.url(),reviewCandidates,elements,!!elements,redirected ? undefined : capture);
+      await inventoryPage(page,report,page.url(),reviewCandidates,elements,!!elements,redirected ? undefined : capture, redirected ? undefined : links);
       return report;
     } catch {
       report.limitations.push("Navigation or DOM inspection did not complete; no controls were learned.");
@@ -712,6 +716,12 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
                         disabled: node.matches(":disabled") || !!node.closest('[aria-disabled="true"],[inert]'),
                         readOnly: node.matches('[aria-readonly="true"],input[readonly],textarea[readonly]'),
                       };
+                      if (type === "link" && node instanceof HTMLAnchorElement && node.hasAttribute("href") &&
+                          !node.hasAttribute("download") && (!node.target || node.target === "_self") && URL.canParse(node.href)) {
+                        const target = new URL(node.href);
+                        if (target.origin === location.origin && !target.username && !target.password && !/[?#]/.test(target.href) && target.href.length <= 2048)
+                          observation.linkDestination = target.href;
+                      }
                       if (type === "dropdown") {
                         observation.flowNativeFormControl = node instanceof HTMLSelectElement && !node.multiple && node.size <= 1;
                         if (observation.flowNativeFormControl && node instanceof HTMLSelectElement)
@@ -830,10 +840,22 @@ export async function readPinnedDiscoveryIdentity(page: Page, target: ElementHan
 
 type DocumentInventory = Extract<Awaited<ReturnType<typeof inspectDiscoveryDocument>>, { kind: "inventory" }>;
 
+type SuggestedPage = { url: string; label?: string };
+function observedLinks(snapshot: DocumentInventory): SuggestedPage[] {
+  const destinations = new Map<string, SuggestedPage>();
+  for (const link of snapshot.elementResults) {
+    const url = link.linkDestination;
+    if (!url || url === snapshot.url || !link.visible || link.disabled || destinations.has(url)) continue;
+    const label = link.description?.text.slice(0, 120).trim();
+    destinations.set(url, { url, ...(label && { label }) });
+  }
+  return [...destinations.values()];
+}
+
 function elementInventory(snapshot: DocumentInventory, url: string) {
-  return snapshot.elementResults.map(({ sharedMaterial, ...element }, index) => {
+  return snapshot.elementResults.map(({ sharedMaterial, linkDestination, ...element }, index) => {
     const evidence = snapshot.identityEvidence[index];
-    return evidence ? { ...element, identityFingerprint: flowIdentityFingerprint(url, evidence),
+    return evidence ? { ...element, ...(linkDestination && {linkDestinationFingerprint:hash(linkDestination)}), identityFingerprint: flowIdentityFingerprint(url, evidence),
       ...(sharedMaterial && { sharedIdentity: hash(sharedMaterial) }) } : element;
   });
 }
@@ -850,24 +872,24 @@ function inventoryLimitations(snapshot: DocumentInventory) {
 }
 
 /** Observe a live, already restricted flow page without navigation or interaction. */
-export async function scanLivePageElements(page: Page, expectedURL: string, capture?: PreviewCapture) {
+export async function scanLivePageElements(page: Page, expectedURL: string, capture?: PreviewCapture, collectLinks = false) {
   const snapshot = await inspectInitialPage(page, expectedURL, true, capture);
   if (snapshot.kind !== "inventory" || snapshot.url !== expectedURL || page.url() !== expectedURL)
     throw Error("Page changed during discovery.");
   const limitations = inventoryLimitations(snapshot);
-  return presentElementScan(elementInventory(snapshot, expectedURL), {
+  return { ...(collectLinks && {suggestedPages: observedLinks(snapshot)}), ...presentElementScan(elementInventory(snapshot, expectedURL), {
     status: limitations.length ? "partial" : "observed", limitations, observedAt: new Date().toISOString(),
-  }, true);
+  }, true) };
 }
 
-async function waitForPreviewLayout(page: Page) {
-  await page.evaluate(async () => {
+async function waitForPreviewLayout(page: Page, settling = false) {
+  await page.evaluate(async settling => {
     const pending = Array.from(document.images).filter(image => {
       if (image.complete) return false;
       const rect = image.getBoundingClientRect();
       return rect.top < innerHeight && rect.bottom >= 0 && rect.left < innerWidth && rect.right >= 0;
     }).slice(0, 16);
-    if (!pending.length) return;
+    if (!pending.length && !settling) return;
     await Promise.race([
       Promise.allSettled(pending.map(image => image.decode())),
       new Promise<void>(resolve => setTimeout(resolve, 500)),
@@ -876,17 +898,31 @@ async function waitForPreviewLayout(page: Page) {
       new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
       new Promise<void>(resolve => setTimeout(resolve, 100)),
     ]);
-  }).catch(() => {});
+  }, settling).catch(() => {});
 }
 
 async function inspectInitialPage(page: Page, url: string, elementScan: boolean, capture?: PreviewCapture) {
-  if (capture) await waitForPreviewLayout(page);
-  return observeWithPreview(page, url, () => inspectDiscoveryDocument(page, elementScan, undefined, !!capture),
-    snapshot => snapshot.kind === "inventory" ? snapshot.previewTargets : undefined, capture, true);
+  const observe = () => inspectDiscoveryDocument(page, elementScan, undefined, !!capture);
+  if (!capture) return observe();
+  const geometry = (snapshot: Awaited<ReturnType<typeof observe>>) =>
+    snapshot.kind === "inventory" ? snapshot.previewTargets : undefined;
+  await waitForPreviewLayout(page);
+  let status: PreviewStatus | undefined;
+  const firstCapture: PreviewCapture = Object.assign((frame: Parameters<PreviewCapture>[0]) => capture(frame),
+    { onStatus: (result: PreviewStatus) => { status = result; } });
+  const snapshot = await observeWithPreview(page, url, observe, geometry, firstCapture, true);
+  if (status?.detail !== "mask-moved" || page.url() !== url) {
+    if (status) capture.onStatus?.(status);
+    return snapshot;
+  }
+  // The first image was discarded. Reobserve once so the new masks, targets
+  // and saved element inventory all describe the same settled layout.
+  await waitForPreviewLayout(page, true);
+  return observeWithPreview(page, url, observe, geometry, capture, true);
 }
 
 /** Shared bounded structural inventory; no DOM interaction or model call. */
-async function inventoryPage(page:Page,report:ApplicationDiscovery,expectedURL:string,reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[], waitForInitialControls = false, capture?: PreviewCapture):Promise<void>{
+async function inventoryPage(page:Page,report:ApplicationDiscovery,expectedURL:string,reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[], waitForInitialControls = false, capture?: PreviewCapture, links?: SuggestedPage[]):Promise<void>{
       let snapshot=await inspectInitialPage(page, expectedURL, elements!==undefined, capture);
       if (waitForInitialControls && snapshot.kind === "inventory" && snapshot.url === expectedURL && !snapshot.truncated &&
           !snapshot.actionAnchors && !snapshot.elementResults.some(element => element.visible)) {
@@ -903,6 +939,7 @@ async function inventoryPage(page:Page,report:ApplicationDiscovery,expectedURL:s
       if(snapshot.kind!=="inventory")throw Error("Page inventory unavailable.");
       if(snapshot.url!==expectedURL||page.url()!==expectedURL)throw Error("Page changed during discovery.");
       report.scannedNodes=snapshot.count;report.frameCount=snapshot.frames;report.openShadowRootCount=snapshot.shadows;
+      if (links) links.push(...observedLinks(snapshot));
       if (elements) elements.push(...elementInventory(snapshot, expectedURL));
       report.controls=snapshot.controls.map(({name,href,...control},index)=>{
         let link:DiscoveredControl["link"];

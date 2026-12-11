@@ -42,7 +42,8 @@ const findText = z.object({
   region: savedTextRegion.optional(), target: z.literal("heading").optional(),
 }).strict().refine(step => !step.region || !step.target);
 const step = z.union([interactionStep, textCheck, findText]);
-type OrdinaryStep = z.infer<typeof step>;
+export { step as authoredStepSchema, collection as manualCollectionSchema };
+export type OrdinaryStep = z.infer<typeof step>;
 function orderedSteps(steps: OrdinaryStep[]) {
   return new Set(steps.map(step => step.id)).size === steps.length && steps.every((step, index) =>
     step.action !== "assert-new-text" || (steps[index - 1]?.id === step.afterStepId && "elementId" in steps[index - 1]));
@@ -145,15 +146,16 @@ function availabilityNote(element: SavedDiscoveryElement) {
   return [stateNote, identityNote].filter(Boolean).join(". ") || undefined;
 }
 
+const componentPath=z.array(z.string().max(160)).min(1).max(51).optional();
 export const resolvedJourneyPageSchema = z.object({
   url: z.string().refine(url => canonicalDiscoveryPageURL(url) === url),
   flowId: uuid, title: name, flowRevision: revision.min(1), elementRevision: revision,
   steps: z.array(z.union([z.object({
-    step: interactionStep, element: savedDiscoveryElementSchema, actionLabel: z.string(),
+    componentPath, step: interactionStep, element: savedDiscoveryElementSchema, actionLabel: z.string(),
   }).strict().refine(({ step, element, actionLabel }) => step.elementId === element.id &&
     actionsFor(element).some(action => action.id === step.action && action.label === actionLabel)),
-  z.object({ step: textCheck, actionLabel: z.literal(textCheckLabel) }).strict(),
-  z.object({ step: findText, actionLabel: z.literal(findTextLabel) }).strict(),
+  z.object({ componentPath, step: textCheck, actionLabel: z.literal(textCheckLabel) }).strict(),
+  z.object({ componentPath, step: findText, actionLabel: z.literal(findTextLabel) }).strict(),
   ])).max(maxSteps),
 }).strict().refine(({ url, elementRevision, steps: items }) =>
   orderedSteps(items.map(item => item.step)) && items.every(item => {
@@ -198,6 +200,10 @@ function pageURL(address: string): string {
   return url;
 }
 
+export function componentTargetIdentity(element:SavedDiscoveryElement) {
+  return createHash("sha256").update(JSON.stringify([element.id,element.type,element.locator,element.identityFingerprint,element.positionTarget])).digest("hex");
+}
+
 export function createManualDiscoveryFlowStore(root: string, elements: ReturnType<typeof createDiscoveryElementStore>,
   credentials = createManualDiscoveryCredentialStore(root), credentialsEnabled = true) {
   const directory = join(resolve(root), "discovery-manual-flows");
@@ -205,7 +211,8 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
   const visibleFlow = (flow: Flow) => credentialsEnabled || !("account" in flow);
   const visibleCollection = (collection: Collection) => ({ ...collection, flows: collection.flows.filter(visibleFlow) });
   const pickerElements = (items: SavedDiscoveryElement[]) => items.map(element => ({
-    id: element.id, name: element.name, type: element.type, actions: actionsFor(element),
+    id: element.id, name: element.name, type: element.type, actions: actionsFor(element), targetIdentity: componentTargetIdentity(element),
+    ...(element.linkDestinationFingerprint && { linkDestinationFingerprint: element.linkDestinationFingerprint }),
     ...(element.selectOptions && { selectOptions: element.selectOptions }),
     ...(element.identityFingerprint && !element.positionTarget && { canReuseAcrossPages: true }),
     ...(element.positionTarget && { positionTarget: element.positionTarget }),

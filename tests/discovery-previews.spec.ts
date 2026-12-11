@@ -115,9 +115,11 @@ const test = base.extend<{ rig: Rig }>({
               captures.push(new URL(page.url()).pathname);
               captureHeights.push(args[0]?.clip?.height ?? page.viewportSize()!.height);
               if (page.url().endsWith("/moving"))
-                await page.locator("article:first-of-type").evaluate(node => { node.style.marginLeft = "15px"; });
-              if (page.url().endsWith("/mask-ancestor-reflow"))
-                await page.locator("main").evaluate(node => { node.style.marginLeft = "40px"; });
+                await page.locator("article:first-of-type").evaluate(node => { node.style.marginLeft = node.style.marginLeft === "15px" ? "30px" : "15px"; });
+              if (page.url().endsWith("/mask-ancestor-reflow") || page.url().endsWith("/mask-reflow-once"))
+                await page.locator("main").evaluate((node, persistent) => {
+                  node.style.marginLeft = persistent && node.style.marginLeft === "40px" ? "80px" : "40px";
+                }, page.url().endsWith("/mask-ancestor-reflow"));
               if (page.url().endsWith("/changing-mask"))
                 await page.locator("[data-private]").evaluate(node => { (node as HTMLElement).style.marginLeft = "40px"; });
               if (page.url().endsWith("/timeout")) throw Object.assign(new Error("Synthetic capture timeout"), { name: "TimeoutError" });
@@ -143,6 +145,7 @@ const captureCheckbox = (page: Page) => page.getByRole("checkbox", { name: "Capt
 async function openElements(page: Page, rig: Rig) {
   await page.goto(rig.home);
   await button(page, "Discovery").click();
+  await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
 }
 async function scan(page: Page, url: string) {
   await page.getByLabel("Page URL", { exact: true }).fill(url);
@@ -234,6 +237,7 @@ test("one scan serves distinct repeated captions, an icon and masked values with
   expect((await rig.post("discovery-elements/preview", left.input)).status()).toBe(404);
   await page.reload();
   await button(page, "Discovery").click();
+  await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
   await captureCheckbox(page).check();
   await scan(page, rig.site + "/first");
   expect((await preview(page, repeated.first())).input.contextPx).toBe(256);
@@ -426,11 +430,11 @@ test("group previews retain their page ownership, isolate replacement and fail c
   await openElements(page, rig);
   const pages = ["/first", "/second", "/private", "/scrolled", "/moving"].map((path, i) => ({ label: "Page " + (i + 1), url: rig.site + path }));
   const saved = await (await rig.post("discovery-url-groups/save", { expectedRevision: 0, name: "Preview group", pages })).json() as { groups: { id: string }[] };
-  await button(page, "URL Groups").click();
-  await page.getByLabel("Saved URL group").selectOption(saved.groups[0].id);
+  await button(page, "Back to suite pages").click();
+  await page.getByLabel("Saved page group").selectOption(saved.groups[0].id);
   await captureCheckbox(page).check();
-  await button(page, "Scan group").click();
-  await expect(page.getByText("Scan complete. Choose a page to review its elements.", { exact: true })).toBeVisible({ timeout: 20000 });
+  await button(page, "Scan pages").click();
+  await expect(page.getByText("5 of 5 scanned", { exact: true })).toBeVisible({ timeout: 20000 });
   const select = (index: number) => button(page, "Review " + pages[index].label + " · " + pages[index].url).click();
   const firstCart = () => page.getByRole("button", { name: "Preview Add to cart", exact: true }).first();
   await select(0);
@@ -451,10 +455,10 @@ test("group previews retain their page ownership, isolate replacement and fail c
   const scrolled = await preview(page, firstCart());
   expect(pixels(scrolled.image, 207, 34, 51)).toBeGreaterThan(80);
   await select(4);
-  await expect(page.getByText("Changed during scan", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Page capture discarded", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^Preview Add to cart$/ })).toHaveCount(0);
-  expect(rig.captures).toEqual(["/first", "/second", "/private", "/scrolled", "/moving"]);
-  expect(rig.captureHeights).toEqual([720, 720, 720, 720, 720]);
+  expect(rig.captures).toEqual(["/first", "/second", "/private", "/scrolled", "/moving", "/moving"]);
+  expect(rig.captureHeights).toEqual([720, 720, 720, 720, 720, 720]);
   const disk = await readFile(join(rig.root, "discovery-url-groups.json"), "utf8");
   expect(disk).not.toMatch(/NEARBY_PRIVATE_SENTINEL|SYNTHETIC_INPUT_SENTINEL|observationId|data:image/);
   await select(0);
@@ -463,14 +467,14 @@ test("group previews retain their page ownership, isolate replacement and fail c
   await expect(page.getByText("Saved 1 element.", { exact: true })).toBeVisible();
   await expect(firstCart()).toBeEnabled();
   const refreshed = page.waitForResponse(response => response.url().endsWith("/discovery-url-groups/scan"));
-  await button(page, "Rescan selected URL").click();
+  await button(page, "Rescan page").click();
   await refreshed;
   await expect(firstCart()).toBeEnabled();
   const replaced = await rig.post("discovery-elements/preview", left.input);
   expect(replaced.status()).toBe(410);
   expect(await replaced.json()).toEqual({ reason: "replaced" });
   expect((await rig.post("discovery-elements/preview", right.input)).status()).toBe(200);
-  await button(page, "Single page").click();
+  await button(page, "Scan a single page").click();
   expect((await scan(page, rig.site + "/changing-mask")).previewStatus.reason).toBe("unstable");
   expect((await scan(page, rig.site + "/sensitive")).previewStatus.reason).toBe("sensitive");
   await expect(page.getByText("Sensitive context", { exact: true }).first()).toBeVisible();
@@ -711,13 +715,25 @@ test("redaction refusals show the enforced check without capturing any image", a
   expect(rig.captures).toEqual([]);
 });
 
+test("one layout shift recovers previews from a fresh observation on the same visit", async ({ page, rig }) => {
+  await openElements(page, rig);
+  await captureCheckbox(page).check();
+  const report = await scan(page, rig.site + "/mask-reflow-once");
+  expect(report.previewStatus.reason).toBe("available");
+  expect(rig.captures).toEqual(["/mask-reflow-once", "/mask-reflow-once"]);
+  expect(rig.requests.filter(path => path === "/mask-reflow-once")).toHaveLength(1);
+  const masked = await preview(page, button(page, "Preview mask"));
+  expect(pixels(masked.image, 35, 43, 55)).toBeGreaterThan(100);
+  expect(pixels(masked.image, 0, 255, 0)).toBe(0);
+});
+
 test("preview reports a protected-region reflow without retaining a shifted image", async ({ page, rig }) => {
   await openElements(page, rig);
   await captureCheckbox(page).check();
   const report = await scan(page, rig.site + "/mask-ancestor-reflow");
   expect(report.previewStatus).toMatchObject({ reason: "unstable", detail: "mask-moved", available: 0 });
   expect(report.elements.length).toBeGreaterThan(0);
-  expect(rig.captures).toEqual(["/mask-ancestor-reflow"]);
+  expect(rig.captures).toEqual(["/mask-ancestor-reflow", "/mask-ancestor-reflow"]);
   await expect(page.getByText(/Protected regions moved during capture/)).toBeVisible();
   await expect(page.getByRole("button", { name: /^Preview / })).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Select button1", exact: true }).check();

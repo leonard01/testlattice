@@ -1,0 +1,58 @@
+<dialog id="gf-editor" aria-labelledby="gf-title">
+  <header class="catalog-heading">
+    <h3 id="gf-title">Reusable flows</h3>
+    <button type="button" id="gf-close" class="secondary">Close</button>
+  </header>
+  <fieldset id="gf-controls">
+    <label for="gf-group">Page group</label
+    ><select id="gf-group"></select>
+    <label for="gf-suite">Suite for this flow</label
+    ><select id="gf-suite"></select>
+    <label for="gf-flow">Saved group flow</label
+    ><select id="gf-flow"></select>
+    <label for="gf-name">Flow name</label><input id="gf-name" maxlength="120" />
+    <ol id="gf-steps" aria-label="Flow steps"></ol>
+    <button type="button" id="gf-extract" class="secondary">Save selected steps as flow</button>
+    <details id="gf-step-editor">
+      <summary>Add step</summary>
+      <div class="gf-step-fields">
+        <label for="gf-page">Page for the next step</label
+        ><select id="gf-page"></select>
+        <label for="gf-element">Saved element</label
+        ><select id="gf-element"></select>
+        <label for="gf-action">Interaction</label
+        ><select id="gf-action"></select>
+        <label id="gf-value-label" for="gf-value">Value</label><input id="gf-value" maxlength="500" />
+        <button type="button" id="gf-add-step" disabled>Insert step</button>
+      </div>
+    </details>
+    <input id="gf-search" type="search" aria-label="Search saved flows" placeholder="Search saved flows" />
+    <label for="gf-source">Saved flow to insert</label
+    ><select id="gf-source"></select>
+    <button type="button" id="gf-add-flow">Add flow</button>
+    <label for="gf-arrival">Finish on page (optional)</label
+    ><select id="gf-arrival"></select>
+    <div class="actions">
+      <button type="button" id="gf-save">Save flow</button>
+      <button type="button" id="gf-verify" class="secondary">Verify with test run</button>
+      <button type="button" id="gf-review" class="secondary">Review as test</button>
+    </div>
+  </fieldset>
+  <dialog id="gf-impact" aria-labelledby="gf-impact-heading">
+    <h3 id="gf-impact-heading">Save shared flow</h3>
+    <p id="gf-changes"></p>
+    <fieldset>
+      <legend>Which flows should receive the change?</legend>
+      <label><input type="radio" name="gf-mode" value="all" /> Update all affected flows</label>
+      <label><input type="radio" name="gf-mode" value="selected" /> Update selected flows</label>
+      <div id="gf-dependents"></div>
+      <label><input type="radio" name="gf-mode" value="variant" /> Save as new flow</label>
+      <input id="gf-variant" aria-label="Unique flow name" maxlength="120" placeholder="Unique flow name" />
+    </fieldset>
+    <p role="status" id="gf-impact-status"></p>
+    <button type="button" id="gf-cancel">Cancel</button
+    ><button type="button" id="gf-confirm">Confirm save</button>
+  </dialog>
+  <p id="gf-status" role="status"></p>
+  <ol id="gf-results"></ol>
+</dialog>

@@ -28,7 +28,9 @@ const envelope = z.object({
   kind: z.literal(mode), schemaVersion: z.literal(1), payload: z.unknown(),
   signature: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
+export { payloadSchema as portableFlowTestSchema };
 type Payload = z.infer<typeof payloadSchema>;
+type SuiteChoice = {id:string; expectedRevision:number};
 type DraftSnapshot = Pick<Payload, "flow" | "journey">;
 const draftLifetime = 30 * 60_000;
 const maxPending = 50;
@@ -51,6 +53,7 @@ export function savedFlowTestView({ title, testId, flow, journey }: Omit<Payload
       id: flow.flowId, name: flow.title, revision: flow.flowRevision, elementRevision: flow.elementRevision,
       ...(destination && { entryUrl: flow.url, destinationUrl: destination.url, destinationElementRevision: destination.elementRevision }),
       steps: steps.map(({ item, pageUrl, destinationUrl }, index) => ({
+        ...(item.componentPath && {componentPath:item.componentPath}),
         ...(destination && { pageUrl }),
         ...(destinationUrl && { destinationUrl }),
         ...("element" in item
@@ -69,7 +72,7 @@ export function savedFlowTestView({ title, testId, flow, journey }: Omit<Payload
 export function createSavedFlowTests(root: string, flows: ReturnType<typeof createManualDiscoveryFlowStore>,
   journeys?: ReturnType<typeof createTwoPageDiscovery>) {
   const keyPath = join(root, ".saved-flow-test.key");
-  const drafts = new Map<string, { snapshot: DraftSnapshot; refresh: () => Promise<DraftSnapshot>; expires: number }>();
+  const drafts = new Map<string, { suiteChoice?:SuiteChoice; snapshot: DraftSnapshot; refresh: () => Promise<DraftSnapshot>; expires: number }>();
 
   async function readKey(): Promise<Buffer> {
     const stat = await lstat(keyPath);
@@ -98,16 +101,23 @@ export function createSavedFlowTests(root: string, flows: ReturnType<typeof crea
   const signature = (payload: unknown, key: Buffer) => createHmac("sha256", key)
     .update("saved-flow-test/v1\0").update(JSON.stringify(payload ?? null)).digest();
 
-  function stage(title: string, snapshot: DraftSnapshot, refresh: () => Promise<DraftSnapshot>) {
+  function stage(title: string, snapshot: DraftSnapshot, refresh: () => Promise<DraftSnapshot>, suiteChoice?:SuiteChoice) {
     const id = randomUUID();
     const now = Date.now();
     for (const [key, draft] of drafts) if (draft.expires <= now) drafts.delete(key);
     if (drafts.size >= maxPending) drafts.delete(drafts.keys().next().value!);
-    drafts.set(id, { snapshot, refresh, expires: now + draftLifetime });
-    return { draftId: id, ...savedFlowTestView({ title, testId: id, ...snapshot }) };
+    drafts.set(id, { snapshot, refresh, suiteChoice, expires: now + draftLifetime });
+    return { draftId: id, ...(suiteChoice && {suiteChoice}), ...savedFlowTestView({ title, testId: id, ...snapshot }) };
   }
 
   return {
+    async draftComposition(title: string, resolve: () => Promise<DraftSnapshot>, suiteChoice?:SuiteChoice) {
+      const snapshot = await resolve();
+      if (!testName.safeParse(title).success || hasUnknownText(snapshot.flow.steps) ||
+          snapshot.flow.steps.some(item => "element" in item && !item.element.identityFingerprint && !item.element.positionTarget))
+        throw new DiscoveryElementStoreError(400, "Review the test name, saved targets and expected text before approval.");
+      return stage(title,snapshot,resolve,suiteChoice);
+    },
     async choices(input: unknown) {
       const { url, revision, elementRevision, flows: available } = await flows.recall(input);
       const ordinary = available.filter(item => !("account" in item));
@@ -188,6 +198,7 @@ export function createSavedFlowTests(root: string, flows: ReturnType<typeof crea
       const payload = payloadSchema.parse(input);
       return { kind: mode, schemaVersion: 1, payload, signature: signature(payload, await signingKey()).toString("hex") };
     },
+    defaultSuite(draftId: string) { return drafts.get(draftId)?.suiteChoice; },
     forget(draftId: string) { drafts.delete(draftId); },
     async read(input: unknown, fileId: string) {
       try {

@@ -31,6 +31,8 @@ async function openEditor(browser: Browser, page: Page, flowName: string, paths:
     };
   } });
   const fixture = createMultiPageFixture();
+  const visits: string[] = [];
+  fixture.on("request", req => { if (req.url && req.url !== "/favicon.ico") visits.push(req.url); });
   const review = await createReviewServer(root, tracked, async () => { throw Error("Unexpected provider call"); });
   const close = async () => {
     await Promise.all([fixture, review].map(async server => {
@@ -90,6 +92,7 @@ async function openEditor(browser: Browser, page: Page, flowName: string, paths:
 
     await page.goto(origin);
     await button("Discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await label("Page URL").fill(url);
     await step("Scan page", "discovery-elements/scan");
     for (const caption of sourceControls) {
@@ -103,7 +106,7 @@ async function openEditor(browser: Browser, page: Page, flowName: string, paths:
     await step("Create/Edit Flows", "manual-discovery-flows/recall");
     await button("New Flow").click();
     await page.locator("#manual-flow-name").fill(flowName);
-    return { app, origin, url, expectedDestinations, button, label, step, addAction, addSwitch, close };
+    return { app, origin, url, expectedDestinations, button, label, step, addAction, addSwitch, visits, close };
   } catch (error) {
     await close();
     throw error;
@@ -126,7 +129,7 @@ test("four-page-stateful-journey", async ({ browser, page }) => {
     await addAction(1, "Project name", "fill", "Four page rehearsal");
     await addAction(2, "Open catalog", "click");
     await expect(button("Expand step 1")).toHaveAttribute("aria-expanded", "false");
-    await addSwitch(0, [["Open package details"]]);
+    await addSwitch(0, [["Open package details"], ["Back to setup"]]);
     await addAction(3, "Open package details", "click");
     await addSwitch(1, [["Add item"], ["link1", "Open review"]]);
     await addAction(4, "Add item", "click");
@@ -191,13 +194,50 @@ test("four-page-stateful-journey", async ({ browser, page }) => {
     await label("Saved flow").selectOption({ label: flowName });
     await expect(button("Verify with test run")).toBeEnabled();
     await button("Expand step 1").click();
+    const replayRequests: string[] = [];
+    page.on("request", req => {
+      const action = new URL(req.url()).pathname.split("/").pop()!;
+      if (["verify", "capture", "scan", "discover"].includes(action)) replayRequests.push(action);
+    });
     await label("Step 1 value").fill("Changed after approval");
+    await button("Expand step 9").click();
+    const revised = "Confirmed Changed after approval · QA-210";
+    await label("Step 9 expected text").fill(revised);
     await step("Save flow", "discovery-two-page/saveDraft");
-    await expect(button("Verify with test run")).toBeDisabled();
-    await expect(page.locator("#manual-flow-verify-help")).toContainText("Page B · Review the destination before verifying");
-    await button("Open switch to Page B").click();
-    await expect(button("Collapse Switch page").first()).toHaveAttribute("aria-expanded", "true");
-    await expect(button("Review destination").first()).toBeFocused();
+    await expect(button("Verify with test run")).toBeEnabled();
+    page.once("dialog", dialog => dialog.accept());
+    const reverified = await step("Verify with test run", "discovery-two-page/verify");
+    expect(reverified.status).toBe("passed");
+    expect(reverified.steps.flatMap((s: {transition?: {actualUrl?: string}}) => s.transition?.actualUrl ?? [])).toEqual(expectedDestinations);
+    expect(effects.at(-1)).toEqual({confirmation: revised, items: 1});
+    expect(replayRequests).toEqual(["verify"]);
+    await expect(page.locator("#manual-flow-draft-state")).toHaveText("Saved");
+    await expect(page.locator("#manual-flow-review-journey")).toBeEnabled();
+    const recalled = await page.request.post(origin + "/api/discovery-two-page/recallDraft", {
+      data: {url, id: authored.flowSource.id},
+    });
+    const verifiedDraft = (await recalled.json()).draft;
+    expect(verifiedDraft.needsReview).toBe(false);
+    expect(verifiedDraft.reviewedSegments).toHaveLength(3);
+    await page.reload();
+    await button("Discovery").click();
+    await button("Flows").click();
+    await label("Flow page URL").fill(url);
+    await step("Create/Edit Flows", "manual-discovery-flows/recall");
+    await label("Saved flow").selectOption({label: flowName});
+    await expect(button("Review test")).toBeEnabled();
+    await button("Expand step 3").click();
+    await label("Step 3 element").selectOption({label: "Back to setup (Link)"});
+    await step("Save flow", "discovery-two-page/saveDraft");
+    page.once("dialog", dialog => dialog.accept());
+    const mismatch = await step("Verify with test run", "discovery-two-page/verify");
+    expect(mismatch.status).not.toBe("passed");
+    expect(mismatch.steps[2]).toMatchObject({status: "execution-error", transition: {
+      expectedUrl: expectedDestinations[1], actualUrl: expectedDestinations[0],
+    }});
+    expect(mismatch.steps.slice(3).map((s: {status: string}) => s.status)).toEqual(Array(6).fill("skipped"));
+    await expect(button("Review test")).toBeDisabled();
+    expect(replayRequests).toEqual(["verify", "verify"]);
 
     await button("Run Tests").click();
     await label("Test suite (website URL)").selectOption(app);
@@ -391,3 +431,147 @@ test("return-visits-share-controls-and-preserve-ordered-steps", async ({ browser
     await close();
   }
 });
+
+const lengthRoute = ["/", "/catalog", "/details", "/review", "/details", "/catalog", "/", "/catalog", "/details", "/review"];
+const lengthControls: Record<string, [string, string?][]> = {
+  "/catalog": [["Filter packages"], ["Analytics"], ["Open package details"], ["Back to setup"], ["Show current page"]],
+  "/details": [["Seats per item"], ["Package notes"], ["Add item"], ["link1", "Open review"], ["Back to catalog"]],
+  "/review": [["Confirmation reference"], ["I reviewed the setup"], ["Confirm setup"], ["Back to package details"], ["Show current page"]],
+};
+
+for (const length of [10, 20, 30, 40, 50]) {
+  test(`verify and execute a ${length}-step saved suite flow`, async ({ page, browser }, testInfo) => {
+    test.setTimeout(240_000);
+    const flowName = `Project workflow (${length} steps)`;
+    const testName = `Approved project workflow (${length} steps)`;
+    const route = lengthRoute.slice(0, length / 5);
+    const finalPath = route[route.length - 1];
+    const terminalStates: string[] = [];
+    const rig = await openEditor(browser, page, flowName, route.slice(1), async live => {
+      if (new URL(live.url()).pathname !== finalPath) return;
+      terminalStates.push(await live.evaluate(() => JSON.stringify({
+        project: document.querySelector("#review-project, #catalog-project")?.textContent,
+        outcome: document.querySelector("#confirmation")?.textContent || document.querySelector<HTMLInputElement>("#search")?.value,
+        item: document.querySelector("#review-items")?.textContent || document.querySelector<HTMLInputElement>("#analytics")?.checked,
+        notes: document.querySelector("#review-notes")?.textContent,
+        page: document.querySelector("#current-page-status")?.textContent,
+      })));
+    }, ["Project name", "Include diagnostics", "Show current page", "Open catalog"]);
+    const { app, url, origin, button, label, step, addAction, addSwitch, visits } = rig;
+    try {
+      const group = await page.request.post(origin + "/api/discovery-url-groups/save", {
+        data: { name: "Project flows", expectedRevision: 0, pages: [...new Set(route)].map(path => ({ url: app + path })) },
+      });
+      expect(group.ok(), await group.text()).toBe(true);
+      const suiteId = (await group.json()).savedGroupId;
+      let project = "", item = "", notes = "", reference = "";
+      let n = 0;
+      const act = (target: string, action: string, value?: string) => addAction(++n, target, action, value);
+      const find = async (text: string) => {
+        await button("Add step").click();
+        await label(`Step ${++n} element`).selectOption({ label: "Visible page text" });
+        await label(`Step ${n} expected text`).fill(text);
+      };
+      const known = new Set(["/"]);
+      for (const [index, path] of route.entries()) {
+        const next = route[index + 1];
+        if (path === "/") {
+          project = `Project ${length}, visit ${index + 1}`;
+          await act("Project name", "fill", project);
+          await act("Include diagnostics", index ? "uncheck" : "check");
+          await act("Show current page", "click");
+          await find("Current page: Project setup");
+          await act("Open catalog", "click");
+        } else if (path === "/catalog") {
+          await find("Project: " + project + " · Sandbox");
+          await act("Filter packages", "fill", "Analytics");
+          await act("Analytics", "select-radio");
+          await find("1 packages shown");
+          await act(next === "/details" ? "Open package details" : next === "/" ? "Back to setup" : "Show current page", "click");
+        } else if (path === "/details") {
+          const seats = String(index + 1);
+          notes = "Notes from visit " + (index + 1);
+          item = "Item 1 · " + seats + " seats · Stable";
+          await act("Seats per item", "enter-number", seats);
+          await act("Package notes", "fill", notes);
+          await act("Add item", "click");
+          await find(item);
+          await act(next === "/review" ? "Open review" : "Back to catalog", "click");
+        } else {
+          reference = "QA-" + length + "-" + (index + 1);
+          await act("Confirmation reference", "fill", reference);
+          await act("I reviewed the setup", "check");
+          await act("Confirm setup", "click");
+          await find("Confirmed " + project + " · " + reference);
+          await act(next ? "Back to package details" : "Show current page", "click");
+        }
+        if (next) {
+          await addSwitch(index, known.has(next) ? undefined : lengthControls[next]);
+          known.add(next);
+        }
+      }
+      expect(n).toBe(length);
+      await step("Save flow", "discovery-two-page/saveDraft");
+      await page.reload();
+      await button("Discovery").click();
+      await button("Flows").click();
+      await label("Flow page URL").fill(url);
+      await step("Create/Edit Flows", "manual-discovery-flows/recall");
+      await label("Saved flow").selectOption({ label: flowName });
+      await expect(page.getByRole("heading", { name: `Steps · ${length} steps · ${route.length} pages` })).toBeVisible();
+      if (length === 50) await expect(button("Add step")).toBeDisabled();
+      const expected = {
+        project: "Project: " + project + " · Sandbox",
+        outcome: finalPath === "/review" ? "Confirmed " + project + " · " + reference : "Analytics",
+        item: finalPath === "/review" ? item : true,
+        ...(finalPath === "/review" && { notes: "Notes: " + notes }),
+        page: "Current page: " + (finalPath === "/review" ? "Review setup" : "Package catalog"),
+      };
+      const destinations = route.slice(1).map(path => app + path);
+      const assertReplay = (results: { status: string; transition?: { actualUrl?: string } }[]) => {
+        expect(results.map(result => result.status)).toEqual(Array(length).fill("passed"));
+        expect(results.flatMap(result => result.transition?.actualUrl ?? [])).toEqual(destinations);
+        expect(visits).toEqual(route);
+        expect(JSON.parse(terminalStates.at(-1)!)).toEqual(expected);
+      };
+      visits.length = terminalStates.length = 0;
+      page.once("dialog", dialog => dialog.accept());
+      const verified = await step("Verify with test run", "discovery-two-page/verify");
+      expect(verified.status).toBe("passed");
+      assertReplay(verified.steps);
+
+      await button("New Test").click();
+      await page.locator("#new-test-suite").selectOption(suiteId);
+      await label("Saved flow to reuse").selectOption({ label: flowName + " · " + route.length + " pages · /" });
+      await page.locator("#test-name").fill(testName);
+      const draft = await step("Generate draft", "saved-flow-tests/draft");
+      expect(draft.flowSource.steps).toHaveLength(length);
+      await button("Approve all steps").click();
+      const saved = await step("Save Test", "saved-flow-tests/approve");
+
+      await button("Run Tests").click();
+      await page.locator("#suite-site").selectOption(suiteId);
+      await button("Select first 10").click();
+      visits.length = terminalStates.length = 0;
+      const batch = await step("Run selected suite", "suites");
+      await expect(page.locator("#suite-status")).toContainText("Suite complete", { timeout: 60_000 });
+      const report = await (await page.request.get(origin + "/api/suites/" + batch.id + "/report.json")).json();
+      expect(report.testSuite.id).toBe(suiteId);
+      expect(report.tests).toHaveLength(1);
+      expect(report.tests[0].fileId).toBe(saved.id);
+      const run = await (await page.request.get(origin + "/api/runs/" + report.tests[0].runId + "/report.json")).json();
+      expect(run.status).toBe("passed");
+      assertReplay(run.steps);
+      await page.reload();
+      await button("Test Execution History").click();
+      await page.locator("#history-site").selectOption("current:" + suiteId);
+      await button("Open results").click();
+      await button("View details for " + testName).click();
+      await expect(page.locator("#run-steps .run-step")).toHaveCount(length);
+      await testInfo.attach("verified-execution", { contentType: "application/json",
+        body: JSON.stringify({ length, route, batchId: batch.id, runId: report.tests[0].runId, status: run.status, finalState: expected }) });
+    } finally {
+      await rig.close();
+    }
+  });
+}

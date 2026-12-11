@@ -236,6 +236,7 @@ test("paused authentication is unavailable by default even with retained evidenc
     const url = await open(paused);
     await page.goto(url);
     await page.locator("#nav-discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await expect(page.getByRole("button", { name: "Scan page" })).toBeVisible();
     await expect(page.locator("#authentication-discovery-editor")).toBeHidden();
     await expect(page.locator("#flow-account-add")).toBeHidden();

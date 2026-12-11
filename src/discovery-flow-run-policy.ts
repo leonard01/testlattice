@@ -151,7 +151,7 @@ async function nativeFormRequest(handle: ElementHandle, url: string, scope: stri
   return { method: request.method, url: request.url, fingerprint: createHash("sha256").update(request.body).digest("hex") };
 }
 
-export async function restrictFlowPage(context: BrowserContext, page: Page, url: string, timeout: number) {
+export async function restrictFlowPage(context: BrowserContext, page: Page, url: string, startupTimeout: number) {
   // Chromium can commit a prefetched document without delivering its request to
   // Playwright's route. Keep inline speculative loads out of this runner so a
   // reviewed click still has to pass the ordinary document request checks.
@@ -172,33 +172,65 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
   });
   let initialRequest = true;
   let blocked = false;
+  let attemptedUrl: string | undefined;
+  function recordAttempt(address: string, base = url) {
+    if (!URL.canParse(address, base)) return;
+    const attempted = new URL(address, base);
+    if (attempted.origin === new URL(url).origin && !attempted.username && !attempted.password && !/[?#]/.test(attempted.href))
+      attemptedUrl = attempted.href;
+  }
   let activeURL = url;
   let scopeURL = url;
   let document = Promise.resolve();
   type DocumentDelivery = { requested: boolean; committed: boolean; ok: boolean; remaining: () => number; onTimeout?: () => void };
   type Transition = DocumentDelivery & {
     url: string; entry: string; redirectVerified: boolean; followingRedirect: boolean; redirectRequested: boolean;
-    canRouteInPlace: boolean; routedInPlace: boolean;
+    exactAnchor: boolean; routedInPlace: boolean;
   };
   let transition: Transition | undefined;
   type NativeAction = DocumentDelivery & ReviewedDocumentRequest & { nonce: string; triggered: boolean; timedOut: boolean };
   let nativeAction: NativeAction | undefined;
   let actionBinding: string | undefined;
   let authoredInputs: AuthoredInputs | undefined;
+  const startingPage = new URL(url);
+  const displayUrl = startingPage.origin + startingPage.pathname;
+  const startupTimeoutMessage = `Could not open the saved page ${displayUrl} within ${startupTimeout / 1000} seconds. Execution stopped before step 1.`;
+  let documentError: string | undefined;
   async function deliverDocument(route: Route, limit: number, reviewed?: DocumentDelivery) {
-    // Playwright may route only the first hop. Inspect the first response
-    // without following redirects, including redirects on the approved origin.
+    // Only opening the saved page or following its reviewed native link is a repeatable read.
+    const deadline = performance.now() + limit;
+    const mayRetry = (attempt: number) => attempt === 0 && !blocked && !page.isClosed() && performance.now() < deadline &&
+      route.request().method() === "GET" && (!reviewed || (reviewed === transition && transition?.exactAnchor));
     let response;
-    try { response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: limit }); }
-    catch (error) {
-      if (reviewed?.onTimeout && (error instanceof errors.TimeoutError || /Timeout \d+ms exceeded/.test(String(error)))) {
-        reviewed.onTimeout();
-        return route.abort("aborted");
+    for (let attempt = 0; ; attempt++) {
+      const remaining = Math.ceil(deadline - performance.now());
+      try {
+        if (remaining <= 0) throw new errors.TimeoutError("Document deadline expired");
+        response = await route.fetch({ maxRedirects: 0, maxRetries: 0, timeout: remaining });
+      } catch (error) {
+        if (mayRetry(attempt) && /ECONNRESET|socket hang up/i.test(String(error).split("\n", 1)[0])) continue;
+        if (error instanceof errors.TimeoutError || /Timeout \d+ms exceeded/.test(String(error))) {
+          reviewed?.onTimeout?.();
+          documentError = reviewed ? "The reviewed destination did not respond within the step timeout."
+            : startupTimeoutMessage;
+        } else {
+          documentError = reviewed ? "The reviewed destination could not be loaded because the document request failed."
+            : "Could not open the saved page because the document request failed before step 1.";
+        }
+        return route.abort("failed");
       }
-      return route.abort("failed");
+      const retryGateway = [502, 504].includes(response.status()) && response.headers()["retry-after"] === undefined && mayRetry(attempt);
+      if (!retryGateway) break;
+      await response.dispose();
     }
     try {
+      if (response.status() >= 400) {
+        documentError = reviewed ? `The reviewed destination returned HTTP ${response.status()}.`
+          : `Could not open the saved page ${displayUrl}. HTTP ${response.status()} was returned before step 1.`;
+      }
       if ((reviewed && !response.ok()) || (response.status() >= 300 && response.status() < 400 && response.headers().location)) {
+        const location = response.headers().location;
+        if (location && response.status() >= 300 && response.status() < 400) recordAttempt(location, route.request().url());
         blocked = true;
         return await route.abort("blockedbyclient");
       }
@@ -222,6 +254,7 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
       reviewed.redirectVerified = !!location && URL.canParse(location, reviewed.entry) &&
         [301, 302, 303, 307, 308].includes(response.status()) &&
         new URL(location, reviewed.entry).href === reviewed.url;
+      if (location && !reviewed.redirectVerified) recordAttempt(location, reviewed.entry);
       blocked ||= !reviewed.redirectVerified;
       // Release the alias without exposing an unchecked redirect chain to Chromium.
       await route.abort(reviewed.redirectVerified ? "aborted" : "blockedbyclient");
@@ -240,7 +273,7 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
     authoredInputs = undefined;
     const reviewed = transition ?? nativeAction;
     if (reviewed?.requested && !reviewed.committed && frame.url() === reviewed.url) reviewed.committed = true;
-    else if (transition?.canRouteInPlace && !transition.requested && !transition.routedInPlace &&
+    else if (transition?.exactAnchor && !transition.requested && !transition.routedInPlace &&
         frame.url() === transition.url) transition.routedInPlace = true;
     else if (reviewed?.committed || frame.url() !== activeURL) blocked = true;
   });
@@ -294,11 +327,12 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
       return document;
     }
     if (!mainDocument || !initialRequest || request.url() !== url || request.method() !== "GET") {
+      if (mainDocument) recordAttempt(request.url());
       blocked = true;
       return route.abort("blockedbyclient");
     }
     initialRequest = false;
-    document = deliverDocument(route, timeout);
+    document = deliverDocument(route, startupTimeout);
     await document;
   });
   async function check() {
@@ -310,6 +344,9 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
     url: () => activeURL,
     scope: () => scopeURL,
     blocked: () => blocked,
+    documentError: () => documentError,
+    startupTimeoutMessage,
+    attemptedUrl: () => attemptedUrl,
     // The document can finish navigating before its intercepted response is released.
     async settle() { await document.catch(() => {}); },
     check,
@@ -413,9 +450,9 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
         window.addEventListener("click", observe, true);
         return { accepted: () => accepted, remove: () => window.removeEventListener("click", observe, true) };
       }, { activeURL, destination }) : undefined;
-      const canRouteInPlace = !!await clickEvidence?.evaluate(evidence => evidence !== null);
+      const exactAnchor = !!await clickEvidence?.evaluate(evidence => evidence !== null);
       const reviewed: Transition = { url: destination, entry, requested: false, committed: false, ok: false, remaining,
-        redirectVerified: false, followingRedirect: false, redirectRequested: false, canRouteInPlace, routedInPlace: false };
+        redirectVerified: false, followingRedirect: false, redirectRequested: false, exactAnchor, routedInPlace: false };
       transition = reviewed;
       try {
         await click();

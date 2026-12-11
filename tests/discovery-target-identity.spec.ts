@@ -127,6 +127,7 @@ test("normal Elements reviews leave an occupied position unavailable to save", a
   render("replacement");
   await page.goto(reviewURL);
   await page.getByRole("button", { name: "Discovery", exact: true }).click();
+  await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
   await page.getByLabel("Page URL", { exact: true }).fill(url);
   const pendingScan = page.waitForResponse(response => response.url().endsWith("/discovery-elements/scan"));
   await page.getByRole("button", { name: "Scan page", exact: true }).click();
@@ -166,6 +167,7 @@ reviewEnabledTest("a reviewed target requires explicit reselection and a fresh a
     render("replacement");
     await page.goto(reviewURL);
     await page.getByRole("button", { name: "Discovery", exact: true }).click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(url);
     const scanPage = page.getByRole("button", { name: "Scan page", exact: true });
     const found = page.getByRole("table", { name: "Discovered elements" });
@@ -192,10 +194,10 @@ reviewEnabledTest("a reviewed target requires explicit reselection and a fresh a
     await expect(found).toContainText("Select Archive draft control in Flows and save the updated flow.");
     await expect(found.getByRole("button", { name: "Review as new target", exact: true })).toHaveCount(0);
     await expect(previous.getByText("Target changed", { exact: true })).toBeVisible();
-    page.once("dialog", dialog => dialog.accept());
+    await previous.getByRole("button", { name: "Delete saved element Reviewed save control", exact: true }).click();
     const [deleteResponse] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith("/discovery-elements/remove")),
-      previous.getByRole("button", { name: "Delete saved element Reviewed save control", exact: true }).click(),
+      page.getByRole("dialog", { name: "Delete element", exact: true }).getByRole("button", { name: "Delete element", exact: true }).click(),
     ]);
     expect(deleteResponse.status()).toBe(409);
     await expect(previous).toContainText("Reselect the intended target in those flows and save them before deleting this element.");
@@ -257,6 +259,7 @@ reviewEnabledTest("review multiple changed targets from a single scan @sanity", 
   render("pair-replacement");
   await page.goto(reviewURL);
   await page.getByRole("button", { name: "Discovery", exact: true }).click();
+  await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
   await page.getByLabel("Page URL", { exact: true }).fill(url);
   const [scanResponse] = await Promise.all([
     page.waitForResponse(response => response.url().endsWith("/discovery-elements/scan")),

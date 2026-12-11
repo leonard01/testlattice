@@ -2,6 +2,15 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.7] — Suite pages and reusable flows
+
+- Create a suite from a starting page, review suggested links and choose which pages to add or scan. The active suite follows you through Discovery, Flows, execution and history.
+- Insert a saved flow into a journey. Review where it runs, verify page transitions and choose which dependent flows receive subsequent edits.
+- Export and import selected suites, flows and their dependencies for offline review. Previously approved tests and historical results keep their original definitions.
+- Element previews can still be unavailable when a scan reports that the page changed. The affected elements remain available for review.
+
+[Suite pages and flow walkthrough](docs/group-flows-and-transfer.md)
+
 ## [0.3.6] — Discovery groups and target review
 
 - **URL Groups (experimental POC)** brings related pages into one Discovery workspace. Scan the group, select a URL above the full-width review tables and save selected controls in separate batches. Add URLs through the group editor and optionally scan only the new pages. Search and filters work across paginated results.

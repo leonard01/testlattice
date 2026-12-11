@@ -101,8 +101,8 @@ test("manage separate write-only credentials for saved Discovery accounts @sanit
     await expect(username).toHaveValue("");
     await page.getByRole("button", { name: "Remove account", exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Remove this account’s stored credentials" })).toBeVisible();
-    page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Remove credentials" }).click();
+    await page.getByRole("dialog", { name: "Remove credentials", exact: true }).getByRole("button", { name: "Remove credentials", exact: true }).click();
     await expect(page.getByRole("button", { name: "Save credentials" })).toBeVisible();
     await profiles.selectOption({ label: "Standard" });
     await expect(page.getByRole("button", { name: "Replace credentials" })).toBeVisible();

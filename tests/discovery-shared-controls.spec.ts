@@ -72,8 +72,7 @@ test("reviewed shared controls bind only eligible scanned pages and retain indep
 
     await page.goto(home);
     await button("Discovery").click();
-    await button("URL Groups").click();
-    await page.getByLabel("Saved URL group").selectOption(groupId);
+    await page.getByLabel("Saved page group").selectOption(groupId);
     await button("Review start · " + url("start")).click();
     await button("Review shared controls · Experimental").click();
     const share = page.getByRole("dialog", { name: "Proposed shared controls · Experimental" });
@@ -85,7 +84,11 @@ test("reviewed shared controls bind only eligible scanned pages and retain indep
     await share.getByRole("button", { name: "Save selected bindings" }).click();
     await expect(share.getByText(url("details") + " · 1 binding saved", { exact: true })).toBeVisible();
     await share.getByRole("button", { name: "Close shared review" }).click();
-    await expect(button("Review catalog · " + url("catalog"))).toHaveAccessibleDescription(/1 saved/);
+    await button("Review catalog · " + url("catalog")).click();
+    const savedControls = page.locator("#element-saved-rows").getByRole("row");
+    await expect(savedControls).toHaveCount(1);
+    await expect(savedControls).toContainText(["Show shared help"]);
+    await expect(savedControls).toContainText(["Reviewed shared binding from " + url("start")]);
 
     await close(review);
     review = await create();

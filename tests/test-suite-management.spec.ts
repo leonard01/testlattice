@@ -92,6 +92,7 @@ test("Test Management groups approved tests by named suite and preserves the sav
     await deleteButton.click();
     const deletion = page.getByRole("dialog", { name: "Delete suite" });
     await expect(deletion).toContainText("1 approved test will return");
+    await expect(deletion.getByRole("button", {name: "Cancel", exact: true})).toBeFocused();
     await deletion.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(deletion).toBeHidden();
     await expect(selection).toHaveValue(namedId);

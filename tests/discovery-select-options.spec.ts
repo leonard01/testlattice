@@ -65,6 +65,7 @@ test("observed dropdown options are reviewed metadata and the approved run uses 
   try {
     await page.goto(home);
     await button("Discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await field("Page URL").fill(url);
     const scan = await clickAndRead("Scan page", "/discovery-elements/scan");
     const fruit = scan.elements.find((element: { description?: { text: string } }) => element.description?.text === "Fruit");

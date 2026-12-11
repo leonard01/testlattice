@@ -32,6 +32,8 @@ import { flowRunMessage } from "./discovery-flow-run-policy.js";
 import { createSavedFlowTests, isSavedFlowTest, savedFlowTestView } from "./saved-flow-tests.js";
 import { createTwoPageDiscovery, journeyPages } from "./two-page-discovery.js";
 import { createDiscoveryScanHistory } from "./discovery-scan-history.js";
+import { createWorkspaceTransfer } from "./workspace-transfer.js";
+import { createFlowComposition } from "./flow-composition.js";
 import { createDiscoveryUrlGroups } from "./discovery-url-groups.js";
 import { createGuidedDiscovery } from "./guided-discovery.js";
 import { readDiscoveryFlowWorkspace, saveDiscoveryFlowWorkspace, DiscoveryFlowStorageError } from "./discovery-flow-storage.js";
@@ -125,7 +127,7 @@ function json(res: ServerResponse, status: number, data: unknown): void {
   res.end(JSON.stringify(data));
 }
 
-async function readJSON(req: IncomingMessage): Promise<unknown> {
+async function readJSON(req: IncomingMessage, maxBytes=MAX_BODY_BYTES): Promise<unknown> {
   if (!(req.headers["content-type"] ?? "").startsWith("application/json")) {
     throw new Error("This endpoint requires application/json");
   }
@@ -134,7 +136,7 @@ async function readJSON(req: IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     length += bytes.length;
-    if (length > MAX_BODY_BYTES) throw new Error("Request too large");
+    if (length > maxBytes) throw new Error("Request too large");
     chunks.push(bytes);
   }
   try {
@@ -282,6 +284,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   const authenticationDiscoveryEnabled = experimentalMemory && authenticationDiscovery;
   // Temporary release gate: production reinterpretation is disabled; injected mock providers retain regression coverage.
   const incrementalReinterpretationEnabled = groqOverride !== undefined;
+  const [groupEditor, groupScript] = await Promise.all(["group-flows.html","group-flows.js"].map(file => readFile(new URL("../demo/"+file,import.meta.url),"utf8")));
   const html = (await readFile(new URL("../demo/review.html", import.meta.url), "utf8")).replace(
     "const incrementalReinterpretationEnabled = false;",
     "const incrementalReinterpretationEnabled = " + incrementalReinterpretationEnabled + ";",
@@ -290,6 +293,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const experimentalMemoryEnabled = false;", "const experimentalMemoryEnabled = " + experimentalMemory + ";")
     .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";")
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
+  const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor).replace("/* group-flow-script */", () => groupScript);
   const savedDir = resolve(outputDir);
   const testSuites = createTestSuiteStore(savedDir, () => listApproved(true));
   const discoveryElements = createDiscoveryElementStore(savedDir);
@@ -321,24 +325,28 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   }
   function flowPreviewInput(body: unknown) {
     const record = body && typeof body === "object" && !Array.isArray(body) ? body : undefined;
-    if (!record || !("previewReviewId" in record)) return { payload: body, ...previewObservation() };
-    const { previewReviewId, ...payload } = record;
-    return { payload, ...previewObservation(typeof previewReviewId === "string" ? previewReviewId : undefined, true) };
+    if (!record) return { payload: body, collectLinks:false, ...previewObservation() };
+    const { previewReviewId, collectPageSuggestions, ...payload } = record as Record<string, unknown>;
+    const collectLinks = collectPageSuggestions === true;
+    if (!("previewReviewId" in record)) return {payload, collectLinks, ...previewObservation()};
+    return { payload, collectLinks, ...previewObservation(typeof previewReviewId === "string" ? previewReviewId : undefined, true) };
   }
   const manualCredentials = createManualDiscoveryCredentialStore(savedDir, discoveryVaultKey);
   const manualFlows = createManualDiscoveryFlowStore(savedDir, discoveryElements, manualCredentials, manualCredentialDiscovery);
   const twoPage = createTwoPageDiscovery(savedDir, manualFlows, discoveryElements, suppliedBrowser);
   const savedFlowTests = createSavedFlowTests(savedDir, manualFlows, twoPage);
+  const transfer=createWorkspaceTransfer(savedDir,savedFlowTests);
+  await transfer.recover();
   let flowVerificationRunning = false;
   const discoveryScanHistory = createDiscoveryScanHistory(savedDir);
-  async function scanDiscoveryElements(value: string, reviewId?: string, capturePreview = false) {
+  async function scanDiscoveryElements(value: string, reviewId?: string, capturePreview = false, collectLinks = false) {
     const address = canonicalDiscoveryPageURL(value);
     if (address && reviewId) {
       discoveryElements.forgetReviewPage(reviewId, address);
       previews.forgetPage(reviewId, address);
     }
     const observation = previewObservation(reviewId, capturePreview);
-    const report = await scanPageElements(validatedBaseURL(value).href, suppliedBrowser, observation.capture);
+    const report = await scanPageElements(validatedBaseURL(value).href, suppliedBrowser, observation.capture, collectLinks);
     let historyWarning: string | undefined;
     if (address && report.requestedPageMatched && (report.status === "observed" || report.status === "partial")) {
       try { await discoveryScanHistory.record(address); }
@@ -348,10 +356,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     return { ...report, ...scan, historyWarning, ...observation.evidence(scan.scanId ? address : undefined, report.elements) };
   }
   const discoveryUrlGroups = createDiscoveryUrlGroups(savedDir, async (address, reviewId, capturePreview) => {
-    try { return await scanDiscoveryElements(address, reviewId, capturePreview); }
+    try { return await scanDiscoveryElements(address, reviewId, capturePreview, true); }
     catch { return { status: "unavailable", elements: [], observedAt: new Date().toISOString(), requestedPageMatched: false,
       limitations: ["The browser could not scan this page."] }; }
   }, discoveryElements);
+  const components = createFlowComposition(savedDir, discoveryUrlGroups, manualFlows, twoPage,
+    async id => (await testSuites.list()).suites.find(s => s.id === id)?.origin ?? undefined);
   const discoveryCredentials = createDiscoveryCredentials(savedDir, discoveryVaultKey);
   const manualAccounts = createManualDiscoveryAccounts(savedDir, manualCredentials);
   const discoveryAuth = createDiscoveryAuth(savedDir, discoveryVaultKey);
@@ -802,6 +812,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     persistenceTail = result.catch(() => {});
     return result;
   }
+  async function syncPageGroups() {
+    await testSuites.reconcileGroups((await discoveryUrlGroups.list({})).groups);
+  }
   const nameKey = (value: string) => value.trim().toLowerCase();
   async function assertUniqueName(name: string, sourceUrl: string | undefined, approvedId?: string, draftId?: string) {
     const site = sourceUrl ? websiteOrigin(sourceUrl) : null;
@@ -923,7 +936,16 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       } : {},
     };
   }
+  let requests=0, transferring=false;
+  // Older workspaces first materialize their group defaults here. A damaged catalogue
+  // is reported by its API without preventing the rest of the review app from opening.
+  await syncPageGroups().catch(error => {
+    if (!(error instanceof TestSuiteStoreError || error instanceof DiscoveryElementStoreError)) throw error;
+  });
   const reviewServer=createServer((req, res) => {
+    if(transferring){json(res,409,{error:"An import is in progress. Retry when it finishes."});return;}
+    requests++;
+    res.once("close",()=>{requests--;});
     void (async () => {
       const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
       if (path.startsWith("/api/") && !localOrigin(req)) {
@@ -937,7 +959,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           "X-Content-Type-Options": "nosniff",
           "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'",
         });
-        res.end(html);
+        res.end(renderedHtml);
         return;
       }
       if (req.method === "GET" && path === "/health") {
@@ -1055,7 +1077,14 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         return;
       }
       if (req.method === "GET" && path === "/api/test-suites") {
-        try { json(res, 200, await testSuites.list()); }
+        try {
+          const snapshot = await serializePersistence(async () => {
+            const {groups} = await discoveryUrlGroups.list({});
+            await testSuites.reconcileGroups(groups);
+            return {...await testSuites.list(), ...(groups.length && {pageGroups: groups.map(({id,name,pages}) => ({id,name,urls:pages.map(page => page.url)}))})};
+          });
+          json(res, 200, snapshot);
+        }
         catch (error) {
           json(res, 500, { error: error instanceof TestSuiteStoreError ? error.message : "Could not list test suites." });
         }
@@ -1195,14 +1224,16 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const credentialAction = /^\/api\/discovery-credentials\/(status|save|remove)$/.exec(path)?.[1] as "status" | "save" | "remove" | undefined;
       const authAction = /^\/api\/discovery-auth\/(prepare|run|retain|list|quarantine|suggest)$/.exec(path)?.[1] as keyof typeof authOperations | undefined;
       const elementAction = /^\/api\/discovery-elements\/(scan|beginReview|releaseReview|preview|history|recall|save|rename|remove|classify|reviewEvidence|reviewTarget)$/.exec(path)?.[1];
-      const urlGroupAction = /^\/api\/discovery-url-groups\/(list|save|remove|page|scan|proposeShared|saveShared)$/.exec(path)?.[1] as
-        keyof typeof discoveryUrlGroups | undefined;
+      const urlGroupAction = /^\/api\/discovery-url-groups\/(list|save|remove|page|queue|scan|scanDraft|proposeShared|saveShared)$/.exec(path)?.[1] as
+        keyof Omit<typeof discoveryUrlGroups,"releaseDraft"> | undefined;
+      const transferAction=/^\/api\/transfer\/(list|select|export|preview|import|imported|review)$/.exec(path)?.[1] as keyof Omit<typeof transfer,"recover"> | undefined;
+      const componentAction = /^\/api\/components\/(list|change|bind|verify|draft)$/.exec(path)?.[1];
       const manualFlowAction = /^\/api\/manual-discovery-flows\/(recall|save|remove|verify|observe|refine|discover|saveDiscovered)$/.exec(path)?.[1] as
         "recall" | "save" | "remove" | "verify" | "observe" | "refine" | "discover" | "saveDiscovered" | undefined;
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
-      const flowTestAction = /^\/api\/saved-flow-tests\/(choices|draft|approve)$/.exec(path)?.[1];
+      const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft)$/.exec(path)?.[1];
-      if (req.method !== "POST" || (!credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
+      if (req.method !== "POST" || (!transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
       }
@@ -1217,7 +1248,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       let body: unknown;
       try {
-        body = await readJSON(req);
+        body = await readJSON(req,transferAction==="preview" || transferAction==="select" || transferAction==="import" ? 16*1024*1024 : MAX_BODY_BYTES);
       } catch (error) {
         json(res, 400, { error: error instanceof Error ? error.message : String(error) });
         return;
@@ -1243,9 +1274,28 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       if (urlGroupAction) {
         try {
-          json(res, 200, await discoveryUrlGroups[urlGroupAction](body));
+          const operation = () => discoveryUrlGroups[urlGroupAction](body);
+          if (urlGroupAction === "save" || urlGroupAction === "remove") {
+            const result = await serializePersistence(async () => {
+              if (urlGroupAction === "save" && body && typeof body === "object" && "newSuiteName" in body) {
+                if ("groupId" in body || "initialSuiteId" in body) throw new DiscoveryElementStoreError(400, "Choose a new suite or an existing page group.");
+                const first = "pages" in body && Array.isArray(body.pages) && body.pages[0]?.url;
+                await testSuites.checkNewSuiteName(body.newSuiteName, first);
+              }
+              if (urlGroupAction === "save" && body && typeof body === "object" && "initialSuiteId" in body) {
+                const selected = (await testSuites.list()).suites.find(s => s.kind === "named" && s.id === body.initialSuiteId);
+                const first = "pages" in body && Array.isArray(body.pages) && body.pages[0]?.url;
+                if (!selected || !first || selected.origin !== websiteOrigin(first) || "groupId" in body)
+                  throw new DiscoveryElementStoreError(400, "Add a page on the selected suite’s website.");
+              }
+              const result = await discoveryUrlGroups[urlGroupAction](body);
+              await syncPageGroups();
+              return result;
+            });
+            json(res, 200, result);
+          } else json(res, 200, await operation());
         } catch (error) {
-          if (error instanceof DiscoveryElementStoreError) json(res, error.status, { error: error.message });
+          if (error instanceof DiscoveryElementStoreError || error instanceof TestSuiteStoreError) json(res, error.status, { error: error.message });
           else json(res, 500, { error: "URL groups are unavailable." });
         }
         return;
@@ -1255,7 +1305,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           if (elementAction === "beginReview") json(res, 200, discoveryElements.beginReview());
           else {
             const result = discoveryElements.releaseReview(body);
-            previews.close((body as { reviewId: string }).reviewId);
+            const { reviewId } = body as { reviewId: string };
+            discoveryUrlGroups.releaseDraft(reviewId);
+            previews.close(reviewId);
             json(res, 200, result);
           }
         } catch (error) {
@@ -1315,6 +1367,45 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         }
         return;
       }
+      if (transferAction) {
+        const importing=transferAction==="import";
+        if(importing && (requests>1 || activeRun || activeDeletion || flowVerificationRunning || transferring)) {
+          json(res,409,{error:"Finish active workspace operations, then confirm import again."});return;
+        }
+        if(importing)transferring=true;
+        try {json(res,200,await transfer[transferAction](body));}
+        catch(error){json(res,error instanceof DiscoveryElementStoreError?error.status:400,{error:error instanceof DiscoveryElementStoreError?error.message:"Invalid or unreadable transfer data."});}
+        finally{if(importing)transferring=false;}
+        return;
+      }
+      if (componentAction) {
+        try {
+          if (componentAction === "list" || componentAction === "change" || componentAction === "bind") json(res,200,await components[componentAction](body));
+          else if (componentAction === "draft") {
+            const { testName, ...selection } = (body ?? {}) as Record<string, unknown>;
+            const {flow,groupId,suiteId}=await components.resolve(selection);
+            const catalogue = await testSuites.list([]);
+            const target = suiteId ?? catalogue.groupAssignments?.find(link => link.groupId === groupId)?.suiteId;
+            const title = testName === undefined ? flow.title : testName;
+            if (typeof title !== "string") throw new DiscoveryElementStoreError(400, "Enter a test name.");
+            json(res,200,await savedFlowTests.draftComposition(title,async () => {
+              const {flow,continuation}=await components.resolve(selection);
+              return {flow,...(continuation.length && {journey:{schemaVersion:2 as const,pages:continuation}})};
+            },target ? {id:target,expectedRevision:catalogue.revision} : undefined));
+          } else {
+            if (flowVerificationRunning) throw new DiscoveryElementStoreError(409,"A flow verification is already running.");
+            flowVerificationRunning=true;
+            try {
+              const {flow,continuation,paths}=await components.resolve(body);
+              const checked=await verifyManualDiscoveryFlow(flow,suppliedBrowser,{},continuation);
+              json(res,200,{...checked,paths});
+            } finally { flowVerificationRunning=false; }
+          }
+        } catch(error) {
+          json(res,error instanceof DiscoveryElementStoreError ? error.status : 400,{error:error instanceof DiscoveryElementStoreError ? error.message : "Invalid group flow definition."});
+        }
+        return;
+      }
       if (manualFlowAction) {
         try {
           if (manualFlowAction === "verify" || manualFlowAction === "observe" || manualFlowAction === "refine" || manualFlowAction === "discover") {
@@ -1336,7 +1427,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
                   } else {
                     const observation = flowPreviewInput(body);
                     const { flow, catalog, workingPrefix, windowMs } = await manualFlows.prepareElementObservation(observation.payload);
-                    const result = await discoverManualFlowElements(flow, catalog, windowMs, suppliedBrowser, controller.signal, [], observation.capture);
+                    const result = await discoverManualFlowElements(flow, catalog, windowMs, suppliedBrowser, controller.signal, [], observation.capture, observation.collectLinks);
                     if (controller.signal.aborted) return;
                     if (result.status === "failed") json(res, 200, result);
                     else {
@@ -1355,7 +1446,16 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
                 (snapshot, _account, credentials) => runManualCredentialFlow(snapshot, credentials),
               ));
             } finally { flowVerificationRunning = false; }
-          } else json(res, 200, await manualFlows[manualFlowAction](body));
+          } else if (manualFlowAction==="recall") {
+            const result=await manualFlows.recall(body);
+            const bindings=await components.pageBindings(result.url);
+            json(res,200,bindings.length?{...result,componentBindings:bindings}:result);
+          } else {
+            if ((manualFlowAction==="save" || manualFlowAction==="remove") && body && typeof body==="object" && "url" in body &&
+                typeof body.url==="string" && "id" in body && (await components.pageBindings(body.url)).some(f=>f.sourceId===body.id))
+              throw new DiscoveryElementStoreError(409,"This reusable flow belongs to a URL Group. Reopen it in Flows to edit its current revision.");
+            json(res,200,await manualFlows[manualFlowAction](body));
+          }
         }
         catch (error) {
           if (error instanceof DiscoveryElementStoreError) json(res, error.status, { error: error.message, category: error.category });
@@ -1368,7 +1468,19 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       if (flowTestAction) {
         try {
-          if (flowTestAction === "choices" || flowTestAction === "draft") {
+          if (flowTestAction === "suite-choices") {
+            const suiteId = body && typeof body === "object" && "suiteId" in body && body.suiteId;
+            const catalogue = await testSuites.list([]);
+            if (typeof suiteId !== "string" || !catalogue.suites.some(s => s.kind === "named" && s.id === suiteId))
+              throw new DiscoveryElementStoreError(400, "Choose an existing test suite.");
+            const { urls, flows, boundSources } = await components.suiteChoices(suiteId, catalogue.groupAssignments ?? []);
+            const choices = await Promise.all(urls.map(url => savedFlowTests.choices({ url })));
+            const pageFlows = choices.flatMap(page => page.flows
+              .filter(flow => !boundSources.has(JSON.stringify([page.url, flow.id])))
+              .map(flow => ({ ...flow, url: page.url, revision: page.revision, elementRevision: page.elementRevision })));
+            json(res, 200, { flows: [...pageFlows, ...flows],
+              credentialFlowsExcluded: choices.some(page => page.credentialFlowsExcluded) });
+          } else if (flowTestAction === "choices" || flowTestAction === "draft") {
             json(res, 200, await savedFlowTests[flowTestAction](body));
           } else {
             const approved = await serializePersistence(async () => {
@@ -1376,7 +1488,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               const { suiteChoice, ...approval } = (body ?? {}) as Record<string, unknown>;
               const candidate = await savedFlowTests.forApproval(approval);
               const sourceUrl = candidate.flow.url;
-              const placement = await testSuites.prepareApproval(suiteChoice, sourceUrl);
+              const placement = await testSuites.prepareApproval(suiteChoice === undefined ? savedFlowTests.defaultSuite(candidate.testId) : suiteChoice, sourceUrl);
               await assertUniqueName(candidate.title, sourceUrl);
               const stored = await writeNewApproved(sourceUrl, fileId => savedFlowTests.seal({ ...candidate, fileId }));
               try { await placement?.assign(stored.id); }
@@ -1411,7 +1523,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             try {
               const result = twoPageAction === "capture" || twoPageAction === "discover" ? await (async () => {
                 const observation = flowPreviewInput(body);
-                const result = await twoPage[twoPageAction](observation.payload, controller.signal, observation.capture);
+                const result = twoPageAction === "discover"
+                  ? await twoPage.discover(observation.payload, controller.signal, observation.capture, observation.collectLinks)
+                  : await twoPage.capture(observation.payload, controller.signal, observation.capture);
                 const data = observation.payload as { destination?: unknown } | undefined;
                 return { ...result, ...observation.evidence(typeof data?.destination === "string" && !controller.signal.aborted
                   ? canonicalDiscoveryPageURL(data.destination) : undefined, result.elements) };

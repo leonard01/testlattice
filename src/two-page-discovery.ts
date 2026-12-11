@@ -46,6 +46,7 @@ const journeyDraft = twoPageSelection.extend({
 });
 const savedDraft = z.object({ schemaVersion: z.literal(1), revision: revision.min(1), draft: journeyDraft }).strict();
 
+export { savedDraft as journeyDraftFileSchema };
 function correctPages(from: string, to: string) {
   return from !== to && canonicalDiscoveryPageURL(to) === to && new URL(from).origin === new URL(to).origin;
 }
@@ -239,7 +240,7 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       await catalogFor(value);
       return result;
     },
-    async discover(input: unknown, signal?: AbortSignal, preview?: PreviewCapture) {
+    async discover(input: unknown, signal?: AbortSignal, preview?: PreviewCapture, collectLinks = false) {
       const parsed = discoverInput.safeParse(input);
       if (!parsed.success || parsed.data.steps.at(-1)?.id !== parsed.data.stepId ||
           parsed.data.steps.some(step => step.action === "find-text" && !step.value)) {
@@ -250,7 +251,7 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       if (!validJourneySequence(flow, continuation))
         throw new DiscoveryElementStoreError(400, "Review the targets and keep the prefix within 50 steps.");
       const catalog = await catalogFor(observation);
-      const result = await discoverManualFlowElements(flow, catalog.elements, windowMs, browser, signal, continuation, preview);
+      const result = await discoverManualFlowElements(flow, catalog.elements, windowMs, browser, signal, continuation, preview, collectLinks);
       signal?.throwIfAborted();
       if (result.status === "failed") return result;
       await sourceFor(observation);

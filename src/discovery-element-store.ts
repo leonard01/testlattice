@@ -21,6 +21,7 @@ const name = z.string().min(1).max(120).refine(value => value === value.trim() &
 const types = Object.keys(discoveryElementActions) as [keyof typeof discoveryElementActions, ...(keyof typeof discoveryElementActions)[]];
 const savedElement = z.object({
   id: uuid, name, type: z.enum(types), visible: z.boolean(), disabled: z.boolean(), readOnly: z.boolean(),
+  linkDestinationFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   flowTextEntry: z.literal(true).optional(),
   flowNativeFormControl: z.boolean().optional(),
   selectOptions: selectOptionsSchema.optional(),
@@ -53,6 +54,7 @@ const collection = z.object({ schemaVersion: z.literal(1), url: z.string(), revi
   elements: z.array(savedElement).max(maxStoredElements) }).strict().refine(saved =>
   new Set(saved.elements.map(element => element.id)).size === saved.elements.length &&
   new Set(saved.elements.map(element => JSON.stringify(element.positionTarget ?? [element.locator.selector, element.identityFingerprint]))).size === saved.elements.length);
+export { collection as elementCollectionSchema };
 type Collection = z.infer<typeof collection>;
 export type SavedDiscoveryElement = Collection["elements"][number];
 type ScanReport = Awaited<ReturnType<typeof scanPageElements>>;

@@ -85,6 +85,7 @@ test("two-page-stateful-journey", async ({ page, browser, request }) => {
       return response.json();
     };
     await button("Discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await label("Page URL").fill(f.source);
     await submit("discovery-elements/scan", "Scan page");
     const link = page.getByRole("row", { name: /Open details link/ });
@@ -212,7 +213,7 @@ test("two-page-stateful-journey", async ({ page, browser, request }) => {
     await expect(label("Destination observation window")).toHaveValue("3000");
     expect(f.effects).toHaveLength(beforeSave);
     await submit("discovery-two-page/saveDraft", "Save flow");
-    await expect(saveStatus).toHaveText("Flow and destination steps saved.");
+    await expect(saveStatus).toHaveText(/^Flow and destination steps saved\./);
     await expect(button("Verify with test run")).toBeEnabled();
     page.once("dialog", dialog => dialog.dismiss());
     await button("Remove Switch page").click();
@@ -326,6 +327,7 @@ test("page-b-authoring-parity", async ({ page, browser, request }) => {
       return response;
     };
     await button("Discovery").click();
+    await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await label("Page URL").fill(f.source);
     await submit("discovery-elements/scan", "Scan page");
     const link = page.getByRole("row", { name: /Open details link/ });
@@ -375,7 +377,7 @@ test("page-b-authoring-parity", async ({ page, browser, request }) => {
     await button("Rescan after step 2").click();
     await page.locator("#manual-element-observation-window").selectOption("3000");
     const rescan = await submit("discovery-two-page/discover", "Run and scan");
-    const { windowMs: _window, confirmed: _confirmed, ...observation } = rescan.request().postDataJSON();
+    const { windowMs: _window, confirmed: _confirmed, collectPageSuggestions: _suggestions, ...observation } = rescan.request().postDataJSON();
     const observedElements = await rescan.json();
     expect(observedElements).toMatchObject({ url: f.destination, stable: true });
     const clear = observedElements.elements.find((element: { description?: { text: string } }) => element.description?.text === "Clear item");
@@ -395,7 +397,21 @@ test("page-b-authoring-parity", async ({ page, browser, request }) => {
     await rescanTable.getByRole("row").filter({ has: label("Select Clear item") })
       .getByRole("button", { name: "Use suggested name" }).click();
     await expect(label("Name for Clear item")).toHaveValue("Clear item");
+    const filters = page.getByRole("group", { name: "Filter rescan elements" });
+    await expect(filters).toBeVisible();
+    await filters.getByLabel("Element type").selectOption("button");
+    await filters.getByRole("searchbox").fill("clear item");
+    await expect(rescanTable.locator("tbody tr")).toHaveCount(1);
     await label("Select Clear item").check();
+    await label("Name for Clear item").fill("Clear item edited");
+    await filters.getByRole("searchbox").fill("absent control");
+    await expect(rescanTable.locator("tbody tr")).toHaveCount(0);
+    await expect(filters.getByRole("status")).toContainText("No matching elements");
+    await expect(page.locator("#manual-element-observation-selected-count")).toContainText("1 selected");
+    await filters.getByRole("button", { name: "Clear filters" }).click();
+    await expect(label("Select Clear item")).toBeChecked();
+    await expect(label("Name for Clear item")).toHaveValue("Clear item edited");
+    await label("Name for Clear item").fill("Clear item");
     await expect(button("Save selected elements")).toBeDisabled();
     await label("I reviewed the selected controls").check();
     await submit("discovery-two-page/saveDiscovered", "Save selected elements");
@@ -639,5 +655,60 @@ test("eleven-page discovery reopens and executes one reviewed visit per page", a
     await expect(page.locator("#run-steps").getByText("Step 12 · Find text", { exact: true })).toBeVisible();
   } finally {
     await f.close();
+  }
+});
+
+test("search and save a late result in an 84-element rescan", async ({page, browser, request}) => {
+  const root = await mkdtemp(join(tmpdir(), "rescan-inventory-"));
+  const links = Array.from({length: 83}, (_,i) => '<a id="book-' + i + '" href="/genre/' + i + '">Book genre ' + i + '</a>').join(" ");
+  const site = createServer((req,res) => {
+    res.setHeader("Content-Type","text/html");
+    res.end('<button id="show">Show books</button><main></main><script>document.querySelector("button").onclick=()=>document.querySelector("main").innerHTML=' +
+      JSON.stringify(links + '<button disabled>Unavailable book</button>') + '</script>');
+  });
+  const review = await createReviewServer(root, browser);
+  try {
+    const url = await listen(site) + "/", base = await listen(review);
+    const post = async (route:string,data:object) => {
+      const response = await request.post(base + "/api/" + route,{data});
+      expect(response.ok(),await response.text()).toBe(true);
+      return response.json();
+    };
+    const scan = await post("discovery-elements/scan",{url});
+    const catalog = await post("discovery-elements/save",{url,scanId:scan.scanId,expectedRevision:0,selected:[{id:scan.elements[0].id,name:"Show books"}]});
+    const flows = await post("manual-discovery-flows/save",{url,expectedRevision:0,name:"Reveal books",steps:[{id:randomUUID(),elementId:catalog.elements[0].id,action:"click"}]});
+    const button = (name:string) => page.getByRole("button",{name,exact:true});
+    await page.goto(base);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL",{exact:true}).fill(url);
+    await button("Create/Edit Flows").click();
+    await page.getByLabel("Saved flow",{exact:true}).selectOption(flows.flows[0].id);
+    await button("Rescan after all steps").click();
+    await button("Run and scan").click();
+    const filter = page.getByRole("group",{name:"Filter rescan elements"});
+    await expect(filter.getByRole("status")).toHaveText("84 of 84 elements");
+    const table = page.getByRole("table",{name:"Discovered elements from Rescan"});
+    await expect(table.locator("tbody tr")).toHaveCount(10);
+    await button("Next Rescan page").click();
+    await filter.getByLabel("Element type").selectOption("link");
+    await filter.getByRole("searchbox").fill("Book genre 82");
+    await expect(table.locator("tbody tr")).toHaveCount(1);
+    await button("Add all on current page").click();
+    await page.getByLabel("Name for Book genre 82",{exact:true}).fill("Last book");
+    await filter.getByRole("button",{name:"Clear filters"}).click();
+    await filter.getByLabel("Availability").selectOption({label:"Disabled"});
+    await filter.getByLabel("Visibility").selectOption({label:"Visible"});
+    await expect(table.locator("tbody tr")).toHaveCount(1);
+    await expect(table).toContainText("Unavailable book");
+    await page.getByLabel("I reviewed the selected controls",{exact:true}).check();
+    const saved = page.waitForResponse(resp => resp.url().endsWith("/manual-discovery-flows/saveDiscovered"));
+    await button("Save selected elements").click();
+    expect((await saved).ok()).toBe(true);
+    const records = await post("discovery-elements/recall",{url});
+    expect(records.elements.map((e:{name:string})=>e.name).sort()).toEqual(["Last book","Show books"]);
+  } finally {
+    await Promise.all([close(site),close(review)]);
+    await rm(root,{recursive:true,force:true});
   }
 });

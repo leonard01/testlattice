@@ -138,11 +138,16 @@ test("confirmed individual deletion only removes its approved script and preserv
   expect(denied.status).toBe(400);
   const badID = await post("/api/delete-test", { id: "../../secrets.json", confirmed: true });
   expect(badID.status).toBe(400);
-  page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByRole("button", { name: "Delete test" }).click();
+  const dialog = page.getByRole("dialog", {name: "Delete test", exact: true});
+  await expect(dialog).toContainText("Add user");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await selectSavedScript(page, first);
   expect((await list()).tests).toHaveLength(2);
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete test" }).click();
+  await dialog.getByRole("button", {name: "Delete test", exact: true}).click();
   await expect(page.locator("#run-management-status")).toContainText("Approved test script deleted");
   expect((await list()).tests.map((item) => item.id)).toEqual([second]);
   expect((await readdir(websiteDirectory(dir, sauce)))).toEqual([second]);

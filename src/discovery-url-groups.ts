@@ -7,21 +7,22 @@ import { discoveryElementActions, discoveryLimits, type scanPageElements } from 
 import { canonicalDiscoveryPageURL, DiscoveryElementStoreError, type createDiscoveryElementStore } from "./discovery-element-store.js";
 import { replaceDiscoveryJSON } from "./discovery-local-json.js";
 
+import { suiteNameSchema } from "./test-suite-store.js";
 import { selectOptionsSchema } from "./discovery-select-options.js";
 
 const groupLimit = 12;
-const pageLimit = discoveryLimits.pages;
+
 const fileLimit = 8 * 1024 * 1024;
 const revision = z.number().int().nonnegative().safe();
 const id = z.string().uuid();
 const label = z.string().trim().min(1).max(120).refine(value => !/[\u0000-\u001f\u007f]/u.test(value));
 const url = z.string().max(discoveryLimits.urlChars).refine(value => canonicalDiscoveryPageURL(value) === value);
-const pageInput = z.object({ url, label: label.optional() }).strict();
-const groupPages = z.array(pageInput).min(1).max(pageLimit).refine(pages =>
+const pageInput = z.object({ url, label: label.optional(), startingPage: z.literal(false).optional() }).strict();
+const groupPages = z.array(pageInput).min(1).refine(pages =>
   new Set(pages.map(page => page.url)).size === pages.length &&
   pages.every(page => new URL(page.url).origin === new URL(pages[0].url).origin));
 const reviewScope = z.object({ reviewId: id.optional() });
-const edits = reviewScope.extend({ groupId: id.optional(), expectedRevision: revision, name: label, pages: groupPages }).strict();
+const edits = reviewScope.extend({ groupId: id.optional(), expectedRevision: revision, name: label, newSuiteName: suiteNameSchema.optional(), pages: groupPages, draftScanId: id.optional(), firstPageScan: z.boolean().optional(), initialSuiteId: id.optional(), capturePreview: z.boolean().optional() }).strict();
 const removal = reviewScope.extend({ groupId: id, expectedRevision: revision, confirmed: z.literal(true) }).strict();
 const pageSelection = reviewScope.extend({ groupId: id, url }).strict();
 const pageScan = pageSelection.extend({ capturePreview: z.boolean().optional() });
@@ -47,12 +48,18 @@ const observation = z.object({
   limitations: z.array(z.string().max(400)).max(30),
   elements: z.array(displayElement).max(discoveryLimits.controls),
   savedCount: revision,
+  suggestedPages: z.array(z.object({url, label: z.string().max(120).optional()})).max(discoveryLimits.controls).optional(),
 }).strict();
 const storedPage = pageInput.extend({ observation: observation.optional() });
-const group = z.object({ id, name: label, pages: z.array(storedPage).min(1).max(pageLimit) }).strict()
+const group = z.object({ id, name: label, initialSuiteName: suiteNameSchema.optional(), initialSuiteId: id.optional(), pages: z.array(storedPage).min(1) }).strict()
   .refine(value => groupPages.safeParse(value.pages.map(({ url, label }) => ({ url, label }))).success);
 const catalog = z.object({ schemaVersion: z.literal(1), revision, groups: z.array(group).max(groupLimit) }).strict()
   .refine(value => new Set(value.groups.map(group => group.id)).size === value.groups.length);
+export { catalog as urlGroupCatalogueSchema };
+
+export function groupNameKey(name: string, page: string) {
+  return JSON.stringify([new URL(page).origin, name.normalize("NFC").toLowerCase()]);
+}
 type GroupCatalog = z.infer<typeof catalog>;
 type Report = Awaited<ReturnType<typeof scanPageElements>> & { scanId?: string; url?: string; saveUnavailable?: string; historyWarning?: string;
   preview?: { id: string; elementIds: string[] }; previewStatus?: PreviewAvailability };
@@ -68,6 +75,25 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
     const key = liveKey(groupId, page.url, reviewId, page.observation?.key);
     const current = key && live.get(key);
     if (current && current.report.scanId && canUseScan(page.url, current.report.scanId, reviewId)) return current;
+  }
+  const draftInput = z.object({url, reviewId: id, capturePreview: z.boolean().optional()}).strict();
+  const draftReports = new Map<string, {id: string; report: Report}>();
+  function observationFor(report: Report, savedCount: number) {
+    return observation.parse({key:randomUUID(), status:report.status, observedAt:report.observedAt,
+      requestedPageMatched:report.requestedPageMatched, elements:report.elements, savedCount,
+      limitations:report.limitations.slice(0,30), suggestedPages:report.suggestedPages});
+  }
+  type ScanRequest = z.infer<typeof pageScan>;
+  type Job = { state: "Queued" | "Scanning" | "Failed"; error?: string };
+  const jobKey = (groupId: string, url: string) => groupId + "|" + url;
+  const jobs = new Map<string, Job>();
+  let scanTail: Promise<unknown> = Promise.resolve();
+  // Browser visits are serialized separately from short catalogue transactions.
+  let writeTail: Promise<unknown> = Promise.resolve();
+  function transaction<T>(fn: () => Promise<T>) {
+    const result = writeTail.then(fn);
+    writeTail = result.catch(() => {});
+    return result;
   }
   let writing = false;
   let scanning = false;
@@ -93,10 +119,15 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
 
   function listing(value: GroupCatalog, reviewId?: string) {
     return { revision: value.revision, groups: value.groups.map(group => ({
-      id: group.id, name: group.name, pages: group.pages.map(({ url, label, observation }) => {
+      id: group.id, name: group.name, initialSuiteId: group.initialSuiteId, initialSuiteName:group.initialSuiteName, pages: group.pages.map(({ url, label, startingPage, observation }) => {
         const current = currentReport(group.id, { url, label, observation }, reviewId);
         const displayed = current?.report ?? observation;
-        return { url, label, ...(displayed && { status: displayed.status, observedAt: displayed.observedAt,
+        const job = jobs.get(jobKey(group.id, url));
+        const suggestions = observation?.suggestedPages?.filter(candidate => !group.pages.some(member => member.url === candidate.url));
+        return { url, label, startingPage, ...(job && {scanState:job.state, scanError:job.error}),
+          ...(suggestions && {suggestedPages:suggestions}),
+          ...(observation && (!observation.requestedPageMatched || ["unavailable","blocked"].includes(observation.status)) && {scanError:observation.limitations[0] ?? "The requested page was not observed."}),
+          ...(displayed && { status: displayed.status, observedAt: displayed.observedAt,
           foundCount: displayed.elements.length, savedCount: current?.savedCount ?? observation?.savedCount ?? 0, canSave: !!current }) };
       }),
     })) };
@@ -109,31 +140,57 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
   }
 
   async function change(input: unknown, operation: "save" | "remove") {
-    if (scanning || writing) throw conflict();
+    if (writing) throw conflict();
     writing = true;
     try {
       const state = await read();
       const parsed = (operation === "save" ? edits : removal).safeParse(input);
-      if (!parsed.success) throw invalid("Enter a name and up to five distinct HTTP or HTTPS page URLs on one origin.");
+      if (!parsed.success) throw invalid("Enter a name and distinct HTTP or HTTPS page URLs on one origin.");
       if (state.revision !== parsed.data.expectedRevision) throw conflict();
       const wanted = parsed.data.groupId;
       const previous = state.groups.find(group => group.id === wanted);
       if (wanted && !previous) throw conflict();
+      let savedGroupId: string | undefined;
+      let adopted: { report: Report; reviewId: string; savedCount: number } | undefined;
       if ("pages" in parsed.data) {
         const { name, pages } = parsed.data;
-        if ((!previous && state.groups.length >= groupLimit) ||
-            state.groups.some(group => group !== previous && group.name.toLowerCase() === name.toLowerCase()))
-          throw invalid("Choose a distinct group name and keep no more than 12 URL groups.");
-        const next = { id: wanted ?? randomUUID(), name, pages: pages.map(page => ({
+        if (!previous && state.groups.length >= groupLimit) throw invalid("The workspace already has 12 page groups.");
+        const existingNames = new Set(state.groups.filter(g => g !== previous).map(g => groupNameKey(g.name,g.pages[0].url)));
+        let groupName = name;
+        for (let n = 2; existingNames.has(groupNameKey(groupName,pages[0].url)); n++) {
+          if (previous || (!parsed.data.newSuiteName && !parsed.data.initialSuiteId))
+            throw invalid("A page group with that name already exists on this website.");
+          const suffix = " (" + n + ")";
+          groupName = name.slice(0,120-suffix.length) + suffix;
+        }
+        savedGroupId = wanted ?? randomUUID();
+        const next = { id:savedGroupId, name:groupName, initialSuiteId:previous?.initialSuiteId ?? parsed.data.initialSuiteId,
+          initialSuiteName:previous?.initialSuiteName ?? parsed.data.newSuiteName, pages: pages.map(page => ({
           ...page, observation: previous?.pages.find(prior => prior.url === page.url)?.observation,
         })) };
+        if (parsed.data.draftScanId) {
+          const { reviewId, draftScanId } = parsed.data;
+          const draft = reviewId ? draftReports.get(reviewId) : undefined;
+          const report = draft?.report;
+          const first = next.pages[0];
+          if (previous || !reviewId || !report || draft?.id !== draftScanId || report.url !== first.url ||
+              (report.scanId && !canUseScan(first.url, report.scanId, reviewId))) throw invalid("The first page scan expired. Scan Page 1 again.");
+          const savedCount = (await elements.recall({url:first.url})).elements.length;
+          first.observation = observationFor(report, savedCount);
+          adopted = { report, reviewId, savedCount };
+        }
         if (previous) state.groups[state.groups.indexOf(previous)] = next;
         else state.groups.push(next);
       } else state.groups = state.groups.filter(group => group !== previous);
       state.revision++;
       await write(state);
+      if (adopted && savedGroupId) {
+        draftReports.delete(adopted.reviewId);
+        if (adopted.report.scanId) live.set(liveKey(savedGroupId, adopted.report.url!, adopted.reviewId)!, {groupId:savedGroupId, ...adopted});
+      }
       if (previous) {
         const retained = new Set(state.groups.find(item => item.id === previous.id)?.pages.map(page => page.url));
+        for (const old of previous.pages) if (!retained.has(old.url)) jobs.delete(jobKey(previous.id, old.url));
         for (const [key, { groupId, report, reviewId }] of live) {
           if (groupId !== previous.id || !report.url || retained.has(report.url)) continue;
           live.delete(key);
@@ -142,7 +199,11 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
           }
         }
       }
-      return listing(state, parsed.data.reviewId);
+      if ("pages" in parsed.data && parsed.data.firstPageScan && !adopted && !previous && parsed.data.pages.length === 1) {
+        const created = state.groups.at(-1)!;
+        enqueue({ groupId:created.id, url:created.pages[0].url, reviewId:parsed.data.reviewId, capturePreview:parsed.data.capturePreview });
+      }
+      return {...listing(state, parsed.data.reviewId), savedGroupId};
     } finally { writing = false; }
   }
 
@@ -190,7 +251,62 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
     return { revision: state.revision, sourceRevision: saved.revision, proposals: targets.flat().slice(0, maxSharedProposals) };
   }
 
+  function enqueue(request: ScanRequest) {
+    const job = jobs.get(jobKey(request.groupId, request.url));
+    if (!job || job.state === "Failed") void startJob(request).catch(() => {});
+  }
+
+  function startJob(request: ScanRequest) {
+    const { groupId, url, reviewId } = request;
+    const key = jobKey(groupId, url);
+    const job: Job = {state:"Queued"};
+    jobs.set(key, job);
+    const result = scanTail.then(async () => {
+      if (jobs.get(key) !== job) throw conflict();
+      scanning = true;
+      job.state = "Scanning";
+      try {
+        const report = await scanPage(url, reviewId, request.capturePreview);
+        const savedCount = await elements.recall({url}).then(data => data.elements.length).catch(() => 0);
+        return await transaction(async () => {
+          if (jobs.get(key) !== job) throw conflict();
+          const state = await read();
+          const page = findPage(state, request);
+          const prior = page.observation?.key;
+          page.observation = observationFor(report, savedCount);
+          await write(state);
+          if (prior) live.delete(prior);
+          for (const [id, entry] of live)
+            if (!entry.report.url || !entry.report.scanId || !canUseScan(entry.report.url, entry.report.scanId, entry.reviewId)) live.delete(id);
+          const scanKey = liveKey(groupId, url, reviewId, page.observation.key);
+          if (scanKey && report.scanId) live.set(scanKey,{groupId,report,reviewId,savedCount});
+          jobs.delete(key);
+          return {report, catalogue:listing(state,reviewId)};
+        });
+      } catch (error) {
+        job.state = "Failed";
+        job.error = error instanceof Error ? error.message : "Could not scan this page.";
+        throw error;
+      } finally { scanning = false; }
+    });
+    scanTail = result.catch(() => {});
+    return result;
+  }
+
   return {
+    releaseDraft(reviewId: string) { draftReports.delete(reviewId); },
+    async scanDraft(input: unknown) {
+      const parsed = draftInput.safeParse(input);
+      if (!parsed.success || !elements.hasReview(parsed.data.reviewId)) throw invalid("Choose a valid first page and open review.");
+      const {url, reviewId, capturePreview} = parsed.data;
+      const report = await scanPage(url, reviewId, capturePreview);
+      if (!elements.hasReview(reviewId) || !report.requestedPageMatched || !["observed","partial"].includes(report.status) ||
+          (report.elements.length && (!report.scanId || !canUseScan(url, report.scanId, reviewId))))
+        throw invalid(report.saveUnavailable || report.limitations[0] || "The first page could not be scanned.");
+      const draftScanId = randomUUID();
+      draftReports.set(reviewId, {id:draftScanId, report:{...report,url}});
+      return { draftScanId, suggestedPages:report.suggestedPages ?? [] };
+    },
     async proposeShared(input: unknown) {
       const parsed = pageSelection.safeParse(input);
       if (!parsed.success) throw invalid("Choose a source page from this URL group.");
@@ -241,32 +357,25 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
       if (!parsed.success) throw invalid("Choose a valid Elements review.");
       return listing(await read(), parsed.data.reviewId);
     },
-    save: (input: unknown) => change(input, "save"),
-    remove: (input: unknown) => change(input, "remove"),
+    save: (input: unknown) => transaction(() => change(input, "save")),
+    remove: (input: unknown) => transaction(() => change(input, "remove")),
     page,
+    async queue(input: unknown) {
+      const parsed = pageScan.safeParse(input);
+      if (!parsed.success) throw invalid("Choose a page from this group.");
+      const request = parsed.data;
+      const state = await read();
+      findPage(state, request);
+      enqueue(request);
+      return listing(state, request.reviewId);
+    },
     async scan(input: unknown) {
       const parsed = pageScan.safeParse(input);
-      if (!parsed.success) throw invalid("Choose a page from this URL group.");
-      if (scanning || writing) throw conflict();
-      scanning = true;
-      try {
-        const state = await read();
-        const page = findPage(state, parsed.data);
-        const { groupId, reviewId } = parsed.data;
-        const result = await scanPage(page.url, reviewId, parsed.data.capturePreview);
-        const lastKey = page.observation?.key;
-        const stored = observation.parse({ key: randomUUID(), status: result.status, observedAt: result.observedAt,
-          requestedPageMatched: result.requestedPageMatched, elements: result.elements,
-          limitations: result.limitations.slice(0, 30), savedCount: await elements.recall({ url: page.url }).then(result => result.elements.length).catch(() => 0) });
-        page.observation = stored;
-        await write(state);
-        if (lastKey) live.delete(lastKey);
-        for (const [key, { report, reviewId }] of live)
-          if (!report.url || !report.scanId || !canUseScan(report.url, report.scanId, reviewId)) live.delete(key);
-        const key = liveKey(groupId, page.url, reviewId, stored.key);
-        if (key && result.scanId) live.set(key, { groupId, report: result, reviewId, savedCount: stored.savedCount });
-        return { report: result, catalogue: listing(state, reviewId) };
-      } finally { scanning = false; }
+      if (!parsed.success) throw invalid("Choose a page from this group.");
+      findPage(await read(), parsed.data);
+      const key = jobKey(parsed.data.groupId, parsed.data.url);
+      if (jobs.has(key) && jobs.get(key)?.state !== "Failed") throw conflict();
+      return startJob(parsed.data);
     },
   };
 }

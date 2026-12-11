@@ -1,15 +1,15 @@
 # Live websites and tested interactions
 
-**TestLattice Discovery practice-site guide** · Evidence snapshot: 10 December 2026 · v0.3.4–v0.3.6 development and release testing
+**TestLattice Discovery practice-site guide** · Evidence snapshot: 11 December 2026 · v0.3.4–v0.3.7 development and release testing
 
 Use this guide to find websites and concrete workflows to try with TestLattice. It collects recorded external Discovery QA examples, including earlier multi-page tests, recent exploratory runs and scan-only observations. It is both a practical learning resource and a transparent record of what has been exercised.
 
-**59 site implementations are recorded**: 42 have at least one verified functional interaction; 17 are listed separately because their evidence is limited, guarded, blocked, inconclusive or otherwise not suitable for a blanket pass. Historical candidate results are not fresh certification of every interaction on the current release. Public practice pages can change; a site appearing here does not imply that every feature of that site is supported. This is not a measured website-compatibility percentage or a guarantee of 95% coverage. Tests generally used Chromium, a clean disposable browser profile and synthetic values; external outcomes were independently checked where recorded.
+**61 site implementations are recorded**: 42 have at least one verified functional interaction; 19 are listed separately because their evidence is limited, guarded, blocked, inconclusive or otherwise not suitable for a blanket pass. Historical candidate results are not fresh certification of every interaction on the current release. Public practice pages can change; a site appearing here does not imply that every feature of that site is supported. This is not a measured website-compatibility percentage or a guarantee of 95% coverage. Tests generally used Chromium, a clean disposable browser profile and synthetic values; external outcomes were independently checked where recorded.
 
 ## How to use the examples
 
 1. Follow the [quick start and Discovery-to-Results tutorial](../README.md). Start TestLattice and open its review UI.
-2. In **Discovery → Elements**, scan the exact linked practice page. Use the search, filters, pagination and optional preview to identify the intended control. Review and save only the elements you need, giving them clear names.
+2. In **Discovery → Elements**, choose **Scan a single page** and enter the exact linked URL, or add the pages to a test suite and choose **Scan pages**. Use the search, filters, pagination and optional preview to identify the intended control. Review and save only the elements you need, giving them clear names.
 3. In **Discovery → Flows**, enter the same URL, create a flow and add the actions described below. For controls that appear later, use **Rescan** after the relevant step, review the observation and explicitly save the new control. For navigation, add and review a **Switch page** to the exact destination.
 4. Save the flow and click **Verify with test run**. Compare the actual result with the expected value, visible text, URL or state in this guide. A successful step alone is not proof that the expected website effect occurred.
 5. Where supported, create and approve a test using the saved flow, execute it in **Run Tests**, and view its result in **Test Execution History**.
@@ -82,6 +82,8 @@ These entries document observations, restrictions and attempted scenarios rather
 
 | Website | Practice pages | Tested interaction and observed outcome | QA case(s) |
 | --- | --- | --- | --- |
+| GOV.UK Design System | [Character count](https://design-system.service.gov.uk/components/character-count/default/) · [Radios](https://design-system.service.gov.uk/components/radios/default/) | Enter `Testing here` and verify `You have 188 characters remaining`. Both pages produced previews. Flow setup exceeded the default deadline through the QA proxy. The counter passed with a longer diagnostic timeout. | E05 |
+| TodoMVC | [React](https://todomvc.com/examples/react/dist/) · [Vue](https://todomvc.com/examples/vue/dist/) | Enter `Review the books page` in the React task field and check its value before submission. This passed with a longer diagnostic timeout. React preview availability varied between visits. Vue added `#/` to its URL and the scan was read-only. | E06 |
 | Automation Testing | [Register](https://demo.automationtesting.in/Register.html) | Cricket checkbox discovered and saved; interaction refused in protected/mixed-form testing. No positive execution claim. | X03 |
 | Automation Testing Practice (Blogspot) | [Practice](https://testautomationpractice.blogspot.com/) | Name/Country preflight could not locate expected control in later independent run. Earlier multi-control case was planned; no verified result established here. | BASIC-05, N05 |
 | Automation Testing UK | [Dropdown](https://www.automationtesting.co.uk/dropdown.html) · [Accordion](https://www.automationtesting.co.uk/accordion.html) | Food dropdown reference target not located. Accordion scanned with hidden sidebar links; no verified flow. | N04, screened scan |

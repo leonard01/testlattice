@@ -274,12 +274,12 @@ test("Delete All History requires confirmation, removes reports globally but kee
     await page.getByRole("button", { name: "Show graphs", exact: true }).click();
     await page.getByLabel("Through").fill("2026-11-21");
     await expect(page.locator('#history-trend-chart button[data-date="2026-11-21"]')).toHaveAttribute("data-count", "16");
-    page.once("dialog", (dialog) => dialog.dismiss());
     await page.getByRole("button", { name: "Delete All History" }).click();
+    await page.getByRole("dialog", { name: "Delete all history", exact: true }).getByRole("button", { name: "Cancel", exact: true }).click();
     const stillThere = await (await fetch(app.url + "/api/history")).json();
     expect(stillThere.sites).toHaveLength(3);
-    page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Delete All History" }).click();
+    await page.getByRole("dialog", { name: "Delete all history", exact: true }).getByRole("button", { name: "Delete all history", exact: true }).click();
     await expect(page.locator("#history-status")).toContainText("0 of 0 saved executions");
     await expect(page.locator("#history-trend-coverage")).toContainText("No retained runs for this website");
     await expect(page.locator('#history-trend-chart button[data-date="2026-11-21"]')).toHaveAttribute("data-empty", "true");

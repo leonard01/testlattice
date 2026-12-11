@@ -906,3 +906,82 @@ test("an explicit opening timeout gives asynchronous setup time without retrying
     expect(effects).toEqual(["/dismissed", "/submitted"]);
   } finally { await close(app); }
 });
+
+test("a reviewed catalogue link survives one transient document failure without a second click", async ({ browser }) => {
+  let failure = 502, hits = 0, clicks = 0, retryAfter = false, persistent = false;
+  const server = createServer((req, res) => {
+    if (req.url === "/category") {
+      res.setHeader("Content-Type", "text/html");
+      res.end('<a href="/book" onclick="navigator.sendBeacon(\'/clicked\')">Sharp Objects</a>');
+    } else if (req.url === "/clicked") { clicks++; res.writeHead(204).end(); }
+    else if (req.url === "/book") {
+      hits++;
+      if (hits === 1 || persistent) {
+        if (failure === 0) { req.socket.destroy(); return; }
+        if (retryAfter) res.setHeader("Retry-After", "60");
+        res.writeHead(failure).end("Temporarily unavailable");
+      } else res.end("<h1>Book details</h1>");
+    } else res.writeHead(404).end();
+  });
+  const base = await listen(server), source = base + "/category", destination = base + "/book";
+  try {
+    const scan = await scanPageElements(source, browser);
+    const link = scan.elements.find(el => el.description?.text === "Sharp Objects")!;
+    const definition: TestDefinition = { schemaVersion: 1, id: "book-link", title: "Open a book", version: 1, steps: [
+      { id: "start", description: "Open catalogue", action: { kind: "navigate", url: source } },
+      { id: "open", description: "Open book", action: { kind: "click", target: { by: "css", value: link.locator.selector } } },
+      { id: "check", description: "Check book", action: { kind: "assert-text", target: { by: "css", value: "body" },
+        expected: "Book details", match: "exact", provenance: "requirements" } },
+    ] };
+    for (const scenario of [
+      { status: 502, requests: 2, passed: true }, { status: 0, requests: 2, passed: true },
+      { status: 404, requests: 1 }, { status: 502, requests: 1, retryAfter: true },
+      { status: 504, requests: 2, persistent: true },
+    ]) {
+      failure = scenario.status; hits = clicks = 0;
+      retryAfter = !!scenario.retryAfter;
+      persistent = !!scenario.persistent;
+      const report = await runDiscoveryFlow(definition, source, new Map([["open", link]]), browser, 3000, {
+        transitions: [{ stepId: "open", source, destination }], findSteps: new Set(["check"]), headingSteps: new Set(["check"]),
+      });
+      if (scenario.passed) {
+        expect(report.status, JSON.stringify(report.steps[1])).toBe("passed");
+        expect(report.steps[1].transition?.actualUrl).toBe(destination);
+      } else {
+        expect(report.steps[1].error).toContain("HTTP " + scenario.status);
+        expect(report.steps[2].status).toBe("skipped");
+      }
+      expect(hits).toBe(scenario.requests);
+      expect(clicks).toBe(1);
+    }
+  } finally { await close(server); }
+});
+
+test("opening a Discovery page has its own deadline before the first authored step", async ({ browser }) => {
+  test.setTimeout(50_000);
+  let stall = false;
+  const server = createServer(async (req, res) => {
+    if (req.url !== "/start") { res.writeHead(404).end(); return; }
+    if (stall) return;
+    await delay(650);
+    res.end("<h1>Ready</h1>");
+  });
+  const source = await listen(server) + "/start";
+  const definition: TestDefinition = { schemaVersion: 1, id: "slow-start", title: "Slow page", version: 1, steps: [
+    { id: "start", description: "Open page", action: { kind: "navigate", url: source } },
+    { id: "ready", description: "Find heading", action: { kind: "assert-text", target: { by: "css", value: "body" },
+      expected: "Ready", match: "exact", provenance: "requirements" } },
+  ] };
+  const run = () => runDiscoveryFlow(definition, source, new Map(), browser, 300, {
+    findSteps: new Set(["ready"]), headingSteps: new Set(["ready"]),
+  });
+  try {
+    expect((await run()).status).toBe("passed");
+    stall = true;
+    const stalled = await run();
+    expect(stalled.steps[0].error).toContain(source);
+    expect(stalled.steps[0].error).toMatch(/30 seconds.*before step 1/);
+    expect(stalled.steps[1].status).toBe("skipped");
+    expect(stalled.durationMs).toBeLessThan(35_000);
+  } finally { await close(server); }
+});

@@ -205,7 +205,8 @@ async function executeTest(
       tracing = true;
     }
     page = await context.newPage();
-    if (discovery) flowPage = await restrictFlowPage(context, page, base.href, timeout);
+    const startupTimeout = Math.max(30_000, timeout);
+    if (discovery) flowPage = await restrictFlowPage(context, page, base.href, startupTimeout);
     report.status = "passed";
     // Capture at most four eligible clicks per run. Only a matching main
     // document response supplies the status; missing status is partial evidence.
@@ -259,6 +260,10 @@ async function executeTest(
       let pinned: ElementHandle | undefined;
       try {
         const action = step.action;
+        if (result.pageUrl && index > 0 && flowPage) {
+          if (flowPage.scope() !== result.pageUrl) throw new DiscoveryRunFailure("transition");
+          await flowPage.check();
+        }
         const elementObservation = flowPage && index > 0 && index === definition.steps.length - 1 ? textCapture?.elementObservation : undefined;
         if (elementObservation) {
           await flowPage?.check();
@@ -282,6 +287,7 @@ async function executeTest(
         if (action.kind === "navigate") {
           const response = await page.goto(navigationURL(action.url, base), {
             waitUntil: "domcontentloaded",
+            ...(flowPage && { timeout: startupTimeout }),
           });
           if (flowPage) {
             await flowPage.check();
@@ -614,16 +620,25 @@ async function executeTest(
         }
         result.status = "passed";
       } catch (error) {
+        if (!result.transition && flowPage?.blocked() && step.action.kind === "click" && (flowPage.attemptedUrl() || page.url() !== flowPage.url()))
+          result.transition = { expectedUrl: flowPage.scope() };
+        if (result.transition && URL.canParse(page.url())) {
+          const observed = new URL(page.url());
+          if ((observed.href !== (transition?.source ?? flowPage?.scope()) || !flowPage?.attemptedUrl()) && observed.origin === base.origin && !observed.username && !observed.password && !/[?#]/.test(observed.href))
+            result.transition.actualUrl = observed.href;
+          if (flowPage?.attemptedUrl()) result.transition.attemptedUrl = flowPage.attemptedUrl();
+        }
         if (discovery) {
           const failedTextCheck = error instanceof DiscoveryRunFailure &&
             (error.reason === "newTextMissing" || error.reason === "visibleTextMissing" || error.reason === "textCaptureLimit" ||
              error.reason === "visibleHeadingMissing" || error.reason === "textRegionMissing" || error.reason === "textRegionAmbiguous");
           result.status = report.status = failedTextCheck && !flowPage?.blocked() ? "assertion-failed" : "execution-error";
-          result.error = error instanceof DiscoveryRunFailure && error.reason === "timeout" ? error.message
+          result.error = flowPage?.documentError() ?? (flowPage && step.action.kind === "navigate" && error instanceof errors.TimeoutError ? flowPage.startupTimeoutMessage
+            : error instanceof DiscoveryRunFailure && error.reason === "timeout" ? error.message
             : flowPage?.blocked() ? flowRunMessage[transition ? "transition" : "navigation"] : error instanceof DiscoveryRunFailure ? error.message
             : error instanceof errors.TimeoutError && /intercepts pointer events|intercepting pointer events/i.test(error.message) ? flowRunMessage.pointerIntercepted
             : targetTimeoutMs !== undefined && error instanceof errors.TimeoutError ? discoveryStepTimeout(targetTimeoutMs).message
-            : step.action.kind === "navigate" ? flowRunMessage.setup : flowRunMessage.action;
+            : step.action.kind === "navigate" ? flowRunMessage.setup : flowRunMessage.action);
           continue;
         }
         result.status = checkingAssertion
