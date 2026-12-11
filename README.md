@@ -6,7 +6,7 @@ TestLattice v0.3.7 is a local, Playwright-powered browser testing proof of conce
 
 **No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
 
-[Books to Scrape walkthrough](#walkthrough-a-three-page-books-to-scrape-test) · [Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Local task-list tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#037--suite-pages-and-reusable-flows)
+[Examples and walkthroughs](docs/examples/README.md) · [Books to Scrape walkthrough](#walkthrough-a-three-page-books-to-scrape-test) · [Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Local task-list tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#037--suite-pages-and-reusable-flows)
 
 > TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
 
@@ -349,6 +349,7 @@ Local regression concurrency can be selected with `npm run test:low-spec`, `npm 
 | Guide | Focus |
 | --- | --- |
 | [Release notes](CHANGELOG.md) | Version history, capabilities and limitations |
+| [Examples and walkthroughs](docs/examples/README.md) | Guided practice for the core workflows |
 | [Suite pages and reusable flows](docs/group-flows-and-transfer.md) | Composition, reviewed transitions, revision propagation and workspace transfer |
 | [Live websites and tested interactions](docs/live-site-examples.md) | Practice websites, verified workflows and known limitations |
 | [Test review UI](docs/test-review-ui.md) | Ordinary test review and execution |
