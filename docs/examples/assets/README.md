@@ -30,4 +30,4 @@ Use consistent readable desktop sizing, one documented theme, purposeful crops, 
 
 For each image record actual capture version/commit, date, example ID, viewport/theme, independent outcome evidence where relevant and review status. Actual screenshots may be retained through later releases if still accurate; review does not imply replacement. Check every changed capture and link before release. If external access prevents capturing a public example, record the blocker and consult the release review rather than presenting a substitute as that site's UI.
 
-Initial exact guide execution and captures remain pending. The older [v0.3.0 demonstration](../../README.md#watch-the-testlattice-v030-demo) is useful historical context, not a substitute for current screenshots.
+Initial exact guide execution and captures remain pending. The older [v0.3.0 demonstration](../../../README.md#watch-the-testlattice-v030-demo) is useful historical context, not a substitute for current screenshots.
