@@ -3,7 +3,7 @@ name: Public Release Regression
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -14,11 +14,21 @@ concurrency:
 
 jobs:
   release-regression:
-    # Only release-candidate PRs. Never use privileged pull_request_target.
-    if: startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
     timeout-minutes: 65
+    env:
+      FULL_REGRESSION: 'true'
     steps:
+      - name: Verify release candidate source
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+        shell: bash
+        run: |
+          [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" && "$HEAD_BRANCH" == release/* ]] || {
+            echo "::error::Open the release PR from this repository's release branch."
+            exit 1
+          }
       - name: Checkout PR candidate (merge result)
         uses: actions/checkout@v4
         with:
@@ -46,6 +56,10 @@ jobs:
         run: npm run test:unit
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
+      - name: Verify controlled capability laboratory
+        run: node scripts/check-capability-site.mjs
+      - name: Verify production inspection against local fixtures
+        run: node scripts/check-capability-inspection.mjs
       - name: Verify nonempty browser test inventory
         shell: bash
         run: |

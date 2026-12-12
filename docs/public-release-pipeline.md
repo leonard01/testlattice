@@ -1,30 +1,12 @@
-# Public release candidate pipeline
+# Public release candidate workflow
 
-This is a staging design for v0.3.9 and later releases. It does not authorize release.
+1. Test the principal private development branch in Codex. Record its commit, commands, counts and failures. Obtain approval to disclose the selected source.
+2. Export the reviewed file inventory onto `release/v0.3.9`. Check the manifest, redactions, docs, screenshots and links. Record the private SHA, export comparison and public head in the PR template.
+3. Once hosted validation is authorized, open a PR from this repository's candidate branch into `main`. Opening, reopening or updating the PR tests the prospective merge. Draft PRs count. Pushing the candidate before opening the PR consumes no run. A newer revision cancels the older run. Changing draft status alone consumes no run.
+4. Inspect the `release-regression` job, recorded checkout SHA and JUnit/Playwright reports. The job validates the source branch, installs locked dependencies on Node 22, type-checks, builds, runs units, checks both capability fixtures, verifies browser inventory and runs smoke and full Chromium regression. TypeScript is the project's static check. The fixtures and providers are deterministic.
+5. Investigate the first failed command and its evidence. Fix in private, repeat focused tests and update the same candidate branch and manifest. Verify the new head and checkout SHA. After an infrastructure-only failure, rerun the failed job on the same revision when authorized.
+6. Public main requires a PR and an up-to-date `release-regression` check. If main advances, incorporate it and retest the merge result. After independent acceptance, documentation review and explicit maintainer approval, merge, compare the resulting tree with the tested checkout and tag the merged commit. Record the private SHA, tag SHA, PR and run URL together.
 
-## Developer and release workflow
+For an approved local reproduction, use Node 22, run `npm ci`, `npx playwright install chromium` and the test commands in the [gate workflow](../.github/workflows/public-release-regression.yml) in order. During routine development build and run a relevant spec, for example `npm test -- tests/discovery.spec.ts`.
 
-1. Implement in the private development repository; Codex runs typecheck, build, unit and focused Playwright acceptance inside its development environment. Keep exact source SHA and independent QA records.
-2. Only after maintainer approval **to disclose the candidate source**, prepare a curated, reproducible export from that reviewed private SHA. Check the file inventory, license, README/changelog, screenshots and relative links, redactions and no private QA/handover/secrets. Do not copy all private files by default.
-3. Push/export the selected candidate to this public `release/v0.3.9` branch. Document its source commit SHA and export manifest in the PR. Any subsequent code fix must be made in private and re-exported, not silently patched only in public.
-4. Open a **draft** PR `release/v0.3.9 → main` for public review. The public-only workflow `.github/workflows/public-release-regression.yml` performs a full deterministic gate for PRs with `release/` head branches. It is intentionally **not** triggered by pushes to the candidate branch, so merely preparing the branch will not run expensive tests.
-5. Check the `release-regression` job against the newest PR head and recorded checkout SHA, inspect test counts/errors, and complete independent release QA and the documentation review. If code changes, rerun CI; never claim the previous green job covers a different candidate.
-6. Configure repository branch rules in GitHub settings to require the `release-regression` status check, prohibit direct pushes to `main` and require pull-request review (as available on the repository's plan). These repository settings are not controlled by the documentation or workflow file.
-7. After explicit maintainer approval, merge, tag and publish. Never auto-merge just because CI is green.
-
-## Security and cost boundaries
-
-- The public PR contains publicly visible code **before merging**, which the maintainer accepts.
-- Run deterministic tests without Groq/API tokens. Do not use `pull_request_target`, privileged tokens or secret-dependent test paths for candidate code.
-- The workflow uses read-only repository permissions; default public-hosted runners are subject to GitHub concurrency/storage limits even when standard compute minutes are free.
-- This workflow is public-only and does not consume private repository Actions minutes.
-- The original private `main` CI push and pull-request triggers are unchanged. Avoid unnecessary private PR/push jobs until January's quota refresh or configure a separate private low-CI plan after review.
-- Build/test environment: Node 22, locked npm dependencies, Playwright Chromium. CI smoke + full regression are separate and must both succeed.
-- If the candidate's export lacks required build/tests, the gate fails. Don't replace failing tests with skips to get a green check.
-
-## Current setup
-
-- Candidate public branch: `release/v0.3.9`.
-- Public workflow: `.github/workflows/public-release-regression.yml`.
-- PR template: `.github/pull_request_template.md`.
-- No release-candidate code export, PR, CI execution, branch protection change or release publication was performed as part of the initial pipeline setup.
+Inspect results in the repository's Actions tab. Check account **Settings → Billing and licensing → Usage** for metered usage and budgets. The gate uses a standard public Ubuntu runner. Storage allowances are separate. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
