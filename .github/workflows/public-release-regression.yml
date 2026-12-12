@@ -1,0 +1,77 @@
+name: Public Release Regression
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-release-regression-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  release-regression:
+    # Only release-candidate PRs. Never use privileged pull_request_target.
+    if: startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - name: Checkout PR candidate (merge result)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record source evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "PR head SHA: ${{ github.event.pull_request.head.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tested checkout SHA: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Node/npm and dependency versions follow:"
+          git status --short
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      - name: Unit regression
+        run: npm run test:unit
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Verify nonempty browser test inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright test --list > /tmp/testlattice-browser-inventory.txt
+          tail -n 2 /tmp/testlattice-browser-inventory.txt
+          grep -Eq '^Total: [1-9][0-9]* tests? in [1-9][0-9]* files?' /tmp/testlattice-browser-inventory.txt || {
+            echo "::error::No browser tests were discovered or inventory was incomplete"
+            exit 1
+          }
+      - name: Independent E2E smoke gate
+        run: npm run test:smoke
+      - name: Full deterministic browser and structured-runner regression
+        run: npm test
+      - name: Record release gate result
+        if: success()
+        run: echo "Full deterministic gate passed for the recorded PR checkout SHA." >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve test logs and Playwright artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-release-regression-${{ github.event.pull_request.number }}
+          path: |
+            test-results/
+            playwright-report/
+            run-results/
+            regression-history/
+          if-no-files-found: ignore
+          retention-days: 7
