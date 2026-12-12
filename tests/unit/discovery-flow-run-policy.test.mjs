@@ -4,7 +4,14 @@ import { restrictFlowPage } from "../../dist/discovery-flow-run-policy.js";
 
 test("the restricted flow waits for its intercepted response to be released before browser cleanup", async () => {
   let intercept, init;
-  const context = { on() {}, async route(_pattern, handler) { intercept = handler; } };
+  const context = {
+    on() {},
+    async route(_pattern, handler) { intercept = handler; },
+    async newCDPSession(target) {
+      assert.equal(target, page);
+      return { on() {}, async send() {} };
+    },
+  };
   const frame = { page: () => page, parentFrame: () => null };
   const page = { on() {}, mainFrame: () => frame, async addInitScript(script) { init = script; } };
   const url = "http://127.0.0.1:3201/prototype-controls";

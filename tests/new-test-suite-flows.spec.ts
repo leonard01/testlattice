@@ -51,6 +51,7 @@ test("New Test finds saved page and reusable flows by suite and keeps the select
     await suite.selectOption(groupId);
     await expect(flow.locator("option")).toHaveCount(3);
     await expect(flow.locator("option", {hasText: "Browse music"})).toHaveCount(0);
+    await expect(flow.locator("option",{hasText:"Check catalogue"})).toHaveText("Check catalogue · 1 step · 1 page · /books");
     for (const [id, name] of [[pageFlowId, "Book browsing"], [component.id, "Catalogue check"]]) {
       if (name === "Catalogue check") {
         await page.reload();

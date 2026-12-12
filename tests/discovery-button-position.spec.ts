@@ -112,7 +112,7 @@ test("reviewed-button-position", async ({ browser, page, request }) => {
     await button("New Test").click();
     await page.locator("#test-name").fill("Approved queue position");
     await page.locator("#base-url").fill(url);
-    await label("Saved flow to reuse").selectOption({ label: "Review a repeated button" });
+    await label("Saved flow to reuse").selectOption({ label: "Review a repeated button · 4 steps · 1 page" });
     const draft = await clickAndRead("Generate draft", "saved-flow-tests/draft");
     expect(draft.flowSource.steps.at(-1)).toMatchObject({ positionTarget: position });
     await expect(page.locator("#step-list").getByText(/2 of 3 in #queue-items/)).toBeVisible();

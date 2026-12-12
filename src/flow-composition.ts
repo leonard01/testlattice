@@ -410,6 +410,8 @@ export function createFlowComposition(
         const leaves = expand(graph.flows, flow);
         if (!leaves.length || !leaves.every(leaf => usesMemberPage(leaf, pages))) return [];
         return [{ id: flow.id, name: current(flow).name, url: leaves[0].url,
+          stepCount: leaves.filter(leaf => leaf.step).length,
+          pageCount: leaves.filter((leaf, index) => !index || leaf.url !== leaves[index - 1].url).length,
           component: { groupId: flow.groupId, suiteId: flow.suiteId, id: flow.id, expectedRevision: graph.revision } }];
       });
       const boundSources = new Set(graph.flows.filter(flow => flow.source && members.get(flow.groupId)?.has(flow.source.url))

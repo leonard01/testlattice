@@ -194,6 +194,7 @@ test("two-page-stateful-journey", async ({ page, browser, request }) => {
     await label("Step 2 element").selectOption({ label: "Add item (Button)" });
     await label("Step 2 interaction").selectOption("click");
     await expect(button("Move up step 2")).toBeDisabled();
+    await button("Expand Switch page").click();
     await label("Destination observation window").selectOption("3000");
     await advanceSourceRevision("Another saved flow before Save");
     const beforeSave = f.effects.length;
@@ -370,10 +371,12 @@ test("page-b-authoring-parity", async ({ page, browser, request }) => {
     expect(observed).toMatchObject({ status: "observed", destinationUrl: f.destination });
     expect(f.destinationRequests - beforeObserve).toBe(1);
     expect(observed.textObservation.entries).not.toEqual(expect.arrayContaining([expect.objectContaining({ text: "Choose an item" })]));
-    await page.getByRole("button", { name: /Use text \+ area · Item added · item-result/ }).click();
+    await page.getByRole("radio", { name: /Item added · item-result/ }).check();
+    await button("Apply selected area").click();
     await expect(label("Step 3 search scope").locator("option:checked")).toHaveText("Saved area · item-result");
     await expect(label("Step 3 expected text")).toHaveValue("Item added");
 
+    await button("Expand step 2").click();
     await button("Rescan after step 2").click();
     await page.locator("#manual-element-observation-window").selectOption("3000");
     const rescan = await submit("discovery-two-page/discover", "Run and scan");
@@ -437,7 +440,7 @@ test("page-b-authoring-parity", async ({ page, browser, request }) => {
     const testTitle = "Page B authoring parity from New Test";
     await page.locator("#test-name").fill(testTitle);
     await page.locator("#base-url").fill(f.source);
-    await label("Saved flow to reuse").selectOption({ label: title + " · 2 pages" });
+    await label("Saved flow to reuse").selectOption({ label: title + " · 4 steps · 2 pages" });
     const draft = await submit("saved-flow-tests/draft", "Generate draft").then(response => response.json());
     expect(draft.definition.title).toBe(testTitle);
     expect(draft.flowSource.steps[0]).toMatchObject({ pageUrl: f.source, destinationUrl: f.destination });

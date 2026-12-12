@@ -116,13 +116,14 @@ export async function runMappedManualFlow(flow: ResolvedManualFlow, identity: Pi
   });
   return {
     schemaVersion: 1, testId: identity.id, title: identity.title, status: report.status, startedAt: report.startedAt,
+    ...(report.windowEvents && {windowEvents:report.windowEvents}),
     durationMs: report.durationMs, steps, error, artifacts: {}, evidenceErrors: [],
     ...(!transitions.length && { discoveryFlow: { url: flow.url, flowId: flow.flowId, flowRevision: flow.flowRevision, elementRevision: flow.elementRevision } }),
   };
 }
 
 export async function verifyManualDiscoveryFlow(flow: ResolvedManualFlow, browser?: Browser,
-  capture: { afterStepId?: string; refineStepId?: string; signal?: AbortSignal } = {}, continuation: readonly ResolvedManualFlow[] = []) {
+  capture: { afterStepId?: string; refineStepId?: string; areaPreview?: PreviewCapture; signal?: AbortSignal } = {}, continuation: readonly ResolvedManualFlow[] = []) {
   const { steps: source, title, ...snapshot } = flow;
   const destination = continuation.at(-1);
   const steps = [...source, ...continuation.flatMap(page => page.steps)];
@@ -143,6 +144,7 @@ export async function verifyManualDiscoveryFlow(flow: ResolvedManualFlow, browse
   });
   return { ...snapshot, ...(destination && { destinationUrl: destination.url, destinationElementRevision: destination.elementRevision }),
     status: observed ? "observed" : report.status === "passed" ? "passed" : "failed", durationMs: report.durationMs, setupError: report.error, steps: results,
+    ...(report.windowEvents && {windowEvents:report.windowEvents}),
     ...(textObservation && { textObservation }),
     passed: results.filter(step => step.status === "passed").length,
     failed: results.filter(step => step.status === "failed").length,

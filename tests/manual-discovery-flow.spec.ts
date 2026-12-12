@@ -471,6 +471,22 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await button("Flows").click();
     await expect(stepElement(2).locator("option:checked")).toHaveText("Task entry (Text field)");
     expect((await recall()).flows[0]).toEqual(edited);
+    const footer = page.locator(".manual-flow-footer-actions");
+    for (const theme of ["light","dark"]) {
+      await page.getByLabel("Appearance",{exact:true}).selectOption(theme);
+      for (const width of [1440,390]) {
+        await page.setViewportSize({width,height:900});
+        const remove = footer.getByRole("button",{name:"Delete flow"});
+        await expect(remove).toBeVisible();
+        const bounds = await remove.boundingBox();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+        const buttons = footer.locator("button:visible");
+        await buttons.nth((await buttons.count()) - 2).focus();
+        await page.keyboard.press("Tab");
+        await expect(remove).toBeFocused();
+      }
+    }
     await button("Delete flow").click();
     const deletion = page.getByRole("dialog", {name: "Delete flow", exact: true});
     await expect(deletion).toContainText(edited.name);

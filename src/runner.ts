@@ -25,6 +25,7 @@ import { makeExecutionTransition, type ExecutionTransition } from "./execution-t
 import { attachFlowDemoFile, clickReviewedButtonPosition, DiscoveryRunFailure, discoveryStepTimeout, fillNativeFlowValue, flowRunMessage, pinFlowTarget, reviewedTransitionEntry, restrictFlowPage, selectFlowOption, setFlowCheckbox, setFlowDisclosure, validateFlowNumber, type FlowTarget } from "./discovery-flow-run-policy.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
 import { canonicalDiscoveryPageURL } from "./discovery-element-store.js";
+import type { PreviewCapture } from "./discovery-element-previews.js";
 import { captureVisibleFlowText, observeFlowText, type DiscoveryTextObservation } from "./discovery-visible-text.js";
 import type { TextRegionLocator } from "./discovery-text-region.js";
 
@@ -97,6 +98,7 @@ type FlowTextCapture = {
   headingSteps?: ReadonlySet<string>;
   inspectStepId?: string;
   refineStepId?: string;
+  areaPreview?: PreviewCapture;
   signal?: AbortSignal;
   onResult?: (stepId: string, observation: DiscoveryTextObservation) => void;
   elementObservation?: { before: (page: Page) => Promise<void>; after: (page: Page) => Promise<void> };
@@ -313,7 +315,8 @@ async function executeTest(
           await flowPage.check();
           const readiness = action.expected.trim() && readinessWaitMs !== undefined ? { timeoutMs: readinessWaitMs, signal } : undefined;
           const { observation, matched, areaError } = await observeFlowText(page, before, timeout, action.expected || undefined,
-            independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!(independent && textCapture?.onResult && !region && !headingsOnly) }, readiness);
+            independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!(independent && textCapture?.onResult && !region && !headingsOnly) }, readiness,
+            authoring && textCapture?.areaPreview ? {url:flowPage.url(),capture:textCapture.areaPreview} : undefined);
           await flowPage.check();
           if (areaError) throw new DiscoveryRunFailure(areaError === "ambiguous" ? "textRegionAmbiguous" : "textRegionMissing");
           if (independent && observation.expectation && !authoring)
@@ -418,7 +421,9 @@ async function executeTest(
               signal?.throwIfAborted();
               await flowPage.check();
             }
-            const attachmentWaitMs = index > 1 ? Math.min(timeout, 1000) : 0;
+            // Client-rendered tables may attach their reviewed page-size select after navigation.
+            const openingSelect = index === 1 && action.kind === "select-option";
+            const attachmentWaitMs = openingSelect ? remainingStepTime() : index > 1 ? Math.min(timeout, 1000) : 0;
             const wait = targetTimeoutMs === undefined ? undefined : { deadline, timeoutMs: targetTimeoutMs, checkPage: flowPage.check, signal, waitForIdentity: readinessWaitMs !== undefined };
             if (flowTarget?.positionTarget) {
               if (action.kind !== "click" || transition) throw new DiscoveryRunFailure("positionChanged");
@@ -473,7 +478,11 @@ async function executeTest(
                 }
               }catch{/* Optional observation never changes the action. */}
             }
-            const click = (clickTimeout?: number) => (pinned ?? target).click({ timeout: clickTimeout ?? remainingTimeout?.() });
+            const click = async (clickTimeout?: number) => {
+              flowPage?.beginClick(step.id);
+              try { await (pinned ?? target).click({timeout:clickTimeout ?? remainingTimeout?.()}); }
+              finally { flowPage?.endClick(); }
+            };
             if (flowPage && flowTarget?.positionTarget) {
               if (!remainingTimeout) throw new DiscoveryRunFailure("positionChanged");
               await clickReviewedButtonPosition(page, flowTarget.positionTarget, flowPage.url(), remainingTimeout);
@@ -792,6 +801,8 @@ async function executeTest(
     }
     try {
       await flowPage?.settle();
+      const events = await flowPage?.windowEvidence();
+      if (events?.length) report.windowEvents = events;
       await context?.close();
     } catch (error) {
       report.evidenceErrors.push(`Context cleanup: ${message(error)}`);

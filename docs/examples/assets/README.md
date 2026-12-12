@@ -1,10 +1,10 @@
 # Examples screenshot capture register
 
-Only actual TestLattice UI captures belong here. Initial screenshots are pending; the written guides do not contain broken image placeholders or claim that mockups are current UI. Capture from the reviewed release candidate using a fresh workspace, synthetic values and the documented workflows.
+The bundled examples and the public Books walkthrough were captured on 11 December 2026 in fresh Chromium sessions using the v0.3.8 authoring candidate, the default dark theme and a 1440 × 1000 viewport. The images show crops of the relevant controls or execution results. The local sessions used synthetic values and the running review server.
 
 ## Capture plan
 
-| ID | File to create after capture | Required view |
+| ID | Capture path | Required view |
 | --- | --- | --- |
 | 01A | single-page/saved-elements.png | Task input and Add task saved |
 | 01B | single-page/flow.png | Complete three-step flow |
@@ -14,7 +14,7 @@ Only actual TestLattice UI captures belong here. Initial screenshots are pending
 | 02C | suite-pages/verified-arrival.png | Actual verified terminal arrival |
 | 03A | composition/reusable-flows.png | Saved flow selection |
 | 03B | composition/composed-flow.png | Two insertions, expanded steps and explicit assertion |
-| 03C | composition/suite-results.png | Actual suite results and corresponding History |
+| 03C | composition/suite-results.png and composition/history.png | Both approved tests passed and the matching History entry showed 2 / 2 |
 | 03D | composition/revision-review.png | Dependent flow update choices |
 | 03E | composition/transfer-review.png | Export or import manifest review |
 | 04A | text-verification/assertion.png | Expanded Find text controls |
@@ -30,4 +30,4 @@ Use consistent readable desktop sizing, one documented theme, purposeful crops, 
 
 For each image record actual capture version/commit, date, example ID, viewport/theme, independent outcome evidence where relevant and review status. Actual screenshots may be retained through later releases if still accurate; review does not imply replacement. Check every changed capture and link before release. If external access prevents capturing a public example, record the blocker and consult the release review rather than presenting a substitute as that site's UI.
 
-Initial exact guide execution and captures remain pending. The older [v0.3.0 demonstration](../../../README.md#watch-the-testlattice-v030-demo) is useful historical context, not a substitute for current screenshots.
+Bundled captures used the application at f49fdbd plus the authoring changes included in e4f78ba. The four bundled examples have been checked against their captured UI. The public Books captures (03A–03E) came from a complete UI run on candidate runtime 65a5797. Both approved tests passed, the separately saved wrong UPC failed verification, and the composed test was reviewed and approved in a fresh workspace after import. The [v0.3.0 demonstration](../../../README.md#watch-the-testlattice-v030-demo) is retained for historical context.

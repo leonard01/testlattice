@@ -2,6 +2,18 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.8] — Flow authoring and compatibility
+
+- Refine exact Find text assertions by reviewed area, with optional masked previews from the same observation.
+- Show instance-specific Find text values in nested flow summaries, including empty-value warnings, while preserving saved source revisions.
+- Search suite pages beside the element review. The saved-flow picker shows underlying steps and sequential page visits.
+- Add steps in a compact editor and accept or dismiss a suggested click on a reviewed control. Destination shortcuts support explicit continuation or scanning, and execution reports observed new windows.
+- List suggested clicks in saved order. When a saved link points to another suite page, choose a destination or explicitly stay on the current page before accepting a suggestion.
+- Move Delete flow beside Save flow and Verify with test run. Popup diagnostics identify the reviewed page and omit submitted query values.
+- Some placeholder and fragment links appear in Click suggestions. Verify rejects unsupported targets and skips dependent steps. Identical Books links in the breadcrumb and sidebar also remain ambiguous.
+- Improve discovery of initialized form controls, preserve reviewed table pagination through redraws, and handle a briefly disabled button after the preceding action.
+
+
 ## [0.3.7] — Suite pages and reusable flows
 
 - Create a suite from a starting page, review suggested links and choose which pages to add or scan. The active suite follows you through Discovery, Flows, execution and history.

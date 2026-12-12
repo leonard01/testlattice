@@ -331,6 +331,17 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     if (!("previewReviewId" in record)) return {payload, collectLinks, ...previewObservation()};
     return { payload, collectLinks, ...previewObservation(typeof previewReviewId === "string" ? previewReviewId : undefined, true) };
   }
+  function refinementEvidence(result: Awaited<ReturnType<typeof verifyManualDiscoveryFlow>>, observation: ReturnType<typeof flowPreviewInput>) {
+    const text = result.textObservation;
+    if (!text?.previewTargets) return result;
+    const {previewTargets, ...observed} = text;
+    const areas = previewTargets.map(target => ({key:target.key, id:randomUUID(), locator:{selector:target.selector}}));
+    const url = result.destinationUrl ?? result.url;
+    const {preview} = observation.evidence(url, areas);
+    return {...result, textObservation:{...observed, ...(preview && {areaPreview:{
+      url, observationId:preview.id, ids:Object.fromEntries(areas.filter(area => preview.elementIds.includes(area.id)).map(area => [area.key,area.id]))
+    }})}};
+  }
   const manualCredentials = createManualDiscoveryCredentialStore(savedDir, discoveryVaultKey);
   const manualFlows = createManualDiscoveryFlowStore(savedDir, discoveryElements, manualCredentials, manualCredentialDiscovery);
   const twoPage = createTwoPageDiscovery(savedDir, manualFlows, discoveryElements, suppliedBrowser);
@@ -1421,9 +1432,10 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
                 res.once("close", cancel);
                 try {
                   if (manualFlowAction === "refine") {
-                    const { flow, stepId } = await manualFlows.prepareRefinement(body);
-                    const result = await verifyManualDiscoveryFlow(flow, suppliedBrowser, { refineStepId: stepId, signal: controller.signal });
-                    if (!controller.signal.aborted) json(res, 200, result);
+                    const observation = flowPreviewInput(body);
+                    const { flow, stepId } = await manualFlows.prepareRefinement(observation.payload);
+                    const result = await verifyManualDiscoveryFlow(flow, suppliedBrowser, { refineStepId: stepId, signal: controller.signal, areaPreview: observation.capture });
+                    if (!controller.signal.aborted) json(res, 200, refinementEvidence(result, observation));
                   } else {
                     const observation = flowPreviewInput(body);
                     const { flow, catalog, workingPrefix, windowMs } = await manualFlows.prepareElementObservation(observation.payload);
@@ -1529,7 +1541,11 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
                 const data = observation.payload as { destination?: unknown } | undefined;
                 return { ...result, ...observation.evidence(typeof data?.destination === "string" && !controller.signal.aborted
                   ? canonicalDiscoveryPageURL(data.destination) : undefined, result.elements) };
-              })() : twoPageAction === "refine" ? await twoPage.refine(body, controller.signal) : await (async () => {
+              })() : twoPageAction === "refine" ? await (async () => {
+                const observation = flowPreviewInput(body);
+                const result = await twoPage.refine(observation.payload, controller.signal, observation.capture);
+                return refinementEvidence(result, observation);
+              })() : await (async () => {
                 const { flow, destination, continuation, title } = await twoPage.resolve(body);
                 return runMappedManualFlow(flow, { id: destination.flowId, title, version: 1 },
                   suppliedBrowser, undefined, { signal: controller.signal }, continuation);

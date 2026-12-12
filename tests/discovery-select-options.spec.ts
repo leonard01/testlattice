@@ -124,7 +124,7 @@ test("observed dropdown options are reviewed metadata and the approved run uses 
     await button("New Test").click();
     await page.locator("#base-url").fill(url);
     await page.locator("#test-name").fill("Approved native choice");
-    await field("Saved flow to reuse").selectOption({ label: "Native choice regression" });
+    await field("Saved flow to reuse").selectOption({ label: "Native choice regression · 3 steps · 1 page" });
     await button("Generate draft").click();
     await button("Approve all steps").click();
     const { id } = await clickAndRead("Save Test", "/saved-flow-tests/approve");

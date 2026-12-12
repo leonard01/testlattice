@@ -77,7 +77,7 @@ test("runs exact ordinary and signed-flow suite members and retains their histor
     await page.getByRole("textbox", { name: "Test name (required)", exact: true }).fill("Details saved case");
     await page.getByRole("textbox", { name: "Application URL (required)", exact: true }).fill(detailsUrl);
     await expect(page.locator("#new-test-suite")).toHaveValue("");
-    await page.getByLabel("Saved flow to reuse", { exact: true }).selectOption({ label: "Details action" });
+    await page.getByLabel("Saved flow to reuse", { exact: true }).selectOption({ label: "Details action · 2 steps · 1 page" });
     await button("Generate draft").click();
     await page.locator("#approve-test-suite").selectOption(suiteId);
     await button("Approve all steps").click();

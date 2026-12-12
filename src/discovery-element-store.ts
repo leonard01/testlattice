@@ -34,7 +34,7 @@ const savedElement = z.object({
     .refine(value => canonicalDiscoveryPageURL(value) === value), elementId: uuid }).strict().optional(),
   credentialField: z.literal("username").optional(),
   locator: z.object({ strategy: z.literal("css"), matches: z.literal(1), selector: z.string().max(1024)
-    .regex(/^html(?: > (?:[a-z][a-z0-9-]*:nth-of-type|:nth-child)\([1-9][0-9]*\))+$/) }).strict(),
+    .regex(/^(?:html(?: > (?:[a-z][a-z0-9-]*:nth-of-type|:nth-child)\([1-9][0-9]*\))+|button\[aria-controls="[A-Za-z][A-Za-z0-9_-]{0,47}"\]\[aria-label="(?:First|Previous|Next|Last)"\])$/) }).strict(),
   actions: z.array(z.string()).min(1).max(2), observedAt: z.string().datetime(),
 }).strict().refine(element => {
   const actions = discoveryElementActions[element.type];

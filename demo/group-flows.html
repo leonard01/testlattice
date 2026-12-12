@@ -10,7 +10,7 @@
     ><select id="gf-suite"></select>
     <label for="gf-flow">Saved group flow</label
     ><select id="gf-flow"></select>
-    <label for="gf-name">Flow name</label><input id="gf-name" maxlength="120" />
+    <label for="gf-name">Flow name</label><input id="gf-name" type="text" maxlength="120" />
     <ol id="gf-steps" aria-label="Flow steps"></ol>
     <button type="button" id="gf-extract" class="secondary">Save selected steps as flow</button>
     <details id="gf-step-editor">
@@ -18,12 +18,19 @@
       <div class="gf-step-fields">
         <label for="gf-page">Page for the next step</label
         ><select id="gf-page"></select>
+        <div id="gf-suggestion" hidden>
+          <label for="gf-suggested-target">Suggested click</label>
+          <select id="gf-suggested-target"></select>
+          <button type="button" id="gf-accept">Accept step</button>
+          <button type="button" id="gf-dismiss" class="secondary">Dismiss</button>
+        </div>
         <label for="gf-element">Saved element</label
         ><select id="gf-element"></select>
         <label for="gf-action">Interaction</label
         ><select id="gf-action"></select>
-        <label id="gf-value-label" for="gf-value">Value</label><input id="gf-value" maxlength="500" />
+        <label id="gf-value-label" for="gf-value">Value</label><input id="gf-value" type="text" maxlength="500" />
         <button type="button" id="gf-add-step" disabled>Insert step</button>
+        <button type="button" class="secondary" id="gf-cancel-step">Cancel</button>
       </div>
     </details>
     <input id="gf-search" type="search" aria-label="Search saved flows" placeholder="Search saved flows" />

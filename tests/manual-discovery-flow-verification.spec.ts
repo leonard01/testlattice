@@ -950,7 +950,7 @@ test("Find text offers explicit text and area choices for an unsaved working ass
     await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(stored.flows[0].id);
     await button("Expand all").click();
-    const run = button("Run preceding steps and find text");
+    const run = button("Refine search");
     const panel = page.getByRole("region", { name: "Fresh authoring observation" });
     const expected = page.getByLabel("Step 1 expected text", { exact: true });
     const scope = page.getByRole("combobox", { name: "Step 1 search scope", exact: true });
@@ -963,12 +963,16 @@ test("Find text offers explicit text and area choices for an unsaved working ass
       expect(response.ok()).toBe(true);
     };
     await inspect();
-    await panel.getByRole("button", { name: "Use text only · Tasks", exact: true }).click();
+    await expect(panel.getByRole("button", {name:"Use text only · Tasks",exact:true})).toHaveCount(0);
+    await panel.getByRole("button",{name:"Close observation"}).click();
     await expect(page.getByText('Verify "Tasks" is visible in Notifications.')).toBeVisible();
     await expected.fill("Missing task");
     await inspect();
     await expect(panel.getByRole("status")).toHaveText("No matching visible text found in this observation.");
-    await panel.getByRole("button", { name: "Choose area · task-area · Region", exact: true }).click();
+    const inventory = panel.locator("details").filter({has:page.getByText("Choose a search area",{exact:true})});
+    if (!await inventory.evaluate(el => (el as HTMLDetailsElement).open)) await inventory.locator("summary").click();
+    await inventory.getByRole("radio", { name: "task-area · Region", exact: true }).check();
+    await panel.getByRole("button",{name:"Apply selected area"}).click();
     await expect(expected).toHaveValue("Missing task");
     await expect(page.getByText('Verify "Missing task" is visible in task-area.')).toBeVisible();
     await scope.selectOption({ label: "Whole page" });
@@ -986,34 +990,44 @@ test("partial whole-page text evidence leads to an explicit bounded search area"
     const saved = await f.save([f.step("textbox1", "fill", expected), f.step("button1", "click"),
       { id: randomUUID(), action: "find-text", value: expected }]);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
+    async function verifyInEditor() {
+      const [response] = await Promise.all([
+        page.waitForResponse(reply => reply.url().endsWith("/manual-discovery-flows/verify")),
+        button("Verify with test run").click(),
+      ]);
+      expect(response.ok()).toBe(true);
+    }
     await page.goto(f.reviewURL);
     await button("Discovery").click();
     await button("Flows").click();
     await page.getByLabel("Flow page URL", { exact: true }).fill(f.url);
     await button("Create/Edit Flows").click();
     await page.getByLabel("Saved flow", { exact: true }).selectOption(saved.flows[0].id);
-    await button("Verify with test run").click();
+    await verifyInEditor();
     const results = page.getByRole("region", { name: "Latest test run · Failed" }).getByRole("list", { name: "Verification steps" });
     await expect(results.getByText("Search scope · Whole page", { exact: true })).toBeVisible();
     await expect(results.getByText(/exceeded the visible text capture limit/)).toBeVisible();
 
     const contexts = f.contexts();
     await results.getByRole("button", { name: "Review search area", exact: true }).click();
-    const replay = button("Run preceding steps and find text");
+    const replay = button("Refine search");
     await expect(replay).toBeFocused();
     expect(f.contexts()).toBe(contexts);
     await replay.click();
     const panel = page.getByRole("region", { name: "Fresh authoring observation" });
     await expect(panel.getByRole("status")).toContainText("Choose a search area");
-    await panel.getByRole("button", { name: "Choose area · task-area · Region", exact: true }).click();
+    const inventory = panel.locator("details").filter({has:page.getByText("Choose a search area",{exact:true})});
+    if (!await inventory.evaluate(el => (el as HTMLDetailsElement).open)) await inventory.locator("summary").click();
+    await inventory.getByRole("radio", { name: "task-area · Region", exact: true }).check();
+    await panel.getByRole("button",{name:"Apply selected area"}).click();
     await expect(page.getByLabel("Step 3 expected text", { exact: true })).toHaveValue(expected);
     await expect(page.getByLabel("Step 3 search scope", { exact: true }).locator("option:checked")).toHaveText("Saved area · task-area");
     await button("Save flow").click();
-    await button("Verify with test run").click();
+    await verifyInEditor();
     const passed = page.getByRole("region", { name: "Latest test run · Passed" });
     await expect(passed).toContainText("3 passed · 0 failed");
     f.variant("toast-only");
-    await button("Verify with test run").click();
+    await verifyInEditor();
     await expect(results.getByText("Search scope · Saved area · task-area", { exact: true })).toBeVisible();
     await expect(results.getByText(/expected text was not visible/)).toBeVisible();
     expect(f.counts().providerCalls).toBe(0);
@@ -1043,7 +1057,7 @@ test("Find text keeps its editor and observation within the narrow flow viewport
     const other = page.getByRole("region", { name: "Step 4 · Find text", exact: true });
     const expected = edited.getByLabel("Step 3 expected text", { exact: true });
     const scope = edited.getByLabel("Step 3 search scope", { exact: true });
-    const replay = edited.getByRole("button", { name: "Run preceding steps and find text", exact: true });
+    const replay = edited.getByRole("button", { name: "Refine search", exact: true });
     const panel = edited.getByRole("region", { name: "Fresh authoring observation", exact: true });
     await expect(edited).toBeVisible();
     await expect(panel).toBeHidden();
@@ -1064,18 +1078,24 @@ test("Find text keeps its editor and observation within the narrow flow viewport
     await expected.focus();
     await page.keyboard.press("Tab");
     await expect(scope).toBeFocused();
+    await edited.getByRole("checkbox",{name:/Capture area previews/}).check();
     await replay.focus();
     await page.keyboard.press("Enter");
     await expect(panel.getByRole("heading", { name: "Fresh authoring observation" })).toBeFocused();
     await expect(panel.getByRole("status")).toHaveText("2 exact matches observed.");
     await expect(panel.getByText(value, { exact: true })).toHaveCount(1);
     await expect(other.getByRole("region", { name: "Fresh authoring observation" })).toHaveCount(0);
-    const choice = panel.getByRole("button", { name: `Use text + area · ${value} · Tasks · List`, exact: true });
+    const choice = panel.getByRole("radio", { name: `${value} · Tasks · List`, exact: true });
+    await panel.getByRole("button",{name:"Preview area · Tasks",exact:true}).click();
+    await expect(panel.getByRole("img",{name:"Observed area · Tasks"})).toBeVisible();
+    await panel.getByRole("button",{name:"Close preview"}).click();
+    await expect(scope.locator("option:checked")).toHaveText("Whole page");
     const choiceBounds = await choice.boundingBox();
     expect(choiceBounds?.x).toBeGreaterThanOrEqual(bounds!.x);
     expect(choiceBounds!.x + choiceBounds!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
     await choice.focus();
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    await panel.getByRole("button",{name:"Apply selected area"}).click();
     await expect(expected).toBeFocused();
     await expect(scope.locator("option:checked")).toHaveText("Saved area · Tasks");
     await expect(panel).toBeHidden();
@@ -1874,6 +1894,7 @@ test("verification pins saved definitions and stops safely on failure or navigat
       expect(result, variant).toMatchObject({ status: "failed", passed: 1, failed: 1, notExecuted: 1 });
       expect(result.steps.map((step: { status: string }) => step.status)).toEqual(["passed", "failed", "not-executed"]);
       expect(result.steps[1].reason).toMatch(reason);
+      if (variant === "popup") expect(result.windowEvents).toContainEqual(expect.objectContaining({sourceUrl:f.url,stepId:click.id,closedByRunner:expect.any(Boolean)}));
       expect(f.events).toEqual(["input:Synthetic value"]);
       expect(f.visits).toEqual(["/flow"]);
     }
@@ -1946,10 +1967,10 @@ test("New Test reviews one exact-URL saved flow, saves an approved copy and runs
     await page.locator("#requirements").fill("Unrelated instructions to keep for the other generation methods.");
     await page.getByLabel("Generate with").selectOption("saved-flow");
     await expect(page.getByLabel("Application URL")).toHaveCount(1);
-    await expect(choose.locator("option")).toHaveText(["Select a saved flow", "Other page flow"]);
-    await choose.selectOption({ label: "Other page flow" });
+    await expect(choose.locator("option")).toHaveText(["Select a saved flow", "Other page flow · 1 step · 1 page"]);
+    await choose.selectOption({ label: "Other page flow · 1 step · 1 page" });
     await url.fill(f.url);
-    await expect(choose.locator("option")).toHaveText(["Select a saved flow", "Task workflow", "Unselected workflow"]);
+    await expect(choose.locator("option")).toHaveText(["Select a saved flow", "Task workflow · 5 steps · 1 page", "Unselected workflow · 1 step · 1 page"]);
     await expect(choose).toHaveValue("");
     await expect(button("Generate draft")).toBeDisabled();
     await expect(page.locator("#requirements")).toBeHidden();

@@ -2,15 +2,15 @@
 
 **Discover elements. Build reusable flows. Run approved tests. Investigate results.**
 
-TestLattice v0.3.7 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
+TestLattice v0.3.8 is a local, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
 
 **No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
 
-[Examples and walkthroughs](docs/examples/README.md) · [Books to Scrape walkthrough](#walkthrough-a-three-page-books-to-scrape-test) · [Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Local task-list tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md#037--suite-pages-and-reusable-flows)
+[Examples and walkthroughs](docs/examples/README.md) · [Books to Scrape walkthrough](#walkthrough-a-three-page-books-to-scrape-test) · [Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Local task-list tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md)
 
 > TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
 
-See [Suite pages, reusable flows and workspace transfer](docs/group-flows-and-transfer.md) for the new 0.3.7 workflow.
+See [Suite pages, reusable flows and workspace transfer](docs/group-flows-and-transfer.md) for the v0.3.7 workflow. The [v0.3.8 walkthroughs](docs/examples/README.md) show the updated authoring controls.
 
 ## Walkthrough: a three-page Books to Scrape test
 
@@ -72,7 +72,7 @@ When editing a reused flow, review its consumers in the save dialog. Choose **Up
 
 In **Test Management**, use the import/export controls to transfer selected authoring assets or a workspace bundle offline. Saved dependencies travel with the export; execution history, credentials and cookies do not. Review test data before sharing.
 
-See [Suite pages, reusable flows and workspace transfer](docs/group-flows-and-transfer.md) and the [bundled suite-page walkthrough](docs/manual-testing/v0.3.7-suite-pages.md). This compact example illustrates the v0.3.7 workflow; live availability, page contents and usable target identities can vary.
+See the [illustrated Books guide](docs/examples/03-reusable-flows.md) for screenshots, the deliberate assertion failure and the transfer review. Live availability, page contents and usable target identities can vary.
 
 ## Watch the TestLattice v0.3.0 demo
 
@@ -82,12 +82,13 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What you can do in v0.3.7 |
+| Area | What is available in v0.3.8 |
 | --- | --- |
 | **Discovery** | Create named Test Suites from a starting page, discover suggested linked pages, choose pages to scan, filter found controls, review optional redacted previews and save controls in separate batches. |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
 | **Discovery — Flows** | Build single- or multi-page flows using saved controls from suite pages. Verify actual destinations in one run; refine exact text assertions and review scope. |
 | **Reusable flow composition** | Insert saved flows alongside individual steps, inspect pinned revisions, verify the composed journey and control which dependent flows receive later edits. |
+| **Experimental Click suggestions** | While adding a Flow step, review a suggested eligible saved Click target, choose another saved target or dismiss the suggestion without changing the draft. A suggestion is advisory, not an executed or approved step. |
 | **Flow verification** | Execute a saved flow directly from Discovery, inspect step outcomes, correct the flow and verify again. |
 | **New Test** | Select a saved flow by suite or starting URL, review its resolved steps, approve and save a fixed test snapshot without AI. |
 | **Test Management** | Manage named suites, pages and reusable flows; move approved tests while retaining historical runs. |
@@ -249,7 +250,7 @@ Create a separate flow using the same controls and values, but change the final 
 
 1. With `npm run start:demo` running, scan `http://127.0.0.1:3201/text-areas` in **Discovery → Elements**. Save the **Task** field and **Add task** button with recognisable names.
 2. In **Flows**, open the scanned page and create a flow that enters `Review report` in the task field and clicks **Add task**. Add **Visible page text → Find text** and enter `Review report` in **Expected text**.
-3. Click **Run preceding steps and find text**. This opens a fresh browser session and can repeat the side effects of the preceding steps. In the resulting **Tasks** row, click **Use text + area**.
+3. Click **Refine search**. This opens a fresh browser session and can repeat the side effects of the preceding steps. Select the **Tasks** area for the exact match and choose **Apply selected area**. Optional area previews use the same observation when capture is enabled.
 4. Confirm **Search scope** shows **Saved area · Tasks**. Click **Save flow**, then **Verify with test run**. Expect one exact match within that scope. **Review assertion** returns focus to the editor.
 
 ### Discover controls that appear after a step
@@ -293,11 +294,12 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 - **Reviewed multi-page Discovery.** Reviewed visits and revisits use one Chromium session within the flow budget. Ordinary in-suite transitions are verified against the next step's expected page. Unreviewed or wrong destinations and ambiguous identities stop execution. Saved flow insertion and controlled revision propagation are available; the graphical builder is still planned.
 - **Bounded DOM observations.** Initial scans show existing controls. Use **Rescan** after a reviewed flow prefix to find changes on the reached page. Query and fragment URLs have save and recall restrictions.
 - **Supported interactions only:** custom widgets, frames, shadow DOM and complex browser interactions are not comprehensively supported. Credential and sensitive forms are restricted. Dedicated authentication and advanced application memory are disabled.
+- **Experimental Click suggestions:** proposed actions use reviewed saved controls, but availability in the authoring picker does not guarantee the runner can execute every link or custom control. In particular, some fragment-only anchors and script-driven links may be rejected by runner identity/navigation safeguards. Review failed or skipped verification steps rather than treating a suggested Click as proof that an action was supported. Verification-text suggestions and automatic observation policies are not part of v0.3.8.
 - **Human-controlled expectations:** AI-generated drafts require review. No guarantee of live-model quality. A passing test does not establish requirement completeness or backend correctness. Screenshots/traces are available on some execution paths, not all.
 - **Local Chromium POC:** no API, mobile or load testing, manual interaction recorder or graphical test builder yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
 - **History retention.** Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
-See the [v0.3.7 release notes](CHANGELOG.md#037--suite-pages-and-reusable-flows) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+See the [v0.3.8 release notes](CHANGELOG.md) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
 
 ## What's next
 
@@ -305,9 +307,9 @@ Small, independently validated releases expand the complete test lifecycle:
 
 | Stage | Planned capability |
 | --- | --- |
-| v0.3.7 (current) | Unified suite pages, reusable flows, reviewed navigation and offline workspace transfer |
-| v0.3.8 (planned) | Authoring usability, text verification refinements, suggestions POC and focused compatibility fixes |
-| v0.3.9 (planned) | Make modular flow components clear and validate composition before graphical authoring |
+| v0.3.7 | Unified suite pages, reusable flows, reviewed navigation and offline workspace transfer |
+| v0.3.8 (current) | Authoring usability, text verification refinements, experimental Click suggestions and focused compatibility fixes |
+| v0.3.9 (planned) | Make reusable flow components clearer; prototype optional verification-text suggestions and user-authorised scans for updated text |
 | v0.4.0 | Basic graphical test builder and dependable composition; target at least 95% eligible website compatibility and functional testability on a defined benchmark |
 | Around stable composition — number unassigned | Reviewed deterministic sign-in using configured accounts and secure credential references |
 | Early v0.4.x — numbers unassigned | Experimental manual interaction recording into ordinary saved flows, with graphical authoring and execution/results improvements in separate increments |
@@ -340,7 +342,9 @@ npm run test:smoke
 npm test
 ```
 
-The v0.3.1 release candidate passed 424 unit tests, 20 smoke tests, and 442 browser and runner tests. These tests use controlled fixtures and exercise application behavior without live AI.
+The deterministic checks use controlled fixtures. Run them with the commands above to validate this release locally.
+
+
 
 Local regression concurrency can be selected with `npm run test:low-spec`, `npm run test:parallel` or `npm run test:performance`. Run history is retained under `regression-history/`.
 

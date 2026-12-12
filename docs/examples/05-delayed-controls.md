@@ -1,6 +1,6 @@
 # 05 — Delayed controls and Rescan
 
-**Environment:** Bundled · **Interface:** v0.3.7 · **Scope:** dynamic element Discovery and execution waits · **Last execution of this exact guide:** pending
+**Environment:** Bundled · **Interface:** v0.3.8 development candidate · **Scope:** dynamic element Discovery and execution waits · **Candidate check:** 11 December 2026
 
 ## Goal
 
@@ -30,4 +30,12 @@ Check the observation window, exact reviewed target, timing precedence and actua
 
 ## Screenshots
 
-Initial actual UI captures pending: 05A — Rescan prefix and observation window; 05B — discovered Additional note; 05C — configured flow timing and verification. See [capture register](assets/README.md) and [README delayed-control tutorial](../../README.md#discover-controls-that-appear-after-a-step).
+The independent fixture observer saw Discovery example in Additional note during Verify and approved execution.
+
+![One-click prefix and five-second observation window](assets/delayed-controls/rescan.png)
+
+![Additional note discovered after the reveal](assets/delayed-controls/new-control.png)
+
+![Five-second maximum wait on the reveal step](assets/delayed-controls/timing.png)
+
+![Both steps passed in Verify](assets/delayed-controls/timing-result.png)

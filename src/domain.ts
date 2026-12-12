@@ -50,7 +50,14 @@ export interface StepResult {
   /** Transient failure-time element evidence is available to the current caller. */
   elementSearchAvailable?: boolean;
 }
+export interface FlowWindowEvent {
+  sourceUrl?: string;
+  stepId?: string;
+  reachedUrl?: string;
+  closedByRunner: boolean;
+}
 export interface RunReport {
+  windowEvents?: FlowWindowEvent[];
   schemaVersion: 1;
   testId: string | null;
   title: string | null;

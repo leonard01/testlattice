@@ -811,6 +811,11 @@
     #test-design-issues { margin:12px 0; padding:12px 14px; border:1px solid var(--ui-control-border); border-radius:9px; background:var(--ui-raised); }
     #test-design-issues-summary { cursor:pointer; font-weight:650; color:var(--ui-link); }
     @media(max-width:620px) { .workspace :is(section,.run-trends) { padding:16px; } .workspace .catalog-heading { gap:8px; } }
+    #review-page-picker { position:sticky; top:0; z-index:3; background:var(--ui-surface); padding:.45rem .65rem; border:1px solid var(--ui-control-border); border-radius:var(--ui-radius); }
+    #review-page-picker summary { cursor:pointer; overflow-wrap:anywhere; }
+    #review-page-picker [role=group] { display:grid; max-height:32vh; overflow:auto; }
+    #review-page-picker button { text-align:left; overflow-wrap:anywhere; }
+    #gf-suggestion { grid-column:1/-1; }
     #gf-editor { width:min(55rem,calc(100% - 2rem)); max-height:85vh; box-sizing:border-box;
       border:1px solid var(--ui-border); border-radius:var(--ui-radius); background:var(--ui-surface); color:var(--ui-text); }
     #gf-editor::backdrop { background:#10243ca8; }
@@ -992,6 +997,11 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             <p id="element-group-status" role="status"></p>
           </section>
           <div id="element-page-review" class="discovery-page-review">
+            <details id="review-page-picker" hidden>
+              <summary>Current suite page</summary>
+              <input type="search" aria-label="Filter review pages" autocomplete="off">
+              <div role="group" aria-label="Choose suite page"></div>
+            </details>
             <div id="element-group-page-header" hidden>
               <div id="element-group-page-context" hidden>
                 <h3 id="element-group-page-name" tabindex="-1"></h3>
@@ -1349,7 +1359,6 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <button type="button" id="manual-flow-add" class="secondary">Add step</button>
                 <button type="button" id="manual-flow-switch" class="secondary" aria-describedby="manual-flow-switch-help">Switch page</button>
               </div>
-              <button type="button" id="manual-flow-delete" class="danger" hidden>Delete flow</button>
             </div>
             <p id="manual-flow-switch-help" class="muted" hidden></p>
             <div class="manual-flow-footer">
@@ -1364,6 +1373,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <button type="button" id="manual-flow-save" aria-describedby="manual-flow-save-status manual-flow-verify-help">Save flow</button>
                 <button type="button" id="manual-flow-verify" class="secondary" aria-describedby="manual-flow-verify-help" disabled>Verify with test run</button>
                 <button type="button" id="manual-flow-review-journey" class="secondary" hidden>Review test</button>
+                <button type="button" id="manual-flow-delete" class="danger" hidden>Delete flow</button>
               </div>
             </div>
           </div>
@@ -2674,6 +2684,7 @@ const elementImageDialog = $("element-image-preview");
           ? "Original instructions unavailable for this older saved test."
           : originalInstructions;
     }
+    let authoringGroupCatalogue;
     let suiteCatalogue = { revision: null, suites: [] };
     let suiteCatalogueReady = false;
     let activeSuiteId = sessionStorage.getItem("active-test-suite") || "";
@@ -4630,8 +4641,9 @@ const elementImageDialog = $("element-image-preview");
           }));
           newTestFlows = { url, suiteId, flows };
           for (const flow of flows) select.append(new Option(flow.name +
-            (flow.destinationUrl ? ` · ${flow.pageCount ?? 2} pages` : flow.journeyUnavailable ? " · Review in Discovery" : "") +
-            (suiteId ? " · " + new URL(flow.url).pathname : ""), flow.key));
+            (flow.journeyUnavailable ? " · Review in Discovery" :
+              ` · ${flow.stepCount} ${flow.stepCount === 1 ? "step" : "steps"} · ${flow.pageCount} ${flow.pageCount === 1 ? "page" : "pages"}`) +
+            (suiteId ? " · " + new URL(flow.url).pathname + new URL(flow.url).search : ""), flow.key));
           select.disabled = !flows.length;
           if (flows.some(flow => flow.key === previous)) { select.value = previous; useSelectedFlowUrl(); }
           status.textContent = manualCredentialDiscoveryEnabled && result.credentialFlowsExcluded
@@ -5425,6 +5437,7 @@ const elementImageDialog = $("element-image-preview");
       prepareRunReportExport(result);
       $("run-totals").textContent = report ? passed + " passed, " + skipped + (savedFlow ? " not executed; " : " skipped; ") +
         reportedSteps.length + " steps reported; " + (report.durationMs / 1000).toFixed(1) + " seconds" : "No steps recorded.";
+      if (report?.windowEvents?.length) $("run-totals").append(" " + describeFlowWindows(report));
       const metrics = $("run-metrics");
       metrics.replaceChildren();
       const failed = reportedSteps.filter(s=>s.status==="execution-error" || s.status==="assertion-failed").length;
@@ -8284,9 +8297,44 @@ const elementImageDialog = $("element-image-preview");
       suiteSearch.oninput = () => { suitePageIndex = 0; renderGroupPages(); };
       $("suite-page-prev").onclick = () => { suitePageIndex--; renderGroupPages(); };
       $("suite-page-next").onclick = () => { suitePageIndex++; renderGroupPages(); };
+      const reviewPicker = $("review-page-picker"), reviewQuery = reviewPicker.querySelector("input");
+      const reviewSummary = reviewPicker.querySelector("summary"), reviewChoices = reviewPicker.querySelector("[role=group]");
+      function reviewPageOptions() {
+        const group = groupSelected(), term = reviewQuery.value.toLowerCase().trim();
+        const rows = (group?.pages ?? []).filter(p => (pageName(p) + " " + p.url).toLowerCase().includes(term));
+        reviewChoices.replaceChildren(...rows.map(page => {
+          const url = new URL(page.url);
+          const button = make("button", pageName(page) + " · " + url.pathname + url.search, "secondary");
+          button.type = "button";
+          if (page.url === activeGroupPage?.url) button.setAttribute("aria-current","page");
+          button.onclick = async () => {
+            if (busy || groupRunning) return;
+            const headerBottom = reviewPicker.getBoundingClientRect().bottom;
+            const savedSection = !savedResults.hidden && savedResults.getBoundingClientRect().bottom > headerBottom &&
+              savedResults.getBoundingClientRect().top < window.innerHeight;
+            reviewPicker.open = false;
+            await openGroupPage(group.id, page.url);
+            const section = savedSection && !savedResults.hidden ? savedResults : scanResults;
+            if (!section.hidden) section.scrollIntoView({block:"nearest"});
+            reviewSummary.focus({preventScroll:true});
+          };
+          return button;
+        }));
+        if (!rows.length) reviewChoices.textContent = "No matching suite pages";
+      }
+      reviewQuery.oninput = reviewPageOptions;
+      reviewPicker.ontoggle = () => {
+        if (reviewPicker.open) { reviewQuery.value = ""; reviewPageOptions(); reviewQuery.focus(); }
+      };
+      reviewPicker.onkeydown = event => {
+        if (event.key === "Escape") { reviewPicker.open = false; reviewSummary.focus(); }
+      };
       function renderGroupPages() {
         const group = groupSelected(), pages = group?.pages ?? [];
         const active = pages.find(page => activeGroupPage?.groupId === group.id && activeGroupPage.url === page.url);
+        reviewPicker.hidden = !groupMode || !active;
+        reviewSummary.textContent = active ? "Current suite page · " + pageName(active) : "Choose suite page";
+        if (reviewPicker.open) reviewPageOptions();
         const statuses = { observed:"Scanned", partial:"Partial", blocked:"Blocked", unavailable:"Failed" };
         const pageStatus = page => page.scanState ?? groupScanStates.get(pageKey(group.id,page.url)) ?? statuses[page.status] ?? "Not scanned";
         if (suitePageGroup !== group?.id || pages.length <= pagesPerView) {
@@ -8352,7 +8400,7 @@ const elementImageDialog = $("element-image-preview");
         updateGroupControls();
       }
       function showGroups(result, selectedId = groupControls.select.value) {
-        groupCatalogue = result;
+        groupCatalogue = authoringGroupCatalogue = result;
         groupControls.select.replaceChildren(new Option("Choose a group", ""), ...groupsForSuite().map(item => new Option(pageGroupLabel(item,groupsForSuite()), item.id)));
         const available = groupsForSuite();
         groupControls.select.value = available.some(item => item.id === selectedId) ? selectedId : activeSuiteId && available.length === 1 ? available[0].id : "";
@@ -8772,6 +8820,7 @@ const elementImageDialog = $("element-image-preview");
       async function setGroupMode(enabled, refreshSuites = false) {
         if (busy || groupMode === enabled) return;
         groupMode = enabled;
+        if (!enabled) { reviewPicker.hidden = true; reviewPicker.open = false; }
         groupLayout.toggleAttribute("data-group-mode", enabled);
         groupControls.section.hidden = $("element-group-page-header").hidden = !enabled;
         $("element-scan-form").hidden = enabled;
@@ -9449,6 +9498,119 @@ const elementImageDialog = $("element-image-preview");
         }
       };
     })();
+    function destinationShortcuts({catalogue, groupId, source, fingerprint, reached, hasControls, onContinue, onUpdate}) {
+      const box = make("div",null,"actions");
+      const group = catalogue?.groups.find(g => g.id === groupId), member = group?.pages.find(p => p.url === source);
+      if (!member) return box;
+      const choices = new Map(group.pages.map(p => [p.url,p]));
+      for (const p of member.suggestedPages ?? []) if (!choices.has(p.url)) choices.set(p.url,p);
+      const eligible = url => {
+        try { const u = new URL(url); return u.href === url && u.origin === new URL(source).origin &&
+          !u.username && !u.password && !/[?#]/.test(url) && url !== source; } catch { return false; }
+      };
+      const label = page => page.label || new URL(page.url).pathname;
+      const note = make("span"); note.setAttribute("role","status");
+      async function choose(page, operation) {
+        if (!box.isConnected || box.dataset.busy) return;
+        box.dataset.busy = "true";
+        for (const control of box.querySelectorAll("button,select,input")) control.disabled = true;
+        const post = (op,body) => requestJSON("/api/discovery-url-groups/" + op, {method:"POST",
+          headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+        try {
+          if (operation === "add") {
+            const pages = group.pages.map(({url,label,startingPage}) => ({url,label,startingPage}));
+            const result = await post("save",{groupId,expectedRevision:catalogue.revision,name:group.name,
+              pages:[...pages,{url:page.url,label:page.label,startingPage:false}]});
+            onUpdate(result);
+          }
+          if (operation === "scan") {
+            note.textContent = "Scanning " + label(page) + "…";
+            const result = await post("scan",{groupId,url:page.url});
+            onUpdate(result.catalogue);
+            if (!result.report.requestedPageMatched || !["partial","observed"].includes(result.report.status))
+              throw Error(result.report.limitations?.[0] || "The selected page could not be scanned.");
+          }
+          if (box.isConnected) await onContinue(page.url);
+        } catch (error) { note.textContent = error.message || "Could not continue. Try again."; }
+        finally {
+          delete box.dataset.busy;
+          for (const control of box.querySelectorAll("button,select,input")) control.disabled = false;
+        }
+      }
+      const recommended = make("span");
+      box.append(recommended);
+      let observedPage;
+      // Keep the source suggestion hidden while the saved destination fingerprint is resolved.
+      let deferred = Boolean(fingerprint && crypto.subtle), binding;
+      const stay = make("button", "Stay on " + label(member), "secondary");
+      stay.type = "button";
+      stay.hidden = true;
+      function updateSuggestion() {
+        if (binding && box.isConnected) binding.node.hidden = !binding.eligible || (deferred && binding.page === source);
+      }
+      box.bindSuggestion = (page, node, eligible) => {
+        binding = {page, node, eligible};
+        updateSuggestion();
+      };
+      stay.onclick = () => {
+        deferred = false;
+        stay.hidden = true;
+        updateSuggestion();
+      };
+      function proposal(page, observed = false) {
+        if (!page || !eligible(page.url)) return;
+        const current = group.pages.find(p => p.url === page.url);
+        const op = !current ? "add" : !hasControls(page.url) && !["observed","partial"].includes(current.status) ? "scan" : "continue";
+        const caption = op === "add" ? "Add " + label(page) + " to suite and continue" :
+          op === "scan" ? "Scan " + label(page) + " and continue" : (observed ? "Use observed destination · " : "Continue on ") + label(page);
+        const button = make("button",caption,"secondary"); button.type = "button"; button.title = page.url;
+        button.onclick = () => void choose(page,op);
+        deferred = true;
+        stay.hidden = false;
+        recommended.replaceChildren(button, stay);
+        updateSuggestion();
+      }
+      const manual = make("details"), search = make("input"), list = make("div");
+      search.type = "search"; search.setAttribute("aria-label","Filter destination pages");
+      function update() {
+        const term = search.value.trim().toLowerCase();
+        list.replaceChildren(...group.pages.filter(p => eligible(p.url) && (label(p)+" "+p.url).toLowerCase().includes(term)).map(p => {
+          const button = make("button",label(p) + " · " + new URL(p.url).pathname,"secondary"); button.type = "button";
+          button.onclick = () => void choose(p,"continue"); return button;
+        }));
+      }
+      manual.append(make("summary","Choose another page"),search,list);
+      manual.ontoggle = () => { if (manual.open) { update(); search.focus(); } };
+      search.oninput = update;
+      box.append(manual,note);
+      box.showObserved = url => {
+        if (!eligible(url)) return;
+        observedPage = url;
+        proposal(choices.get(url) ?? {url},true);
+      };
+      if (reached) box.showObserved(reached);
+      if (!observedPage && fingerprint && crypto.subtle) {
+        void Promise.all([...choices.values()].filter(p => eligible(p.url)).map(async p => {
+          const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(p.url));
+          return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,"0")).join("") === fingerprint ? p : null;
+        })).then(found => { if (observedPage) return;
+          if (found.some(Boolean)) proposal(found.find(Boolean));
+          else { deferred = false; updateSuggestion(); }
+        }).catch(() => { if (!observedPage) { deferred = false; updateSuggestion(); } });
+      }
+      return box;
+    }
+    function describeFlowWindows(report) {
+      return (report.windowEvents ?? []).map(event => {
+        const index = report.steps.findIndex(step => step.id === event.stepId);
+        const nextPage = index >= 0 && report.steps[index+1]?.pageUrl;
+        return ["New tab/window observed", event.sourceUrl && "From " + event.sourceUrl,
+          index >= 0 && "Step " + (index+1), event.reachedUrl && "Reached " + event.reachedUrl,
+          event.closedByRunner ? "Closed by runner" : "Runner closure unconfirmed",
+          nextPage && nextPage === event.reachedUrl && "The next step requires switching to this tab"]
+          .filter(Boolean).join(" · ");
+      }).join(" ");
+    }
     function appendJourneyTransition(container, transition) {
       container.append(make("p", "Expected destination · " + transition.expectedUrl));
       if(transition.attemptedUrl) container.append(make("p","Attempted · "+transition.attemptedUrl));
@@ -9525,7 +9687,7 @@ const elementImageDialog = $("element-image-preview");
       const newStep = () => ({ id: crypto.randomUUID(), elementId: "", action: "" });
       let loaded, draft, original, textObservation, busy = false, verifying = false, verificationEpoch = 0, recallEpoch = 0;
       let controlsNeedRefresh = false;
-      let refinementStepId, refinementRequest;
+      let refinementStepId, refinementRequest, refinementReview, refinementImageURL;
       let pendingDiscovery, elementObservation, timingStepId;
       let journey, journeyObservation, journeyConfirmation, journeyRequest;
       const alternateCatalogs = new Map(), pickerCatalogs = new Map();
@@ -9668,6 +9830,11 @@ const elementImageDialog = $("element-image-preview");
         page.catalog = catalog;
         page.savedElementRevision = catalog.elementRevision;
         if (!page.steps.length) page.stepsUrl = catalog.url;
+      }
+      function catalogAddresses(runUrl, ...selected) {
+        const addresses = new Set([runUrl, loaded.url, ...selected, ...destinations().map(executionUrl),
+          ...Array.from(history.options, option => option.value)]);
+        return [...addresses].filter(address => runUrl && URL.canParse(address) && new URL(address).origin === new URL(runUrl).origin);
       }
       async function loadAlternateCatalog(address) {
         if (new URL(address).origin !== new URL(loaded.url).origin) throw new Error("Choose a saved page from this application.");
@@ -10668,6 +10835,10 @@ const elementImageDialog = $("element-image-preview");
       };
       function clearRefinement() {
         refinementRequest?.abort();
+        closeFlowImageReview(refinementReview);
+        refinementReview = undefined;
+        if (refinementImageURL) URL.revokeObjectURL(refinementImageURL);
+        refinementImageURL = undefined;
         refinementStepId = undefined;
         refinementPanel.hidden = true;
         if (refinementPanel.parentElement !== refinementHome) refinementHome.append(refinementPanel);
@@ -10707,50 +10878,89 @@ const elementImageDialog = $("element-image-preview");
           matches.length ? expected ? `${matches[0].count} exact ${matches[0].count === 1 ? "match" : "matches"} observed.` : "Choose observed text to complete this assertion." :
             "No matching visible text found in this observation.";
         refinementStatus.textContent = note + (observation.areasTruncated ? " The area list is partial." : "");
-        function areaRow(region, label, apply, accessibleLabel, count) {
-          const { alias, locator } = region;
-          const name = alias + (locator.by === "id" && alias !== locator.value ? ` · ID ${locator.value}` : "");
-          const kind = areaKindLabels[locator.kind];
-          const row = make("li", null, "manual-flow-area-row");
-          row.append(make("span", name), make("span", kind, "muted manual-flow-area-kind"));
-          if (count !== undefined) row.append(make("span", `${count} ${count === 1 ? "match" : "matches"}`, "muted manual-flow-area-count"));
-          row.append(observationButton(label, apply, `${accessibleLabel} · ${name} · ${kind}`));
+        let selection;
+        const apply = observationButton("Apply selected area", () => {
+          if (selection) applyRefinement(step, selection);
+        });
+        apply.disabled = true;
+        const previewBox = make("figure");
+        let previewSequence = 0;
+        const clearImage = () => {
+          ++previewSequence;
+          previewBox.replaceChildren();
+          if (refinementImageURL) URL.revokeObjectURL(refinementImageURL);
+          refinementImageURL = undefined;
+        };
+        function areaRow(region, text, count) {
+          const {alias,locator} = region, kind = areaKindLabels[locator.kind];
+          const name = alias + (locator.by === "id" && alias !== locator.value ? " · ID " + locator.value : "");
+          const row = make("li", null, "manual-flow-area-row"), label = make("label"), radio = make("input");
+          radio.type = "radio"; radio.name = "refinement-area";
+          radio.setAttribute("aria-label", [text, name, kind].filter(Boolean).join(" · "));
+          radio.onchange = () => { selection = {area:region, text}; apply.disabled = false; };
+          label.append(radio, " " + name + " · " + kind);
+          row.append(label);
+          if (count !== undefined) row.append(make("span", count + (count === 1 ? " match" : " matches"), "muted"));
+          const preview = observation.areaPreview, elementId = preview?.ids[JSON.stringify(locator)];
+          if (elementId && refinementReview) {
+            const button = observationButton("Preview area", async () => {
+              clearImage();
+              row.after(previewBox);
+              const sequence = previewSequence, reviewId = refinementReview;
+              try {
+                const response = await fetch("/api/discovery-elements/preview", {method:"POST", headers:{"Content-Type":"application/json"},
+                  body:JSON.stringify({reviewId, observationId:preview.observationId, elementId, url:preview.url, contextPx:32})});
+                if (!response.ok) throw Error();
+                const blob = await response.blob();
+                if (sequence !== previewSequence || reviewId !== refinementReview || !previewBox.isConnected) return;
+                const img = make("img");
+                img.alt = "Observed area · " + name;
+                img.style.maxWidth = "100%";
+                img.src = refinementImageURL = URL.createObjectURL(blob);
+                previewBox.append(img, make("figcaption", "Observation at step " + (authoredSteps().indexOf(step) + 1)),
+                  observationButton("Close preview", () => { clearImage(); button.focus(); }));
+              } catch { if (sequence === previewSequence && reviewId === refinementReview) previewBox.textContent = "Area preview unavailable."; }
+            }, "Preview area · " + name);
+            row.append(button);
+          }
           return row;
         }
-        if (matches.length) {
+        function entriesList(entries) {
           const list = make("ul");
-          for (const entry of matches) {
-            const row = make("li", null, "manual-flow-match");
-            const heading = make("div", null, "manual-flow-match-heading");
-            heading.append(make("strong", entry.text), make("span", `${entry.count} observed`, "muted"),
-              observationButton("Use text only", () => applyRefinement(step, { text: entry.text }), `Use text only · ${entry.text}`));
+          for (const entry of entries) {
+            const row = make("li", null, "manual-flow-match"), heading = make("div", null, "manual-flow-match-heading");
+            heading.append(make("strong", entry.text), make("span", entry.count + " observed", "muted"));
+            if (entry.text !== expected) heading.append(observationButton("Use text only", () =>
+              applyRefinement(step, {text:entry.text}), "Use text only · " + entry.text));
             row.append(heading);
             if (entry.areas?.length) {
               const areas = make("ul");
-              for (const { region, count } of entry.areas)
-                areas.append(areaRow(region, "Use text + area", () => applyRefinement(step, { text: entry.text, area: region }),
-                  `Use text + area · ${entry.text}`, count));
+              for (const {region,count} of entry.areas) areas.append(areaRow(region, entry.text, count));
               row.append(areas);
             } else if (!step.target) row.append(make("p", "No reliably identifiable area for this text.", "muted"));
             list.append(row);
           }
-          refinementMatches.append(make("h4", "Observed text"), list);
+          return list;
+        }
+        if (matches.length) refinementMatches.append(entriesList(matches));
+        else if (observation.entries.length) {
+          const browse = make("details");
+          browse.append(make("summary", "Browse observed text"), entriesList(observation.entries));
+          refinementMatches.append(browse);
         }
         if (step.target === "heading") return;
-        if (!observation.areas?.length) {
-          refinementAreas.append(make("p", observation.areasTruncated ? "No reliable area could be listed within the observation limits." :
-            "No reliably identifiable supported area was observed.", "muted"));
-          return;
+        const matchingAreas = new Set(matches.flatMap(entry => (entry.areas ?? []).map(item => JSON.stringify(item.region.locator))));
+        const otherAreas = observation.areas?.filter(region => !matchingAreas.has(JSON.stringify(region.locator)));
+        if (otherAreas?.length) {
+          const areas = make("details"), list = make("ul");
+          areas.open = observation.truncated;
+          for (const region of otherAreas) list.append(areaRow(region));
+          areas.append(make("summary", "Choose a search area"), list);
+          refinementAreas.append(areas);
         }
-        const list = make("ul");
-        for (const region of observation.areas)
-          list.append(areaRow(region, "Choose area", () => applyRefinement(step, { area: region }), "Choose area"));
-        const areas = make("details");
-        areas.open = observation.truncated || !matches.length;
-        areas.append(make("summary", "Choose a search area"), list);
-        refinementAreas.append(areas);
+        if (refinementPanel.querySelector('input[type="radio"]')) refinementAreas.append(apply);
       }
-      async function refineAssertion(step, index, destination = false) {
+      async function refineAssertion(step, index, destination = false, capture = false) {
         if (refinementRequest || busy || verifying || currentAddress() !== loaded?.url) return;
         if (destination && !canReplayDestination(destination)) {
           saveStatus.textContent = "Save the flow and load the destination controls before finding " + pageLabel(destination) + " text.";
@@ -10775,7 +10985,10 @@ const elementImageDialog = $("element-image-preview");
         $("manual-flow-refinement-heading").focus();
         updateControls();
         try {
-          const result = await (destination ? postJourney : post)("refine", payload, controller.signal);
+          const reviewId = await openFlowImageReview(capture);
+          if (controller.signal.aborted) { closeFlowImageReview(reviewId); return; }
+          refinementReview = reviewId;
+          const result = await (destination ? postJourney : post)("refine", {...payload, previewReviewId:reviewId}, controller.signal);
           if (controller.signal.aborted || refinementStepId !== step.id) return;
           if (result.url !== source.url || result.flowId !== (source.id ?? step.id) || result.flowRevision !== source.expectedRevision ||
               result.elementRevision !== source.expectedElementRevision || (destination && (result.destinationUrl !== payload.destination ||
@@ -10920,6 +11133,25 @@ const elementImageDialog = $("element-image-preview");
         $("manual-flow-add-options").replaceChildren(add, switchPage,
           ...(currentPage ? currentPage.steps.length ? [rescanControls(currentPage.steps.length, currentPage)] : [] :
             !draft.account && draft.steps.length ? [rescanControls(draft.steps.length)] : []));
+        const last = (currentPage ? currentPage.steps : draft.steps).at(-1);
+        const activeGroup = $("element-group-select").value;
+        if (!journey?.suspended && last && entryCanSwitch(currentPage) && activeGroup) {
+          const source = executionUrl(currentPage), target = elementForStep(last);
+          const controls = destinationShortcuts({catalogue:authoringGroupCatalogue,groupId:activeGroup,source,
+            fingerprint:target?.linkDestinationFingerprint, hasControls:address => !!knownCatalog(address)?.elements.length,
+            onUpdate:next => { authoringGroupCatalogue = next; document.dispatchEvent(new Event("restore-suite-pages")); },
+            onContinue:async address => {
+              if (busy || verifying || !entryCanSwitch(currentPage)) return;
+              switchPage.onclick();
+              const visit = lastDestination();
+              visit.destination = address;
+              await change(async () => { await loadDestination(visit); });
+              render();
+              if (visit.catalog && !add.disabled) add.click();
+            }});
+          controls.dataset.stepId = last.id;
+          $("manual-flow-add-options").append(controls);
+        }
         account.replaceChildren(new Option("No account · ordinary flow", ""), ...accounts.map(item => new Option(item.alias, item.id)));
         if (draft.account && !accounts.some(item => item.id === draft.account.accountId))
           account.append(new Option("Bound account unavailable", draft.account.accountId));
@@ -11071,7 +11303,10 @@ const elementImageDialog = $("element-image-preview");
                 index ? "Replays preceding steps in a fresh browser session and can repeat their side effects." :
                 "Opens the saved page in a fresh browser session.", "muted manual-flow-field-help");
               replayHelp.id = "manual-flow-refine-help-" + step.id;
-              const refine = observationButton("Run preceding steps and find text", () => void refineAssertion(step, index, destination));
+              const capture = make("input"); capture.type = "checkbox";
+              const captureLabel = make("label");
+              captureLabel.append(capture, " Capture area previews for this public or synthetic page");
+              const refine = observationButton("Refine search", () => void refineAssertion(step, index, destination, capture.checked));
               refine.id = "manual-flow-refine-" + step.id;
               refine.dataset.refineAssertion = "true";
               refine.setAttribute("aria-controls", "manual-flow-refinement");
@@ -11083,7 +11318,7 @@ const elementImageDialog = $("element-image-preview");
                 updateControls();
               };
               const replay = make("div", null, "manual-flow-replay");
-              replay.append(refine, replayHelp);
+              replay.append(refine, captureLabel, replayHelp);
               assertionActions.append(summary, replay);
             }
           }
@@ -11161,10 +11396,7 @@ const elementImageDialog = $("element-image-preview");
               source.id = "manual-flow-target-source-" + step.id;
               source.setAttribute("aria-label", `Step ${number} saved controls from`);
               sourceLabel.htmlFor = source.id;
-              const sameOrigin = address => runUrl && URL.canParse(address) && new URL(address).origin === new URL(runUrl).origin;
-              const addresses = [...new Set([runUrl, loaded.url, sourceUrl, selectedSource,
-                ...destinations().map(executionUrl), ...Array.from(history.options, option => option.value)])];
-              source.append(...addresses.filter(sameOrigin).map(address => new Option(address, address)));
+              source.append(...catalogAddresses(runUrl, sourceUrl, selectedSource).map(address => new Option(address, address)));
               source.value = sourceUrl;
               source.disabled = !runUrl;
               source.onchange = () => void change(async () => {
@@ -11493,20 +11725,88 @@ const elementImageDialog = $("element-image-preview");
         clearVerification();
         updateControls();
       };
-      add.onclick = () => {
-        const segment = activeJourney() ? lastDestination().steps : draft.steps;
-        const previous = segment.at(-1);
-        const action = previous && actionFor(previous);
-        if (action && (!action.needsValue || previous.value?.trim()) &&
-            (!previous.region || previous.region.alias.trim()) &&
-            (!isLegacyTextCheck(previous) || segment.at(-2)?.id === previous.afterStepId))
-          disclosureState.set(previous.id, false);
-        clearVerification();
-        const item = newStep();
-        segment.push(item);
-        render();
-        $("manual-flow-element-" + item.id).focus();
-      };
+      add.onclick = () => openStepComposer();
+      function openStepComposer(sourceUrl) {
+        if (add.disabled) return;
+        for (const row of rowDisclosures.values()) row.open(false, false);
+        refreshFlowDisclosures();
+        const destination = activeJourney() && lastDestination();
+        const segment = destination ? destination.steps : draft.steps;
+        const number = authoredSteps().length + 1;
+        const options = $("manual-flow-add-options");
+        options.querySelector("[data-composer]")?.remove();
+        const composer = make("fieldset"), picker = make("select");
+        composer.dataset.composer = "";
+        composer.append(make("legend", "Choose a target to insert a step"));
+        picker.setAttribute("aria-label", "Step " + number + " element");
+        picker.append(new Option("Choose a saved element",""));
+        if (!draft.account) picker.append(new Option("Visible page text",pageTextElement),new Option("Visible heading",headingTextElement));
+        const runUrl = executionUrl(destination);
+        const browsingSource = sourceUrl && sourceUrl !== runUrl;
+        if (destination) {
+          const source = make("select"), field = make("label", "Saved controls from ");
+          source.setAttribute("aria-label", "Step " + number + " saved controls from");
+          for (const address of catalogAddresses(runUrl, sourceUrl)) source.append(new Option(address, address));
+          source.value = sourceUrl || runUrl;
+          source.onchange = async () => {
+            const address = source.value;
+            composer.disabled = true;
+            try {
+              if (address !== runUrl) await loadAlternateCatalog(address);
+              if (composer.isConnected) openStepComposer(address);
+            } catch (error) {
+              source.value = sourceUrl || runUrl;
+              status.textContent = error.message;
+            } finally { composer.disabled = false; }
+          };
+          field.append(source);
+          composer.append(make("p", "Runs on " + runUrl, "muted manual-flow-target-page"), field);
+        }
+        const available = browsingSource ? knownCatalog(sourceUrl)?.elements ?? [] : controlsFor(destination);
+        for (const target of available) {
+          const note = target.availabilityNote, usable = choicesFor(target).length > 0;
+          const suffix = usable ? note ? " (" + note + ")" : "" : " (unavailable: " + (note || "Interaction not supported yet") + ")";
+          const option = new Option(target.name + " (" + discoveryElementTypes[target.type] + ")" + suffix,target.id);
+          option.disabled = !usable;
+          picker.append(option);
+        }
+        const insert = (id, click = false) => {
+          if (!composer.isConnected || add.disabled || !id) return;
+          const step = newStep();
+          if (id === pageTextElement || id === headingTextElement) {
+            delete step.elementId;
+            step.action = "find-text"; step.value = "";
+            if (id === headingTextElement) step.target = "heading";
+          } else {
+            const target = available.find(item => item.id === id);
+            if (!choicesFor(target).length || click && !choicesFor(target).some(a => a.id === "click")) return;
+            step.elementId = id;
+            if (browsingSource) step.targetSourceUrl = sourceUrl;
+            if (click) step.action = "click";
+          }
+          clearVerification();
+          segment.push(step);
+          disclosureState.set(step.id,true);
+          render();
+          ($("manual-flow-value-" + step.id) ?? $("manual-flow-action-" + step.id)).focus();
+        };
+        picker.onchange = () => insert(picker.value);
+        if (!draft.account && !browsingSource) {
+          const eligible = available.filter(item => ["button","link"].includes(item.type) && choicesFor(item).some(a => a.id === "click"));
+          if (eligible.length) {
+            const suggestion = make("div"), target = make("select");
+            target.setAttribute("aria-label","Suggested click");
+            for (const item of eligible) target.append(new Option(item.name + " · " + discoveryElementTypes[item.type], item.id));
+            suggestion.append("Suggested click ", target, observationButton("Accept step", () => insert(target.value,true)),
+              observationButton("Dismiss", () => { suggestion.remove(); picker.focus(); }));
+            composer.append(suggestion);
+            options.querySelector("[data-step-id]")?.bindSuggestion?.(runUrl, suggestion, true);
+          }
+        }
+        composer.append(picker, observationButton("Cancel", () => { composer.remove(); add.focus(); }));
+        options.append(composer);
+        picker.focus();
+      }
       save.onclick = async () => {
         saveStatus.textContent = "";
         const saved = await change(saveDraft);
@@ -11631,6 +11931,11 @@ const elementImageDialog = $("element-image-preview");
         });
       };
       function renderVerificationSteps(result) {
+        const last = result.steps.at(-1);
+        const shortcuts = $("manual-flow-add-options").querySelector("[data-step-id]");
+        if (last?.transition?.actualUrl && shortcuts?.dataset.stepId === last.id) {
+          shortcuts.showObserved(last.transition.actualUrl);
+        }
         const labels = { passed: "Passed", failed: "Failed", observed: "Page text captured", "not-executed": "Not executed" };
         const firstFailure = result.steps.findIndex(step => step.status === "failed");
         runSteps.replaceChildren(...result.steps.map((step, index) => {
@@ -11679,6 +11984,7 @@ const elementImageDialog = $("element-image-preview");
         counts.textContent = passed + " passed · " + (report.steps.length - passed - skipped) + " failed · " +
           skipped + " not executed · " + (report.durationMs / 1000).toFixed(2) + " s";
         setupError.textContent = report.error ? "Page setup: " + report.error : "";
+        if (report.windowEvents?.length) counts.append(" " + describeFlowWindows(report));
         renderVerificationSteps({ steps: report.steps.map(step => {
           const [action, element] = step.description.split(" — ");
           return { ...step, action, element: element ?? "Visible text", reason: step.error,
@@ -11756,6 +12062,7 @@ const elementImageDialog = $("element-image-preview");
             "failed": "Sign-in outcome could not be verified.",
             "not-checked": "Field entry only. Sign-in was not checked.",
           })[result.authentication] || "";
+          if (result.windowEvents?.length) counts.append(" " + describeFlowWindows(result));
           renderVerificationSteps(result);
           textObservation = result.textObservation;
           renderTextObservation();

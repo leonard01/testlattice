@@ -88,6 +88,41 @@ test("group flow verifies a page-scoped component, preserves revisions and trans
     await page.goto(url);
     await page.getByRole("button", { name: "Test Management", exact: true }).click();
     await page.getByRole("button", { name: "Manage reusable flows" }).click();
+    const ordinary = await page.context().newPage();
+    await ordinary.goto(url);
+    const button = (name: string) => ordinary.getByRole("button",{name,exact:true});
+    await button("Discovery").click();
+    await ordinary.locator("#element-group-select").selectOption({label:"Storefront"});
+    await button("Review " + basket).click();
+    await button("Flows").click();
+    await ordinary.getByLabel("Flow page URL",{exact:true}).fill(basket);
+    await button("Create/Edit Flows").click();
+    await button("New Flow").click();
+    await ordinary.locator("#manual-flow-name").fill("Explicit continuation");
+    await button("Add step").click();
+    const clicks = ordinary.locator("[data-composer]").getByLabel("Suggested click",{exact:true});
+    await expect(clicks.locator("option")).toHaveCount(2);
+    const original = await clicks.locator("option").allTextContents();
+    expect(original[0]).toContain("Checkout");
+    await button("Accept step").click();
+    await button("Add step").click();
+    await expect(clicks).toBeHidden();
+    await ordinary.getByRole("button",{name:/^Stay on/}).click();
+    await expect(clicks).toBeVisible();
+    await expect(clicks.locator("option")).toHaveText(original);
+    await ordinary.locator("[data-composer]").getByRole("button",{name:"Cancel"}).click();
+    await expect(ordinary.getByRole("button",{name:"Scan /checkout and continue"})).toBeVisible();
+    await ordinary.getByText("Choose another page",{exact:true}).click();
+    await button("/checkout · /checkout").click();
+    await expect(clicks.locator("option")).toHaveText(["Continue · Button"]);
+    await button("Accept step").click();
+    await expect(ordinary.getByLabel("Step 2 element",{exact:true}).locator("option:checked")).toHaveText(/Continue/);
+    const [savedJourney] = await Promise.all([
+      ordinary.waitForResponse(response => response.url().endsWith("/api/discovery-two-page/saveDraft")),
+      button("Save flow").click()
+    ]);
+    expect(savedJourney.ok(),await savedJourney.text()).toBe(true);
+    await ordinary.close();
     const gf = (s: string) => page.locator("#gf-" + s);
     const chooseStep = async (address: string, target: string) => {
       await gf("step-editor").locator("summary").click();
@@ -105,9 +140,42 @@ test("group flow verifies a page-scoped component, preserves revisions and trans
     const sourceId = await gf("flow").inputValue();
     await gf("flow").selectOption("");
     await gf("name").fill("Shop");
-    await chooseStep(basket, "Checkout");
+    await gf("step-editor").locator("summary").click();
+    await gf("page").selectOption(basket);
+    await expect(gf("suggested-target").locator("option")).toHaveCount(2);
+    const savedOrder = await gf("suggested-target").locator("option").allTextContents();
+    expect(savedOrder[0]).toContain("Checkout");
+    await gf("dismiss").click();
+    await expect(gf("steps").locator(":scope > li")).toHaveCount(0);
+    await gf("cancel-step").click();
+    await gf("step-editor").locator("summary").click();
+    await gf("suggested-target").selectOption({label:"Checkout · link · "+checkout});
+    await gf("accept").click();
+    await expect(gf("steps").locator(":scope > li")).toHaveCount(1);
+    const continueOn = gf("steps").getByRole("button",{name:/Continue on/});
+    await expect(continueOn).toBeVisible();
+    await gf("step-editor").locator("summary").click();
+    await expect(gf("suggestion")).toBeHidden();
+    await gf("steps").getByRole("button",{name:/Stay on/}).click();
+    await expect(gf("suggestion")).toBeVisible();
+    await expect(gf("suggested-target").locator("option")).toHaveText(savedOrder);
+    await gf("cancel-step").click();
+    await continueOn.click();
+    await expect(gf("page")).toHaveValue(checkout);
+    await expect(gf("suggested-target").locator("option")).toHaveText(["Continue · button"]);
+    await gf("cancel-step").click();
+    await expect(gf("steps").locator(":scope > li")).toHaveCount(1);
     await gf("source").selectOption(sourceId);
     await gf("add-flow").click();
+    const editors = gf("steps").locator(":scope > li > details");
+    for (const editor of await editors.all()) {
+      if (await editor.getAttribute("open") === null) await editor.locator(":scope > summary").click();
+    }
+    await expect(gf("steps").locator(":scope > li > details[open]")).toHaveCount(2);
+    await gf("step-editor").locator("summary").click();
+    await expect(gf("steps").locator("details[open]")).toHaveCount(0);
+    await gf("cancel-step").click();
+    await expect(editors).toHaveCount(2);
     await save();
     const shopId = await gf("flow").inputValue();
     await gf("verify").click();

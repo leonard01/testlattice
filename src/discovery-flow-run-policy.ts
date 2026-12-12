@@ -5,7 +5,7 @@ import { readPinnedDiscoveryIdentity } from "./application-discovery.js";
 import type { SavedButtonPosition } from "./discovery-button-position.js";
 import { discoveryDemoAttachment, flowNativeValueInputs, flowTextInputTypes, isDiscoveryDemoAttachmentPage, sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
 import { canonicalDiscoveryPageURL, type SavedDiscoveryElement } from "./discovery-element-store.js";
-import type { TestAction } from "./domain.js";
+import type { FlowWindowEvent, TestAction } from "./domain.js";
 
 export const flowRunMessage = {
   setup: "Could not open the saved page. Check that it is available.",
@@ -263,9 +263,36 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
     }
   }
 
+  // Popup reports identify the reviewed page. activeURL may contain submitted GET fields.
+  const windowEvents: FlowWindowEvent[] = [];
+  const closingWindows = new Set<Promise<void>>();
+  let activeClick: string | undefined;
+  const openings: FlowWindowEvent[] = [];
+  // Chromium supplies the user-gesture bit on the opener's windowOpen event.
+  // A page-created event alone cannot identify a triggering step.
+  const session = await context.newCDPSession(page).catch(() => undefined);
+  if (session) {
+    session.on("Page.windowOpen", ({userGesture}) => {
+      if (windowEvents.length >= 12) return;
+      const event = {sourceUrl:scopeURL, closedByRunner:false, ...(userGesture && activeClick && {stepId:activeClick})};
+      openings.push(event);
+      windowEvents.push(event);
+    });
+    await session.send("Page.enable").catch(() => {});
+  }
   context.on("page", unexpected => {
     blocked = true;
-    void unexpected.close().catch(() => {});
+    const closing = (async () => {
+      const opener = await unexpected.opener().catch(() => null);
+      const matched = opener === page && openings.length === 1 ? openings.pop() : undefined;
+      const event: FlowWindowEvent = matched ?? {closedByRunner:false, ...(opener === page && {sourceUrl:scopeURL})};
+      if (!matched && windowEvents.length < 12) windowEvents.push(event);
+      const reached = canonicalDiscoveryPageURL(unexpected.url());
+      if (reached && reached === unexpected.url() && new URL(reached).origin === startingPage.origin) event.reachedUrl = reached;
+      if (!unexpected.isClosed()) await unexpected.close().then(() => { event.closedByRunner = true; }).catch(() => {});
+    })();
+    closingWindows.add(closing);
+    void closing.finally(() => closingWindows.delete(closing));
   });
   page.on("framenavigated", frame => {
     if (frame !== page.mainFrame()) return;
@@ -341,6 +368,9 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
       throw new DiscoveryRunFailure("navigation");
   }
   return {
+    beginClick(id:string) { activeClick = id; },
+    endClick() { activeClick = undefined; },
+    async windowEvidence() { await Promise.allSettled(closingWindows); return windowEvents; },
     url: () => activeURL,
     scope: () => scopeURL,
     blocked: () => blocked,
@@ -702,7 +732,6 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
     if (!identityFingerprint) throw new DiscoveryRunFailure("identityMissing");
     if (await readPinnedDiscoveryIdentity(locator.page(), handle, url, identityFingerprint, targetSourceUrl) !== identityFingerprint)
       throw new DiscoveryRunFailure("identityChanged");
-    if (state && !wait) throw new DiscoveryRunFailure(state === "hidden" ? "hidden" : "changed");
     if (eligible === "sameSiteNavigation" || eligible === "transition") throw new DiscoveryRunFailure(eligible);
     return state;
   }
@@ -712,7 +741,7 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
     if (!wait) {
       pinned = await uniqueTarget();
       if (!pinned && attachmentWaitMs > 0) {
-        // Preserve the default attachment-only wait after a prior action.
+        // Wait for attachment, then recheck uniqueness before pinning the reviewed control.
         try { await locator.first().waitFor({ state: "attached", timeout: attachmentWaitMs }); }
         catch (error) {
           if (error instanceof errors.TimeoutError) throw new DiscoveryRunFailure("missing");
@@ -721,7 +750,18 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
         pinned = await uniqueTarget();
       }
       if (!pinned) throw new DiscoveryRunFailure("missing");
-      await unavailable(pinned);
+      let state = await unavailable(pinned);
+      // A preceding action can briefly disable or hide the same reviewed button.
+      // Recheck the pinned node and identity within the existing post-action allowance.
+      if (type === "button" && kind === "click" && state && attachmentWaitMs) {
+        const deadline = performance.now() + attachmentWaitMs;
+        while (state && performance.now() < deadline) {
+          await delay(Math.min(70, Math.max(0, deadline - performance.now())));
+          if (locator.page().url() !== url) throw new DiscoveryRunFailure("navigation");
+          state = await unavailable(pinned);
+        }
+      }
+      if (state) throw new DiscoveryRunFailure(state === "hidden" ? "hidden" : "changed");
       return pinned;
     }
 

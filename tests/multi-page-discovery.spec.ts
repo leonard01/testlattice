@@ -147,7 +147,7 @@ test("four-page-stateful-journey", async ({ browser, page }) => {
     await label("Step 9 element").selectOption({ label: "Visible page text" });
     await label("Step 9 expected text").fill(expected);
     page.once("dialog", dialog => dialog.accept());
-    const refined = await step("Run preceding steps and find text", "discovery-two-page/refine");
+    const refined = await step("Refine search", "discovery-two-page/refine");
     expect(refined.destinationUrl).toBe(expectedDestinations[2]);
     expect(refined.textObservation.entries).toEqual(expect.arrayContaining([expect.objectContaining({ text: expected })]));
     await step("Save flow", "discovery-two-page/saveDraft");
@@ -178,7 +178,7 @@ test("four-page-stateful-journey", async ({ browser, page }) => {
     await button("New Test").click();
     await page.locator("#test-name").fill("Four page approved test");
     await page.locator("#base-url").fill(url);
-    await label("Saved flow to reuse").selectOption({ label: flowName + " · 4 pages" });
+    await label("Saved flow to reuse").selectOption({ label: flowName + " · 9 steps · 4 pages" });
     const authored = await step("Generate draft", "saved-flow-tests/draft");
     expect(authored.flowSource.steps).toHaveLength(9);
     expect(authored.flowSource.steps.flatMap((item: { destinationUrl?: string }) => item.destinationUrl ?? [])).toEqual(expectedDestinations);
@@ -284,10 +284,10 @@ test("saved controls stay pinned to their catalog while steps run on the selecte
     await expect(source).toHaveValue(catalog);
     await expect(page.getByText("Runs on " + catalog, { exact: true })).toBeVisible();
     const interaction = label("Step 2 interaction");
-    await expect(interaction).toBeVisible();
-    expect((await target.boundingBox())?.y).toBe((await interaction.boundingBox())?.y);
     await source.selectOption(url);
     await target.selectOption({ label: "Show current page (Button)" });
+    await expect(interaction).toBeVisible();
+    expect((await target.boundingBox())?.y).toBe((await interaction.boundingBox())?.y);
     const sourceTarget = await target.inputValue();
     await label("Step 2 interaction").selectOption("click");
     if (!await label("Step 1 element").isVisible()) await button("Expand step 1").click();
@@ -406,7 +406,7 @@ test("return-visits-share-controls-and-preserve-ordered-steps", async ({ browser
     await button("New Test").click();
     await page.locator("#test-name").fill("Approved return visits");
     await page.locator("#base-url").fill(url);
-    await label("Saved flow to reuse").selectOption({ label: flowName + " · 4 pages" });
+    await label("Saved flow to reuse").selectOption({ label: flowName + " · 7 steps · 4 pages" });
     const authored = await step("Generate draft", "saved-flow-tests/draft");
     expect(authored.flowSource.steps).toHaveLength(7);
     expect(authored.flowSource.steps.flatMap((item: { destinationUrl?: string }) => item.destinationUrl ?? [])).toEqual(expectedDestinations);
@@ -542,7 +542,7 @@ for (const length of [10, 20, 30, 40, 50]) {
 
       await button("New Test").click();
       await page.locator("#new-test-suite").selectOption(suiteId);
-      await label("Saved flow to reuse").selectOption({ label: flowName + " · " + route.length + " pages · /" });
+      await label("Saved flow to reuse").selectOption({ label: flowName + " · " + length + " steps · " + route.length + " pages · /" });
       await page.locator("#test-name").fill(testName);
       const draft = await step("Generate draft", "saved-flow-tests/draft");
       expect(draft.flowSource.steps).toHaveLength(length);

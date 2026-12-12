@@ -121,13 +121,14 @@ export function createSavedFlowTests(root: string, flows: ReturnType<typeof crea
     async choices(input: unknown) {
       const { url, revision, elementRevision, flows: available } = await flows.recall(input);
       const ordinary = available.filter(item => !("account" in item));
-      const choices = await Promise.all(ordinary.map(async ({ id, name }) => {
+      const choices = await Promise.all(ordinary.map(async ({ id, name, steps }) => {
         try {
           const saved = await journeys?.recallDraft({ url, id });
+          const journey = saved?.draft;
+          const visits = journey && !journey.suspended ? [...(journey.preceding ?? []), journey] : [];
           return { id, name, journeyRevision: saved?.revision ?? 0,
-            ...(saved?.draft && !saved.draft.suspended && {
-              destinationUrl: saved.draft.destination, pageCount: 2 + (saved.draft.preceding?.length ?? 0),
-            }) };
+            stepCount: visits.reduce((count, visit) => count + visit.steps.length, steps.length),
+            pageCount: visits.length + 1, ...(visits.length && {destinationUrl: journey!.destination}) };
         } catch (error) {
           if (error instanceof DiscoveryElementStoreError && error.status === 500)
             return { id, name, journeyUnavailable: true };

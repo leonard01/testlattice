@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -468,7 +468,7 @@ test("finds the submitted textarea text in authoring and verification after a re
     const expectedRequests = ["GET /start", "GET " + fixture.path, "GET " + fixture.path, "POST " + fixture.path];
     fixture.reset();
     page.once("dialog", dialog => dialog.accept());
-    const observed = await via("discovery-two-page/refine", "Run preceding steps and find text");
+    const observed = await via("discovery-two-page/refine", "Refine search");
     expect(observed.status).toBe("observed");
     expect(observed.textObservation.entries).toEqual(expect.arrayContaining([expect.objectContaining({ text: "Test Text" })]));
     expect(fixture.requests).toEqual(expectedRequests);
@@ -535,6 +535,56 @@ test("allows authored textarea line breaks and rejects prefilled, changed, repla
       expect(fixture.requests, mode).toEqual(Array(visits).fill("GET " + fixture.path));
     }
   } finally { await fixture.close(); }
+});
+
+test("popup diagnostics after a native GET keep submitted values out of Verify, reports and History", async ({ browser, request }) => {
+  const canary = "71839264";
+  let popup = false, submissions = 0;
+  const app = createServer((req, res) => {
+    if (req.url?.includes("quantity=" + canary)) submissions++;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end('<form action="/form" method="get"><input type="number" name="quantity" value="' + canary +
+      '"><button id="send">Submit</button></form><button id="next">Continue</button>' +
+      (popup && req.url?.includes("?") ? '<script>next.onclick=()=>window.open("/preview")</script>' : ""));
+  });
+  const url = await listen(app) + "/form";
+  const root = await mkdtemp(join(tmpdir(),"popup-history-"));
+  const review = await createReviewServer(root, browser);
+  const base = await listen(review);
+  try {
+    const scan = await post(request,base,"discovery-elements/scan",{url});
+    const selected = ["Submit","Continue"].map(name => ({
+      id:scan.elements.find((e: {description?: {text:string}}) => e.description?.text === name).id, name
+    }));
+    await post(request,base,"discovery-elements/save",{url,scanId:scan.scanId,expectedRevision:0,selected});
+    const steps = selected.map(item => ({id:randomUUID(),elementId:item.id,action:"click"}));
+    const testName = "Query privacy";
+    const saved = await post(request,base,"manual-discovery-flows/save",{url,name:testName,expectedRevision:0,steps});
+    const selection = {url,id:saved.flows[0].id,expectedRevision:saved.revision,expectedElementRevision:1};
+    const verify = () => post(request,base,"manual-discovery-flows/verify",selection);
+    const baseline = await verify();
+    expect(baseline.status, JSON.stringify(baseline.steps)).toBe("passed");
+    const {draftId} = await post(request,base,"saved-flow-tests/draft",{...selection,testName});
+    const {id} = await post(request,base,"saved-flow-tests/approve",{draftId,testName,approvedStepIds:["initial-navigation",...steps.map(s=>s.id)]});
+    popup = true;
+    const failed = await verify();
+    expect(failed.windowEvents).toContainEqual(expect.objectContaining({sourceUrl:url,stepId:steps[1].id}));
+    expect(JSON.stringify(failed)).not.toContain(canary);
+    const run = await post(request,base,"run",{id,baseURL:url});
+    const reportUrl = base + "/api/runs/" + run.id + "/report.json";
+    await expect.poll(async () => (await request.get(reportUrl)).status()).toBe(200);
+    const report = await (await request.get(reportUrl)).json();
+    expect(report.windowEvents).toContainEqual(expect.objectContaining({sourceUrl:url,stepId:steps[1].id}));
+    expect(JSON.stringify(report)).not.toContain(canary);
+    expect(await readFile(join(root,"run-results",run.id,"report.json"),"utf8")).not.toContain(canary);
+    const history = await (await request.get(base + "/api/history")).text();
+    expect(history).toContain(run.id);
+    expect(history).not.toContain(canary);
+    expect(submissions).toBeGreaterThanOrEqual(3);
+  } finally {
+    await Promise.all([close(review),close(app)]);
+    await rm(root,{recursive:true,force:true});
+  }
 });
 
 test("pins an incidental GET query and a reviewed native POST to one exact request", async ({ browser }) => {
@@ -984,4 +1034,36 @@ test("opening a Discovery page has its own deadline before the first authored st
     expect(stalled.steps[1].status).toBe("skipped");
     expect(stalled.durationMs).toBeLessThan(35_000);
   } finally { await close(server); }
+});
+
+test("table pagination retains its reviewed table identity when page size changes the button position", async ({browser}) => {
+  let duplicate = false;
+  let deferSelect = false;
+  const delayedSelect = `<script>
+    const control = document.querySelector("select");
+    const label = control.parentNode;
+    control.remove();
+    setTimeout(() => label.append(control), 700);
+  </script>`;
+  const app = createServer((_req,res) => res.end('<table id="rows"><tr><td>Record</td></tr></table>' +
+    '<label>Page size<select onchange="document.getElementById(\'second\').remove();document.body.append(...Array.from({length:2000},()=>document.createElement(\'span\')))"><option>10</option><option>25</option></select></label>' +
+    '<nav><button id="second">2</button><button aria-controls="rows" aria-label="Next" onclick="document.title=\'next\'">›</button>' +
+    (duplicate ? '<button aria-controls="rows" aria-label="Next">›</button>' : '') + '</nav>' + (deferSelect ? delayedSelect : '')));
+  const url = await listen(app) + "/";
+  try {
+    const scan = await scanPageElements(url,browser);
+    const size = scan.elements.find(e => e.type === "dropdown")!;
+    const next = scan.elements.find(e => e.locator.selector.startsWith("button[aria-controls"))!;
+    expect(next.identityFingerprint).toBeTruthy();
+    const definition: TestDefinition = {schemaVersion:1,id:"table-page",version:1,title:"Next table page",steps:[
+      {id:"open",description:"Open table",action:{kind:"navigate",url}},
+      {id:"size",description:"Change size",action:{kind:"select-option",target:{by:"css",value:size.locator.selector},value:"25"}},
+      {id:"next",description:"Next page",action:{kind:"click",target:{by:"css",value:next.locator.selector}}}
+    ]};
+    deferSelect = true;
+    const targets = new Map([["size",size],["next",next]]);
+    expect((await runDiscoveryFlow(definition,url,targets,browser)).status).toBe("passed");
+    duplicate = true;
+    expect((await runDiscoveryFlow(definition,url,targets,browser)).steps[2].status).toBe("execution-error");
+  } finally { await close(app); }
 });

@@ -2,7 +2,7 @@
 
 Practical, step-by-step guides for the deterministic testing workflow. Start with the [Quick Start](../../README.md#quick-start). All examples use public practice or bundled local sites and require no AI account or API key.
 
-The application remains a pre-1.0 proof of concept. These guides describe the v0.3.7 interface; public sites can change. Each guide distinguishes its intended outcome from actual verification evidence. The initial written examples have been reviewed against existing documentation; exact walkthrough execution and UI screenshot capture are pending.
+The application remains a pre-1.0 proof of concept. These guides show the v0.3.8 development candidate. Each guide includes captures from the running application and describes the expected outcome and the candidate check. Public sites can change.
 
 | Example | Demonstrates | Environment |
 | --- | --- | --- |
@@ -24,4 +24,4 @@ The [live-site examples guide](../live-site-examples.md) lists additional histor
 
 ## Version and screenshots
 
-Target interface: **v0.3.7**. Exact execution and screenshot capture are initially pending. See the [capture register](assets/README.md) for planned views. Only screenshots from a real TestLattice session will be published, with their actual capture version. Review the examples against every release; an accurate existing guide or screenshot can be retained unchanged.
+The four bundled examples and the public Books walkthrough include actual v0.3.8 candidate screenshots. The [capture register](assets/README.md) tracks the views and their capture conditions. Review each guide against every release and retain screenshots that still match the application.

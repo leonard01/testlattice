@@ -319,16 +319,18 @@ export async function exerciseDiscoveryLifecycle(page: Page, browser: Browser, s
     if (area) {
       const expected = field(`Step ${steps.length} expected text`);
       await expected.fill(area.expected);
-      const observation = await submit("Run preceding steps and find text", "manual-discovery-flows/refine");
+      const observation = await submit("Refine search", "manual-discovery-flows/refine");
       expect(observation.status).toBe("observed");
       expect(observation.steps.at(-1).status).toBe("observed");
       expect(observation.textObservation.entries).toContainEqual(expect.objectContaining({ text: area.sample,
         areas: expect.arrayContaining([expect.objectContaining({ region: expect.objectContaining({ alias: area.name }) })]) }));
       if (area.expected === area.sample) {
-        await button(`Use text + area · ${area.expected} · ${area.name} · List`).click();
+        await page.getByRole("radio", {name:`${area.expected} · ${area.name} · List`,exact:true}).check();
+        await button("Apply selected area").click();
       } else {
         await page.getByText("Choose a search area", { exact: true }).click();
-        await button(`Choose area · ${area.name} · List`).click();
+        await page.getByRole("radio", {name:`${area.name} · List`,exact:true}).check();
+        await button("Apply selected area").click();
       }
       await expect(expected).toHaveValue(area.expected);
     }

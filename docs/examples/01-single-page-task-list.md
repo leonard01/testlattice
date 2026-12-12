@@ -1,6 +1,6 @@
 # 01 — Single-page task list
 
-**Environment:** Bundled · **Interface:** v0.3.7 · **Scope:** ordinary deterministic flow · **Last execution of this exact guide:** pending
+**Environment:** Bundled · **Interface:** v0.3.8 development candidate · **Scope:** ordinary deterministic flow · **Candidate check:** 11 December 2026
 
 ## Goal
 
@@ -41,4 +41,12 @@ Confirm the URL, saved target identity, selected flow and fresh browser state. R
 
 ## Screenshots
 
-Initial actual UI captures pending: 01A — saved elements; 01B — three-step Flow editor; 01C — Results and History. See [capture register](assets/README.md). Existing equivalent written tutorial: [main README](../../README.md#discovery-to-results-tutorial).
+The run added Release checklist and reported one task and zero completed.
+
+![Task input and Add task saved](assets/single-page/saved-elements.png)
+
+![Reviewed three-step task flow](assets/single-page/flow.png)
+
+![Approved execution with three passing steps](assets/single-page/results-history.png)
+
+![Corresponding execution in History](assets/single-page/history.png)

@@ -165,6 +165,16 @@ export async function discoverApplication(baseURL: string, suppliedBrowser?: Bro
       if(report.documentStatus!==null&&report.documentStatus>=400){
         report.status="blocked";report.limitations.push("The document returned an HTTP error; no controls were learned.");return report;
       }
+      // Page-load handlers may replace a static table with interactive controls.
+      // Observe after those handlers when possible, without requiring network idle.
+      if (elements && await page.locator("script[src]").count()) {
+        try {
+          await page.waitForLoadState("load", { timeout: 1500 });
+          await page.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
+        } catch (error) {
+          if (!(error instanceof Error) || error.name !== "TimeoutError") throw error;
+        }
+      }
       report.pageFingerprint=hash(page.url());
       const redirected=report.pageFingerprint!==report.requestedPageFingerprint;
       if(redirected)report.limitations.push("The requested URL resolved to a different URL; the requested page was not directly observed.");
@@ -212,7 +222,19 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           if (node.hasAttribute("contenteditable") && node.isContentEditable) return "textbox";
           return elementRoles.get(role);
         }
+        function tablePager(node: HTMLElement) {
+          if (!(node instanceof HTMLButtonElement)) return;
+          const table = node.getAttribute("aria-controls") ?? "", label = node.getAttribute("aria-label") ?? "";
+          if (!/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(table) || !/^(First|Previous|Next|Last)$/.test(label)) return;
+          const tables = document.querySelectorAll("#" + table);
+          if (tables.length !== 1 || !(tables[0] instanceof HTMLTableElement)) return;
+          const selector = 'button[aria-controls="' + table + '"][aria-label="' + label + '"]';
+          const matches = document.querySelectorAll(selector);
+          if (matches.length === 1 && matches[0] === node) return selector;
+        }
         function structuralLocator(node: HTMLElement): ElementObservation["locator"] | undefined {
+          const pager = tablePager(node);
+          if (pager) return { strategy: "css", selector: pager, matches: 1 };
           const segments: string[] = [];
           for (let current: Element | null = node; current; current = current.parentElement) {
             if (segments.length >= 32) return undefined;
@@ -565,6 +587,8 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           if (hints.some(value => value.length > 512)) return [];
           const material = [node.localName, type, inputType, role, hints];
           const identities = hints.some(Boolean) ? [JSON.stringify(material)] : [];
+          const pager = tablePager(node);
+          if (pager) identities.unshift(JSON.stringify(["table-pagination", pager, material]));
           // Native date/time controls can have a generated ID for their associated label.
           // Keep the original identity for older saved controls and require both the label
           // and a unique explicit test hook for the identity that excludes this ID.
@@ -660,8 +684,9 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
             }
             node = walker.nextNode();
           }
+          // tablePager checks the table and its named button across the entire document.
           const evidence = !node && foundTarget ? keys.filter(key => matches.get(key) === 1) :
-            uniqueStableAttribute(pinnedTarget) ? keys.slice(0, nativeDateTimeControl(pinnedTarget) ? 2 : 1) : [];
+            (uniqueStableAttribute(pinnedTarget) || tablePager(pinnedTarget)) ? keys.slice(0, nativeDateTimeControl(pinnedTarget) ? 2 : 1) : [];
           const activation = nativeActivationEvidence(pinnedTarget);
           if (activation) evidence.push(activation);
           return { kind: "identity" as const, url: location.href, evidence, activation };
@@ -821,7 +846,7 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
             if (activation) return activation;
             if (observation.type === "option") return identities[0];
             return !node ? identities.find(key => identityCounts.get(key) === 1) :
-              identities.length && uniqueStableAttribute(control) ? identities[0] : undefined;
+              identities.length && (uniqueStableAttribute(control) || tablePager(control)) ? identities[0] : undefined;
           }) };
       },{nodes:discoveryLimits.nodes,controls:discoveryLimits.controls,elementScan,pinnedTarget,preview,flowTextInputTypes,sensitiveFlowAutocomplete,flowNativeValueInputs,
         demoFileInputId:isDiscoveryDemoAttachmentPage(page.url()) ? discoveryDemoAttachment.inputId : undefined,

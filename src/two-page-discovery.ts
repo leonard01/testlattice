@@ -223,7 +223,7 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
         throw new DiscoveryElementStoreError(400, "Use reviewed switches, complete any Find text expectations, and use at most 50 steps across the flow.");
       return segments;
     },
-    async refine(input: unknown, signal?: AbortSignal) {
+    async refine(input: unknown, signal?: AbortSignal, areaPreview?: PreviewCapture) {
       const parsed = workingDestination.safeParse(input);
       const selected = parsed.data?.steps.at(-1);
       if (!parsed.success || selected?.id !== parsed.data.stepId || selected.action !== "find-text" ||
@@ -234,7 +234,7 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       const { flow, continuation } = await prepareSegments(value);
       if (!validJourneySequence(flow, continuation))
         throw new DiscoveryElementStoreError(400, "Review the targets and keep the prefix within 50 steps.");
-      const result = await verifyManualDiscoveryFlow(flow, browser, { refineStepId: value.stepId, signal }, continuation);
+      const result = await verifyManualDiscoveryFlow(flow, browser, { refineStepId: value.stepId, signal, areaPreview }, continuation);
       signal?.throwIfAborted();
       await sourceFor(value);
       await catalogFor(value);

@@ -1,12 +1,15 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { observeWithPreview, type PreviewCapture, type PreviewGeometry } from "./discovery-element-previews.js";
 import type { Page } from "playwright";
 import { sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
 import type { SavedTextRegion, TextRegionLocator } from "./discovery-text-region.js";
 
-type Capture = { lines: string[]; truncated: boolean; locations: (SavedTextRegion | null)[];
+type AreaTarget = PreviewGeometry[number] & { key: string };
+type Capture = { previewTargets?: AreaTarget[]; lines: string[]; truncated: boolean; locations: (SavedTextRegion | null)[];
   areaInventory?: SavedTextRegion[]; areaLists?: SavedTextRegion[][]; areasTruncated?: boolean; areaError?: "missing" | "ambiguous" };
-type TextCaptureScope = { region?: TextRegionLocator; includeLocations?: boolean; headingsOnly?: boolean; authoring?: boolean };
+type TextCaptureScope = { region?: TextRegionLocator; includeLocations?: boolean; headingsOnly?: boolean; authoring?: boolean; includeBounds?: boolean };
 export type DiscoveryTextObservation = {
+  previewTargets?: AreaTarget[];
   entries: { text: string; count: number; newCount: number; areas?: { region: SavedTextRegion; count: number }[] }[];
   truncated: boolean;
   areas?: SavedTextRegion[];
@@ -15,7 +18,7 @@ export type DiscoveryTextObservation = {
 };
 
 export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope = {}): Promise<Capture> {
-  return page.evaluate(({ sensitiveAutocomplete, region, includeLocations, headingsOnly, authoring }) => {
+  return page.evaluate(({ sensitiveAutocomplete, region, includeLocations, headingsOnly, authoring, includeBounds }) => {
     const excluded = "script,style,noscript,template,input,textarea,select,[role=textbox],[contenteditable]:not([contenteditable=false]),[hidden],[aria-hidden=true]" +
       (authoring ? ",[data-private],[data-sensitive]" : "");
     const sensitive = new RegExp(sensitiveAutocomplete);
@@ -175,7 +178,16 @@ export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope
       if (!blockTruncated) text += addition;
     }
     flush();
-    return { lines: lines.slice(0, 250), locations: locations.slice(0, 250), truncated: truncated || lines.length > 250,
+    const previewTargets: AreaTarget[] = [];
+    if (includeBounds) for (const [node, area] of areaInventory) {
+      const selector = node.id && ids.get(node.id)?.length === 1 ? "#" + CSS.escape(node.id) :
+        node.getAttribute("aria-label") === area.locator.value ? "[aria-label=" + CSS.escape(area.locator.value) + "]" :
+        node.hasAttribute("aria-labelledby") ? node.localName + "[aria-labelledby=" + CSS.escape(node.getAttribute("aria-labelledby")!) + "]" : "";
+      if (!selector || document.querySelectorAll(selector).length !== 1) continue;
+      const {x,y,width,height} = node.getBoundingClientRect();
+      previewTargets.push({selector, key:JSON.stringify(area.locator), bounds:{x,y,width,height}});
+    }
+    return { ...(includeBounds && {previewTargets}), lines: lines.slice(0, 250), locations: locations.slice(0, 250), truncated: truncated || lines.length > 250,
       ...(wantAreas && { areaInventory: [...areaInventory.values()], areaLists: areaLists.slice(0, 250), areasTruncated }) };
   }, { sensitiveAutocomplete: sensitiveFlowAutocomplete, ...scope });
 }
@@ -187,7 +199,7 @@ function occurrences(lines: string[]) {
 }
 
 export async function observeFlowText(page: Page, before: Capture | undefined, timeout: number, expected?: string, mode: "new" | "visible" = "new",
-  scope?: TextCaptureScope, readiness?: { timeoutMs: number; signal?: AbortSignal }) {
+  scope?: TextCaptureScope, readiness?: { timeoutMs: number; signal?: AbortSignal }, preview?: {url:string; capture:PreviewCapture}) {
   const baseline = occurrences(before?.lines ?? []);
   const text = expected?.replace(/\s+/g, " ").trim();
   const initialCount = text === undefined ? 0 : baseline.get(text) ?? 0;
@@ -206,6 +218,15 @@ export async function observeFlowText(page: Page, before: Capture | undefined, t
     if ((mode === "new" && before?.truncated) || matched || (readiness && capture.areaError === "ambiguous") || performance.now() >= deadline) break;
     await delay(Math.min(100, Math.max(0, deadline - performance.now())), undefined, { signal: readiness?.signal });
   } while (true);
+  if (preview && scope?.authoring) {
+    // Wait for the authored prefix above. Tie both pixels and returned counts to
+    // one final DOM observation after the matching text has become ready.
+    capture = await observeWithPreview(page, preview.url, () => captureVisibleFlowText(page, {...scope, includeBounds:true}),
+      result => result.previewTargets, preview.capture);
+    observed = occurrences(capture.lines);
+    actualCount = text === undefined ? 0 : observed.get(text) ?? 0;
+    matched = !capture.truncated && (mode === "visible" ? actualCount > 0 : !before?.truncated && actualCount > initialCount);
+  }
   const areas = new Map<string, Map<string, { region: SavedTextRegion; count: number }>>();
   for (const [index, locations] of (capture.areaLists ?? capture.locations.map(region => region ? [region] : [])).entries()) {
     for (const region of locations) {
@@ -218,6 +239,7 @@ export async function observeFlowText(page: Page, before: Capture | undefined, t
   const observation: DiscoveryTextObservation = {
     entries: Array.from(observed, ([text, count]) => ({ text, count, newCount: Math.max(0, count - (baseline.get(text) ?? 0)),
       ...(areas.has(text) && { areas: Array.from(areas.get(text)!.values()) }) })),
+    ...(capture.previewTargets && {previewTargets:capture.previewTargets}),
     truncated: !!before?.truncated || capture.truncated,
     ...(capture.areaInventory && { areas: capture.areaInventory, areasTruncated: !!capture.areasTruncated }),
     ...(text !== undefined && { expectation: { text: expected!, before: initialCount, after: actualCount,

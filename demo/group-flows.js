@@ -19,7 +19,7 @@
     dialog = el("impact");
   let groups = [],
     suites = [], groupAssignments = [],
-    data,
+    groupRevision, data,
     saved,
     nodes = [],
     dirty = false,
@@ -58,7 +58,6 @@
   }
   function setFlow(id) {
     el("step-editor").open = false;
-    elements();
     saved = data?.flows.find((f) => f.id === id);
     name.value = saved ? head(saved).name : "";
     nodes = saved ? structuredClone(head(saved).nodes) : [];
@@ -67,6 +66,7 @@
       ...(data?.catalogues ?? []).map((c) => [c.url, c.url]),
     ]);
     el("arrival").value = saved ? (head(saved).arrivalUrl ?? "") : "";
+    elements();
     choice.value = saved?.id || "";
     dirty = false;
     status.textContent = "";
@@ -119,7 +119,7 @@
     return b;
   }
   function render() {
-    function row(n, index, editable, instance, path = []) {
+    function row(n, index, editable, instance, path = [], overrides = new Map()) {
       const li = make("li");
       if (editable) {
         const select = make("input");
@@ -137,23 +137,32 @@
           make("summary", v.name + " · rev " + n.revision + " · " + pageRange(f, n.revision)),
           children,
         );
-        children.append(
-          ...v.nodes.map((x, i) => row(x, i, false, instance ?? n, instance ? [...path, n.id] : [])),
-        );
+        const childPath = instance ? [...path, n.id] : [];
+        const childOverrides = new Map(overrides);
+        for (const override of n.overrides ?? []) {
+          const key = [...childPath, override.key].join("/");
+          if (!childOverrides.has(key)) childOverrides.set(key, override.value);
+        }
+        children.append(...v.nodes.map((x, i) => row(x, i, false, instance ?? n, childPath, childOverrides)));
         if (v.arrivalUrl) children.append(make("li", "Arrive on " + v.arrivalUrl));
         li.append(detail);
       } else {
         const t = data.catalogues.find((c) => c.url === n.url)?.elements.find((e) => e.id === n.step.elementId);
         const label = t?.actions.find((a) => a.id === n.step.action)?.label ?? n.step.action;
-        li.append(
-          make("span", label + " · " + (t?.name || n.step.value || "Unavailable target") + " · " + n.url),
-        );
+        const detail = make("details"), summary = make("summary");
+        const key = [...path, n.step.id].join("/");
+        const effectiveValue = overrides.get(key) ?? n.step.value;
+        const describe = (value) => summary.textContent = label + " · " + (t?.name || value || "Missing value") +
+          ("value" in n.step && !value?.trim() ? " · Value required" : "");
+        describe(effectiveValue);
+        detail.append(summary, make("small", n.url));
+        li.append(detail);
         if (t?.linkDestination && n.step.action === "click")
-          li.append(make("small", " Link to " + t.linkDestination));
+          detail.append(make("small", " Link to " + t.linkDestination));
         if ("value" in n.step) {
           const value = make("input");
-          const key = [...path, n.step.id].join("/");
-          value.value = instance?.overrides?.find((o) => o.key === key)?.value ?? n.step.value;
+          value.value = effectiveValue;
+          value.type = "text";
           value.maxLength = 500;
           value.setAttribute("aria-label", "Step " + (index + 1) + " value");
           value.oninput = () => {
@@ -163,9 +172,10 @@
                 { key, value: value.value },
               ];
             else n.step.value = value.value;
+            describe(value.value);
             mark();
           };
-          li.append(value);
+          detail.append(value);
         }
       }
       if (editable) {
@@ -187,6 +197,30 @@
       return li;
     }
     el("steps").replaceChildren(...nodes.map((n, i) => row(n, i, true)));
+    const last = nodes.at(-1);
+    if (last?.kind === "step" && last.step.action === "click") {
+      const item = data.catalogues.find(c => c.url === last.url)?.elements.find(e => e.id === last.step.elementId);
+      if (item && ["button","link"].includes(item.type)) {
+        const shortcuts = destinationShortcuts({catalogue:{groups,revision:groupRevision},groupId:group.value,source:last.url,
+          fingerprint:item.linkDestinationFingerprint,hasControls:url => !!data.catalogues.find(c => c.url === url)?.elements.length,
+          onUpdate:next => {groups = next.groups; groupRevision = next.revision;},
+          onContinue:async address => {
+            const next = await call("components/list",scope());
+            if (!shortcuts.isConnected) return;
+            // Keep the original revision for save conflict detection.
+            data.catalogues = next.catalogues;
+            selectOptions(page,next.catalogues.map(c=>[c.url,c.url]));
+            if (![...el("arrival").options].some(option=>option.value===address)) el("arrival").add(new Option(address,address));
+            page.value = address;
+            el("step-editor").open = true;
+            elements();
+            page.focus();
+          }});
+        shortcuts.dataset.destinationShortcuts = "";
+        el("steps").lastElementChild.append(shortcuts);
+        if (el("step-editor").open) suggestClick();
+      }
+    }
   }
   function actions() {
     el("value").value = "";
@@ -203,9 +237,40 @@
     el("add-step").disabled = !page.value || !action.value;
     const needs =
       action.value === "find-text" || target()?.actions.find((a) => a.id === action.value)?.needsValue;
+    el("value-label").textContent = action.value === "find-text" ? "Expected text" : "Value";
     el("value-label").hidden = el("value").hidden = !needs;
   };
+  function suggestClick() {
+    const eligible = (catalog()?.elements ?? []).filter(item => ["link", "button"].includes(item.type) &&
+      item.actions.some(a => a.id === "click"));
+    selectOptions(el("suggested-target"), eligible.map(item => [
+      item.name + " · " + item.type + (item.linkDestination ? " · " + item.linkDestination : ""), item.id
+    ]));
+    el("suggestion").hidden = !eligible.length;
+    el("steps").lastElementChild?.querySelector("[data-destination-shortcuts]")?.bindSuggestion?.(page.value, el("suggestion"), eligible.length > 0);
+  }
+  el("dismiss").onclick = () => { el("suggestion").hidden = true; element.focus(); };
+  const closeComposer = () => {
+    el("step-editor").open = false;
+    el("step-editor").querySelector("summary").focus();
+  };
+  el("cancel-step").onclick = closeComposer;
+  el("step-editor").ontoggle = () => {
+    if (!el("step-editor").open) return;
+    el("steps").querySelectorAll("details[open]").forEach(detail => detail.open = false);
+    elements();
+    page.focus();
+  };
+  el("accept").onclick = () => {
+    if (!el("step-editor").open || el("suggestion").hidden) return;
+    const id = el("suggested-target").value;
+    const item = catalog()?.elements.find(e => e.id === id && ["link","button"].includes(e.type) && e.actions.some(a=>a.id === "click"));
+    if (!item) { suggestClick(); return; }
+    appendNode({kind:"step", url:page.value, step:{id:crypto.randomUUID(), elementId:id, action:"click"}});
+    closeComposer();
+  };
   function elements() {
+    suggestClick();
     selectOptions(element, [
       ["Choose an element", ""],
       ["Visible page text", "find-text"],
@@ -250,6 +315,7 @@
   async function openContext(wanted) {
     const [catalogue, listed] = await Promise.all([call("discovery-url-groups/list", {}), requestJSON("/api/test-suites")]);
     groups = catalogue.groups;
+    groupRevision = catalogue.revision;
     suites = listed.suites;
     groupAssignments = listed.groupAssignments ?? [];
     const eligible = groups.filter(g => !activeSuiteId || groupAssignments.some(a => a.groupId === g.id && a.suiteId === activeSuiteId));
@@ -285,6 +351,7 @@
         requestJSON("/api/test-suites"),
       ]);
       groups = catalogue.groups;
+    groupRevision = catalogue.revision;
       suites = listed.suites;
     groupAssignments = listed.groupAssignments ?? [];
       selectOptions(
@@ -482,6 +549,11 @@
     void work(async () => {
       const result = await call("components/verify", selection());
       status.textContent = result.setupError || "Verification " + result.status;
+      if (result.windowEvents?.length) status.append(" " + describeFlowWindows(result));
+      const last = result.steps.at(-1);
+      const shortcut = el("steps").lastElementChild?.querySelector(".actions");
+      if (nodes.at(-1)?.kind === "step" && nodes.at(-1).step.action === "click" && last?.transition?.actualUrl &&
+          last.pageUrl === nodes.at(-1).url) shortcut?.showObserved?.(last.transition.actualUrl);
       el("results").replaceChildren(
         ...result.steps.map((s) => {
           const where = s.transition?.actualUrl;

@@ -1,6 +1,6 @@
 # 02 — Test Suite pages and reviewed navigation
 
-**Environment:** Bundled · **Interface:** v0.3.7 · **Scope:** suite-first Discovery and reviewed same-origin navigation · **Last execution of this exact guide:** pending
+**Environment:** Bundled · **Interface:** v0.3.8 development candidate · **Scope:** suite-first Discovery and reviewed same-origin navigation · **Candidate check:** 11 December 2026
 
 ## Goal
 
@@ -31,4 +31,10 @@ A suggested page is not proof of a successful transition. If the scan fails, ins
 
 ## Screenshots
 
-Initial actual UI captures pending: 02A — suite creation with linked suggestions; 02B — selected page and saved element list; 02C — verified terminal arrival. See [capture register](assets/README.md) and [suite-page manual walkthrough](../manual-testing/v0.3.7-suite-pages.md).
+Verify reached the catalog, and the approved run passed in History.
+
+![Reviewed catalog page suggestion in the new suite](assets/suite-pages/suggestions.png)
+
+![Selected practice page with its saved Open catalog link](assets/suite-pages/page-review.png)
+
+![Open practice catalog passed and reached the reviewed catalog URL](assets/suite-pages/verified-arrival.png)
