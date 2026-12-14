@@ -2,6 +2,31 @@
 
 > **Roadmap synchronization policy (12 December 2026):** The public `leonard01/testlattice` and private `leonard01/testlattice-development` roadmaps must contain the same planned features, versions and priorities. When updating this roadmap, update the matching `ROADMAP.md` in both repositories in the same change, compare their contents and verify parity. Publishing roadmap changes is documentation only and does not authorize merging code or shipping unreleased features. The development release branch is the working source while a release is in progress; keep the corresponding public `main` roadmap synchronized. Do not conflate roadmap status with already-published software.
 
+## Future major capability milestone — Test Effectiveness (version unassigned, 14 December 2026)
+
+**Planned, not released.** Validate the tests themselves through requirement-linked planned failures, controlled fault injection and reproducible chaos-style campaigns. A passing regression is not sufficient evidence that its tests can detect incorrect behaviour.
+
+- Map independently testable requirements to human-reviewed baseline journeys, stable test references and at least one meaningful planned fault where feasible; explicitly identify exceptions and coverage gaps. Challenge critical steps at initial acceptance and after material changes; parameterize reviewed test modules and periodically sample their derivatives rather than exhaustively mutate every variation.
+- **Requirements & Fault Plan:** review requirement/test links, intended faults, injection points and expected detection; expand individual journey steps for targeted configuration. **Run Test Effectiveness:** choose planned faults, critical steps or seeded random sampling of a suite, review the exact campaign before execution. **Effectiveness Report:** show baseline regression separately from detected, survived, inconclusive, invalid/not-applied and untested faults; retain evidence, seed, revision and replay manifest.
+- Begin with a small internal proof of concept for controlled failures in persistence, retrieval, composition, assertions and snapshot integrity. Follow with a bounded deterministic product preview, feedback and a later capability milestone. Predefined faults first; seeded sampling next; optional AI suggestions only after effectiveness and safety validation. Exact versions follow sizing and dependency review.
+- Keep baseline expectations and approved test snapshots immutable, use isolated authorized disposable environments, initially one fault per run, and confirm actual injection and intended detection independently. Distinguish test expectation mutations, browser/interaction faults, application/service mutations and checker-only challenges. No arbitrary destructive actions or unsupported external-site mutations.
+- Report detection among valid applied faults, raw counts and exclusions with reasons; an unrelated failure is not detection, and a surviving fault exposes a test gap. This is not a claim of universal defect detection. Retain human review, periodic manual sampling and exploratory testing.
+- Coordinate with requirement traceability, manual recording, seeded fixture generation, controlled chaos exploration, static test-quality review and Defect Assistant; reuse deterministic execution and evidence infrastructure.
+
+This is an approved future design direction, not an expansion of current numbered release allocations or permission to implement or publish software.
+
+## Future major capability milestone — Defect Assistant (version unassigned, 13 December 2026)
+
+**Planned, not released.** Extend TestLattice beyond test authoring and execution into intelligent defect reporting, reproduction, diagnosis and regression generation. The goal is to reduce the technical input required from testers, developers and non-technical stakeholders throughout the defect lifecycle.
+
+- Generate clear, editable reproduction reports from failed tests or brief natural-language defect descriptions, using saved flows, reviewed navigation, application knowledge and actual execution evidence. Distinguish reported symptoms, inferred steps and verified outcomes.
+- With explicit authorisation, attempt deterministic reproduction and collect redacted diagnostic evidence: browser exceptions, console errors, available stack traces, network failures, screenshots and relevant state changes.
+- Offer optional AI investigation of the evidence and, with separately authorised source access, suggested causes, fixes and regression checks. Clearly separate hypotheses from established facts; no automatic application code changes or external disclosure.
+- Provide audience-appropriate reports, export and later issue-tracker integrations; preserve reusable reproduction flows for retesting and permanent regression coverage.
+- Follow the preview → feedback → major capability milestone strategy: first a bounded deterministic failed-test reporting POC, then diagnostic evidence, description-based reproduction and optional AI diagnosis. Exact POC and major release versions remain unassigned pending dependency review and sizing. Application knowledge, shared deterministic execution and evidence capture are enabling workstreams.
+
+This is a distinct major product direction, not an expansion of v0.3.9 or v0.4.0. No implementation or publication of software is implied by this roadmap entry.
+
 ## Product strategy — evidence-based suggestions (12 December 2026)
 
 **Suggestions are a core differentiator, not just Flow editor convenience.** The long-term experience should help testers identify *what to test*, show *why* a candidate action, verification or reusable sequence is relevant, and convert approved choices into deterministic flows and tests. A suggestion is always advisory, traceable to reviewed page/state or test evidence, optional and non-mutating until explicit user acceptance. Read [strategy and cross-ticket acceptance #295](https://github.com/leonard01/testlattice-development/issues/295).
