@@ -1,0 +1,73 @@
+name: QA Regression Benchmark (experimental)
+on:
+  push:
+    branches: [qa/regression-improvements]
+    paths:
+      - 'scripts/qa-pre-review.mjs'
+      - '.github/workflows/qa-regression-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qa-regression-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    if: github.ref == 'refs/heads/qa/regression-improvements'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Record baseline and hardware
+        run: |
+          mkdir -p qa-audit
+          git rev-parse HEAD > qa-audit/commit.txt
+          node -v > qa-audit/node-version.txt
+          npm -v > qa-audit/npm-version.txt
+          nproc > qa-audit/cores.txt
+          free -b > qa-audit/memory.txt
+      - name: Static audit (review candidates only)
+        run: node scripts/qa-pre-review.mjs qa-audit
+      - name: Typecheck and build once
+        run: npm run typecheck && npm run build
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Discover browser cases without executing them
+        run: |
+          npx playwright test --list --reporter=json > qa-audit/browser-inventory.json
+          node -e 'const a=require("./qa-audit/browser-inventory.json"); if(!a.suites?.length) process.exit(1)'
+      - name: Existing smoke baseline (no redundant build)
+        id: smoke
+        continue-on-error: true
+        run: node scripts/run-regression.mjs --profile=ci --grep @e2e-smoke
+      - name: Expensive multi-page file baseline
+        id: multipage
+        continue-on-error: true
+        run: node scripts/run-regression.mjs --profile=ci tests/multi-page-discovery.spec.ts
+      - name: Report pilot outcomes
+        if: always()
+        env:
+          SMOKE: ${{ steps.smoke.outcome }}
+          MULTIPAGE: ${{ steps.multipage.outcome }}
+        run: |
+          printf '## Experimental benchmark — not a release gate\n\n- Smoke: %s\n- Multi-page: %s\n- No full regression executed.\n' "$SMOKE" "$MULTIPAGE" >> "$GITHUB_STEP_SUMMARY"
+          test "$SMOKE" = success && test "$MULTIPAGE" = success
+      - name: Preserve independent run records and audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-regression-pilot
+          path: |
+            qa-audit/
+            regression-history/
+            test-results/
+            playwright-report/
+          if-no-files-found: warn
+          retention-days: 7
