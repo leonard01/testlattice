@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createServer, type Server } from "node:http";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { captureVisibleFlowText } from "../src/discovery-visible-text.js";
 import { createReviewServer } from "../src/review-server.js";
 import { createDiscoveryAuthFixture } from "../src/demo/discovery-auth-fixture.js";
 import { createDiscoveryElementsFixture } from "../src/demo/discovery-elements-fixture.js";
@@ -185,6 +186,55 @@ test("the scanner reports partial coverage and clears found results after an HTT
   }
 });
 
+test("text observations exclude protected captions and referenced region names #343", async ({page}) => {
+  await page.setContent(`
+    <label for="pin"><strong>Restricted native label</strong></label>
+    <input id="pin" autocomplete="one-time-code" aria-describedby="hint">
+    <div id="outer"><span id="hint"><span role="status">Restricted help</span></span></div>
+    <section aria-labelledby="outer"><output>Ordinary result</output></section>
+    <label><input type="password"><span role="alert">Restricted nested label</span></label>`);
+  for (const authoring of [false, true]) {
+    const observed = await captureVisibleFlowText(page, {authoring, includeLocations:true, includeParagraphs:true});
+    expect(observed.lines).toContain("Ordinary result");
+    expect(JSON.stringify(observed)).not.toContain("Restricted");
+    if (authoring) expect(observed.prominent).toContain("Ordinary result");
+  }
+});
+
+test("password label status stays out of whole-page verification suggestions #343", async ({ page, browser }) => {
+  const root = await mkdtemp(join(tmpdir(), "label-suggestion-"));
+  const fixture = createDiscoveryElementsFixture();
+  const review = await createReviewServer(root, browser);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  try {
+    const url = await listen(fixture) + "/element-identification";
+    await page.goto(await listen(review));
+    await button("Discovery").click();
+    await button("Scan a single page").click();
+    await page.getByLabel("Page URL", {exact:true}).fill(url);
+    await button("Scan page").click();
+    await button("Next found page").click();
+    await expect(page.getByRole("table", {name:"Discovered elements"})).toContainText("Confirm password");
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL", {exact:true}).fill(url);
+    await button("Create/Edit Flows").click();
+    await button("New Flow").click();
+    await button("Add step").click();
+    await page.getByLabel("Step 1 element", {exact:true}).selectOption({label:"Visible page text"});
+    const options = page.getByLabel("Verification suggestion", {exact:true}).locator("option");
+    await expect(options.filter({hasText:"Waiting for action"})).toHaveCount(1);
+    await expect(options.filter({hasText:"Suppress live caption"})).toHaveCount(0);
+    await expect(page.getByLabel("Step 1 expected text", {exact:true})).toHaveValue("");
+    const history = await readFile(join(root, "discovery-scan-history.json"), "utf8");
+    expect(history).toContain("/element-identification");
+    expect(history).not.toContain("Suppress live caption");
+  } finally {
+    await close(review);
+    await close(fixture);
+    await rm(root, { force:true, recursive:true });
+  }
+});
+
 test("found descriptions separate observed labels from aliases and saved data @sanity", async ({ page, browser, request }) => {
   const root = await mkdtemp(join(tmpdir(), "element-identification-"));
   const fixture = createDiscoveryElementsFixture();
@@ -217,6 +267,8 @@ test("found descriptions separate observed labels from aliases and saved data @s
     expect(element("button9").description).toEqual({ text: "<img src=x onerror=alert(2)>", source: "Visible text" });
     expect(element("button10").description).toBeUndefined();
     expect(element("textbox6").description).toEqual({ text: "Account username", source: "Nearby text", context: "Account sign-in" });
+    expect(scan.prominent).toContain("Waiting for action");
+    expect(scan.prominent).not.toContain("Suppress live caption");
     expect(element("textbox7").description).toEqual({ text: "Confirm password", source: "Accessible name", context: "Account sign-in" });
     expect(element("textbox8").description).toBeUndefined();
     expect(element("textbox9").description).toBeUndefined();

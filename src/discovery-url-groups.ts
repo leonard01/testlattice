@@ -33,6 +33,10 @@ const shareInput = pageSelection.extend({ expectedRevision: revision, sourceRevi
 const displayElement = z.object({
   id, name: label, type: z.enum(Object.keys(discoveryElementActions) as [keyof typeof discoveryElementActions]),
   visible: z.boolean(), disabled: z.boolean(), readOnly: z.boolean(),
+  flowClickEligibility: z.enum(["supported", "fragment", "navigation", "identity"]).optional(),
+  nativeGetActionFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  linkDestinationFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  sameDocumentLinkFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   flowTextEntry: z.literal(true).optional(), flowNativeFormControl: z.boolean().optional(),
   selectOptions: selectOptionsSchema.optional(),
   identityFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),

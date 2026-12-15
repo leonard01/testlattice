@@ -1,6 +1,6 @@
 # 03 — Books to Scrape: reusable flows and composition
 
-**Environment:** Public live sandbox · **Interface:** v0.3.8 development candidate · **Scope:** reviewed flow composition · **Candidate check:** 11 December 2026
+**Environment:** Public live sandbox · **Interface:** v0.3.9 development candidate · **Scope:** reviewed flow composition · **Candidate check:** 12 December 2026
 
 ## Goal
 
@@ -20,11 +20,11 @@ Create the suite `Books to Scrape` through **Discovery → Elements → New suit
 | Travel | https://books.toscrape.com/catalogue/category/books/travel_2/index.html | A Summer In Europe (text link) |
 | Book details | https://books.toscrape.com/catalogue/a-summer-in-europe_458/index.html | No interaction required for text checks |
 
-Choose uniquely reviewed links, not arbitrary duplicate elements.
+Filter **Found elements** for the title and check the **Type** column. On Travel, save the **A Summer In Europe** row with type **Link** and visible link text. The nearby **Add to basket** Button mentions the same title and is a different control. Select the reviewed link and choose **Save selected elements**.
 
 ## Build and compose
 
-Open **Test Management → Manage reusable flows**, choose the suite/page group, then **New flow**. Add each row using **Page for the next step**, the saved element or Visible page text, and **Insert step**. Save the two flows separately and verify each.
+Open **Discovery → Flows → Saved suite flows**, choose the suite/page group, then **New flow**. Add each row using **Page for the next step**, the saved element or Visible page text, and **Insert step**. Save the two flows separately and verify each.
 
 **Suggested click** lists eligible controls in saved order. After Click Travel, open **Add step**. Choose **Continue on** the Travel page to see its saved controls, or **Stay on** Home to author another Home step. **Choose another page** lets you select a different destination. Verify the flow to confirm where the browser actually arrives.
 
@@ -36,7 +36,7 @@ Open **Test Management → Manage reusable flows**, choose the suite/page group,
 | Check travel book | Book details | Find text | A Summer In Europe |
 | Check travel book | Book details | Find text | cc1936a9f4e93477 |
 
-Create another flow named `Browse and check travel book`. In **Saved flow to insert**, choose Open Travel and **Add flow**, then Check travel book and **Add flow**. Add an individual Find text step on Book details with expected text `Product Information`. Expand the inserted flows to inspect their pinned revisions and steps. Save and **Verify with test run**.
+Create another flow named `Browse and check travel book`. Choose **Add Flow** and select Open Travel, then repeat for Check travel book. Add an individual Find text step on Book details with expected text `Product Information`. Expand the inserted flows to inspect their pinned revisions and steps. Save and **Verify with test run**.
 
 Ordinary in-suite transitions are checked against the next step's expected page. The flow must not silently navigate to a different target or ignore a failed transition.
 
@@ -65,6 +65,8 @@ The selected reusable flow shows six underlying steps and three page visits.
 ![Saved flow picker with six steps and three pages](assets/composition/reusable-flows.png)
 
 The two expanded insertions show their pinned revisions. The parent flow adds a separate Product Information check.
+
+The Books capture below shows the saved sequence in the earlier editor. In Discovery → Flows the same pinned insertions are labelled **Flow subset (reusable)**.
 
 ![Two pinned flow insertions and the final Find text check](assets/composition/composed-flow.png)
 

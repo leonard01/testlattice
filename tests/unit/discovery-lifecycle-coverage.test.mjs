@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,11 +18,15 @@ test("Discovery lifecycle ledger accounts for the current flow editor and assert
     const available = Object.keys(discoveryElementActions).map(type => ({
       id: type, name: type, type, flowTextEntry: type === "textbox", flowNativeFormControl: true,
       identityFingerprint: "a".repeat(64), visible: true, disabled: false, readOnly: false,
+      ...(type === "link" && { linkDestinationFingerprint: createHash("sha256").update(new URL("/next", url).href).digest("hex") }),
     }));
+    available.push({ id: "unreviewed-link", name: "Unreviewed link", type: "link", identityFingerprint: "b".repeat(64), visible: true });
     const { elements } = await createManualDiscoveryFlowStore(root, {
+      nativeSubmitters: () => new Set(),
       withPageWrite: (_url, operation) => operation(),
       recall: async () => ({ elements: available, revision: 1 }),
     }).recall({ url });
+    assert.deepEqual(elements.find(element => element.id === "unreviewed-link")?.actions, []);
     const actionPairs = elements.flatMap(element => element.actions.map(action => `${element.type}/${action.id}`));
     assert.deepEqual(coverage.actions.map(({ element, action }) => `${element}/${action}`).sort(), actionPairs.sort());
 

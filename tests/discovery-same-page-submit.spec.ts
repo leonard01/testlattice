@@ -1,3 +1,4 @@
+import { captureVisibleFlowText, observeFlowText } from "../src/discovery-visible-text.js";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -8,7 +9,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Browser } from "playwright";
 import { createReviewServer } from "../src/review-server.js";
-import { scanPageElements } from "../src/application-discovery.js";
+import { scanLivePageElements, scanPageElements } from "../src/application-discovery.js";
 import { runDiscoveryFlow } from "../src/runner.js";
 import type { TestDefinition, TestStep } from "../src/domain.js";
 import type { FlowTarget } from "../src/discovery-flow-run-policy.js";
@@ -757,6 +758,43 @@ test("reviews a real document click on a page that requests speculative navigati
   } finally { await close(app); }
 });
 
+test("a reviewed link reaches its content before an unrelated script finishes", async ({ browser }) => {
+  const requests: string[] = [];
+  const app = createServer((request, response) => {
+    const path = request.url ?? "";
+    if (path === "/favicon.ico") { response.writeHead(204).end(); return; }
+    requests.push(path);
+    if (path === "/pending.js") return;
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
+    response.end(path === "/product"
+      ? '<h1>Health Book</h1><script src="/pending.js"></script>'
+      : '<main><a id="book" href="/product">Health Book</a></main>');
+  });
+  const origin = await listen(app), source = origin + "/search", destination = origin + "/product";
+  try {
+    const scan = await scanPageElements(source, browser);
+    const link = scan.elements.find(element => element.description?.text === "Health Book")!;
+    const definition: TestDefinition = {
+      schemaVersion: 1, id: "pending-product-script", title: "Review Health Book", version: 1, sourceUrl: source,
+      steps: [
+        { id: "start", description: "Open search results", action: { kind: "navigate", url: source } },
+        { id: "click", description: "Open product", action: { kind: "click", target: { by: "css", value: link.locator.selector } } },
+        { id: "check", description: "Check the product name", action: {
+          kind: "assert-text", target: { by: "css", value: "body" }, expected: "Health Book", match: "exact", provenance: "requirements",
+        } },
+      ],
+    };
+    requests.length = 0;
+    const report = await runDiscoveryFlow(definition, source, new Map([["click", link]]), browser, 4_000, {
+      transitions: [{ stepId: "click", source, destination }],
+      findSteps: new Set(["check"]), headingSteps: new Set(["check"]),
+    });
+    expect(report.steps.map(step => step.status), JSON.stringify(report)).toEqual(["passed", "passed", "passed"]);
+    expect(report.steps[1].transition?.actualUrl).toBe(destination);
+    expect(requests).toEqual(["/search", "/product", "/pending.js"]);
+  } finally { app.closeAllConnections(); await close(app); }
+});
+
 test("identifies a uniquely captioned native select and uses an obscured input’s own label", async ({ browser }) => {
   const states: string[] = [];
   const server = createServer((request, response) => {
@@ -1065,5 +1103,266 @@ test("table pagination retains its reviewed table identity when page size change
     expect((await runDiscoveryFlow(definition,url,targets,browser)).status).toBe("passed");
     duplicate = true;
     expect((await runDiscoveryFlow(definition,url,targets,browser)).steps[2].status).toBe("execution-error");
+  } finally { await close(app); }
+});
+
+test("reviewed single-document links pin the exact href and refuse other navigation", async ({ browser }) => {
+  let mode = "default";
+  const requests: string[] = [];
+  const outside = createServer((_req,res) => { requests.push("foreign"); res.end(); });
+  const outsideUrl = await listen(outside);
+  const server = createServer((req,res) => {
+    requests.push(req.url!);
+    res.setHeader("Content-Type", "text/html");
+    const click = mode === "cancelled" ? "event.preventDefault()" :
+      mode === "history" ? "event.preventDefault();history.pushState({}, '', '#section')" :
+      mode === "other-hash" ? "event.preventDefault();location.hash='other'" :
+      mode === "other-document" ? "event.preventDefault();location.assign('/other')" :
+      mode === "foreign-document" ? "event.preventDefault();location.assign(" + JSON.stringify(outsideUrl + "/other") + ")" : "";
+    res.end(`<!doctype html><h1 id="section">Before</h1>
+      <a id="subject" href="${mode === "changed-href" ? "#other" : "#section"}">Reveal</a>
+      <a href="#same"><svg viewBox="0 0 10 10"><path d="M0 0 L5 5"></path></svg></a>
+      <a href="#same"><svg viewBox="0 0 10 10"><path d="M0 0 L5 5"></path></svg></a>
+      <a href="javascript:void(0)">Unsafe protocol</a>
+      <a href="${outsideUrl}/#section">Other origin</a>
+      <script>document.getElementById("subject").onclick = event => {
+        ${click};
+        document.getElementById("section").textContent = event.isTrusted ? "Revealed" : "Untrusted";
+      };</script>`);
+  });
+  const source = (await listen(server)) + "/start";
+  try {
+    const scan = await scanPageElements(source,browser);
+    const subject = scan.elements.find(element => element.description?.text === "Reveal")!;
+    expect(subject.actions).toEqual(["Click"]);
+    expect(subject.sameDocumentLinkFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    const sameHrefIcons = scan.elements.filter(element => element.type === "link" && !element.description);
+    expect(sameHrefIcons).toHaveLength(2);
+    for (const duplicate of sameHrefIcons) {
+      expect(duplicate.identityFingerprint).toBeUndefined();
+      expect(duplicate.actions).toEqual([]);
+    }
+    for (const name of ["Unsafe protocol", "Other origin"])
+      expect(scan.elements.find(element => element.description?.text === name)?.actions).toEqual([]);
+
+    const definition: TestDefinition = { schemaVersion: 1, id:"fragment", title:"Fragment click", version:1, steps:[
+      {id:"open", description:"Open", action:{kind:"navigate",url:source}},
+      {id:"click", description:"Click", action:{kind:"click",target:{by:"css",value:subject.locator.selector}}},
+      {id:"text", description:"Find text", action:{kind:"assert-text",target:{by:"css",value:"body"},expected:"Revealed",match:"exact",provenance:"requirements"}},
+    ] };
+    for (const variant of ["default","cancelled","changed-href","history","other-hash","other-document","foreign-document"]) {
+      mode = variant;
+      requests.length = 0;
+      let rescanIdentity: string | undefined;
+      const result = await runDiscoveryFlow(definition,source,new Map([["click",subject]]),browser,5000,{
+        findSteps:new Set(["text"]), elementObservation:{
+          before:async () => {},
+          after:async (page, reviewedURL) => {
+            const rescan = await scanLivePageElements(page,source,undefined,false,reviewedURL);
+            rescanIdentity = rescan.elements.find(element=>element.description?.text==="Reveal")?.identityFingerprint;
+          },
+        },
+      });
+      const pass = variant === "default" || variant === "cancelled";
+      if (pass) expect(rescanIdentity).toBe(subject.identityFingerprint);
+      expect(result.steps.map(step=>step.status),variant).toEqual(pass ? ["passed","passed","passed"] : ["passed","execution-error","skipped"]);
+      if (variant === "changed-href") expect(result.steps[1].error).toContain("identity");
+      if (!pass && variant !== "changed-href") expect(result.steps[1].error).toMatch(/navigation|leave or reload/);
+      expect(requests.filter(path=>path!=="/favicon.ico"),variant).toEqual(["/start"]);
+    }
+  } finally {
+    await Promise.all([close(server),close(outside)]);
+  }
+});
+
+test("a reviewed native search submits one cross-path GET and preserves result state", async ({browser,request}) => {
+  const docs: string[] = [];
+  let variant = "legacy";
+  const app = createServer((req,res)=>{
+    const address = new URL(req.url!,"http://fixture");
+    if (address.pathname === "/event") {docs.push("clicked result");res.writeHead(204).end();return;}
+    if (address.pathname === "/favicon.ico") {res.writeHead(204).end();return;}
+    docs.push(req.method + " " + req.url);
+    res.setHeader("content-type","text/html; charset=utf-8");
+    if (address.pathname === "/search" && variant === "redirect") {res.writeHead(302,{location:"/elsewhere"}).end();return;}
+    if (address.pathname === "/search") {
+      if (variant === "late-result") {
+        res.write('<!doctype html><body><script>setTimeout(() => document.body.append(document.querySelector("template").content), 1600)</script><template>');
+      }
+      res.end(address.searchParams.get("q") === "Health Book"
+        ? '<h1>Health Book</h1><button id="result" onclick="fetch(\'/event\');document.querySelector(\'h1\').textContent=\'Book selected\'">Select result</button>'
+        : "<h1>No results</h1>");
+      return;
+    }
+    const action = variant === "changed-action" ? "/elsewhere" : variant === "legacy" ? "/" : "/search";
+    res.end(`<form method="get" action="${action}"><label for="search">Search store</label>
+      <input id="search" name="q" type="text">
+      <input type="submit" value="Search" ${variant === "changed-query" ? 'onclick="document.getElementById(\'search\').value=\'Changed\'"' : ""}>
+      ${variant === "protected" ? '<input type="password" name="password">' : ""}
+      </form>`);
+  });
+  const base = await listen(app), source=base+"/", destination=base+"/search";
+  const root=await mkdtemp(join(tmpdir(),"reviewed-cross-path-get-"));
+  const review=await createReviewServer(root,browser,async()=>{throw Error("Provider unavailable in fixture");});
+  const reviewURL=await listen(review);
+  const api=(path:string,data:object)=>post(request,reviewURL,path,data);
+  const step=(action:string,data:object={})=>({id:randomUUID(),action,...data});
+  try {
+    const scan=await api("discovery-elements/scan",{url:source});
+    const field=scan.elements.find((e:{type:string})=>e.type==="textbox");
+    const button=scan.elements.find((e:{type:string})=>e.type==="button");
+    expect(button.nativeGetActionFingerprint).toBeUndefined();
+    const catalogue=await api("discovery-elements/save",{url:source,scanId:scan.scanId,expectedRevision:0,confirmNew:true,
+      selected:[{id:field.id,name:"Search store"},{id:button.id,name:"Search"}]});
+    const search=[step("fill",{elementId:field.id,value:"Health Book"}),step("click",{elementId:button.id})];
+    const ordinary=await api("manual-discovery-flows/save",{url:source,expectedRevision:0,name:"Search books",steps:search});
+    const legacyEntry={url:source,id:ordinary.flows[0].id,expectedRevision:ordinary.revision,expectedElementRevision:catalogue.revision};
+    variant="normal";
+    docs.length=0;
+    const legacy = await api("manual-discovery-flows/verify",legacyEntry);
+    expect(legacy.status).toBe("failed");
+    expect(legacy.steps.at(-1).reason).toContain("review the existing button’s Click eligibility");
+    expect(docs).toEqual(["GET /"]);
+    const fresh=await api("discovery-elements/scan",{url:source});
+    const observed=fresh.elements.find((e:{type:string})=>e.type==="button");
+    expect(observed.nativeGetActionFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    const pending = await api("manual-discovery-flows/recall",{url:source});
+    expect(pending.elements.find((e:{id:string}) => e.id === button.id)).toMatchObject({actions:[],navigationReview:{url:source,id:button.id}});
+    const updated=await api("discovery-elements/reviewClick",{url:source,id:button.id,observedId:observed.id,
+      scanId:fresh.scanId,expectedRevision:catalogue.revision,confirmed:true});
+    expect(updated.elements.find((e:{id:string})=>e.id===button.id)).toMatchObject({
+      nativeGetActionFingerprint:observed.nativeGetActionFingerprint,identityFingerprint:button.identityFingerprint,
+    });
+    const entry={...legacyEntry,expectedElementRevision:updated.revision};
+    const picker = await api("manual-discovery-flows/recall",{url:source});
+    expect(picker.elements.find((e:{id:string}) => e.id === button.id).nativeGetActionFingerprint).toBe(observed.nativeGetActionFingerprint);
+    expect(updated.elements.find((e:{id:string}) => e.id === button.id)).not.toHaveProperty("nativeGetAction");
+    docs.length=0;
+    expect((await api("manual-discovery-flows/verify",entry)).status).toBe("passed");
+    expect(docs).toEqual(["GET /","GET /search?q=Health+Book"]);
+    const standalone = await api("manual-discovery-flows/save",{
+      url:source,expectedRevision:ordinary.revision,name:"Check search results",
+      steps:[...search,step("find-text",{value:"Health Book"})],
+    });
+    const standaloneSelection={...entry,id:standalone.flows.find((flow:{name:string})=>flow.name==="Check search results").id,
+      expectedRevision:standalone.revision};
+    expect((await api("manual-discovery-flows/verify",standaloneSelection)).status).toBe("passed");
+    const ordinaryDraft=await api("saved-flow-tests/draft",{...standaloneSelection,testName:"Approved standalone search"});
+    const ordinaryApproval=await api("saved-flow-tests/approve",{
+      draftId:ordinaryDraft.draftId,testName:"Approved standalone search",
+      approvedStepIds:ordinaryDraft.definition.steps.map((s:{id:string})=>s.id),
+    });
+    const ordinaryRun=await api("run",{id:ordinaryApproval.id,baseURL:source});
+    await expect.poll(async()=>(await request.get(reviewURL+"/api/runs/"+ordinaryRun.id).then(r=>r.json())).report?.status).toBe("passed");
+
+    const group=await api("discovery-url-groups/save",{expectedRevision:0,name:"Shop",pages:[{url:source},{url:destination}]});
+    const scope={groupId:group.savedGroupId,suiteId:null};
+    const searchFlow=await api("components/change",{...scope,expectedRevision:0,mode:"save",name:"Search books",
+      nodes:search.map(step=>({kind:"step",url:source,step}))});
+    docs.length=0;
+    const verified = await api("components/verify",{...scope,id:searchFlow.id,expectedRevision:searchFlow.revision});
+    expect(verified.status,JSON.stringify({verified,docs})).toBe("passed");
+    expect(docs).toEqual(["GET /","GET /search?q=Health+Book"]);
+    const prefix={entry:{...entry,expectedRevision:standalone.revision},destination,destinationRevision:0,draftId:randomUUID()};
+    const capture=await api("discovery-two-page/capture",{...prefix,windowMs:1000,confirmed:true});
+    expect(capture.report.status).toBe("passed");
+    expect(capture.report.steps.at(-1).transition.actualUrl).toBe(destination);
+    expect(JSON.stringify(capture.report)).not.toContain("?q=");
+    const result=capture.elements.find((e:{description?:{text:string}})=>e.description?.text==="Select result");
+    expect(result).toBeDefined();
+    await api("discovery-two-page/saveElements",{prefix,scanId:capture.scanId,confirmed:true,selected:[{id:result.id,name:"Select result"}]});
+    const selectFlow=await api("components/change",{...scope,expectedRevision:searchFlow.revision,mode:"save",name:"Select book",
+      nodes:[{kind:"step",url:destination,step:step("click",{elementId:result.id})}]});
+    const composed=await api("components/change",{...scope,expectedRevision:selectFlow.revision,mode:"save",name:"Search and select",
+      nodes:[...([searchFlow,selectFlow].map(flow=>({kind:"flow",id:randomUUID(),flowId:flow.id,revision:1}))),
+        {kind:"step",url:destination,step:step("find-text",{value:"Book selected"})}]});
+    const pick={...scope,id:composed.id,expectedRevision:composed.revision};
+    const draft=await api("components/draft",pick);
+    const approved=await api("saved-flow-tests/approve",{draftId:draft.draftId,testName:"Approved book search",
+      approvedStepIds:draft.definition.steps.map((s:{id:string})=>s.id)});
+    docs.length=0;
+    const job=await api("run",{id:approved.id,baseURL:source});
+    const read=()=>request.get(reviewURL+"/api/runs/"+job.id).then(r=>r.json());
+    await expect.poll(async()=>(await read()).state).toBe("finished");
+    expect((await read()).report.status).toBe("passed");
+    expect(docs).toEqual(["GET /","GET /search?q=Health+Book","clicked result"]);
+    variant = "late-result";
+    docs.length = 0;
+    const late = await api("components/verify", pick);
+    expect(late.status, JSON.stringify(late.steps)).toBe("passed");
+    expect(docs).toEqual(["GET /","GET /search?q=Health+Book","clicked result"]);
+    for (const next of ["changed-action","changed-query","protected","redirect"]) {
+      variant=next;docs.length=0;
+      const failed=await api("components/verify",pick);
+      expect(failed.steps.map((s:{status:string})=>s.status),next).toEqual(next === "protected"
+        ? ["failed","not-executed","not-executed","not-executed"] : ["passed","failed","not-executed","not-executed"]);
+      expect(docs,next).toEqual(next==="redirect"?["GET /","GET /search?q=Health+Book"]:["GET /"]);
+    }
+  } finally {await close(review);await close(app);await rm(root,{recursive:true,force:true});}
+});
+
+test("Find text waits for a committed search document to acquire a body", async ({ page }) => {
+  let release!: () => void;
+  const scriptReady = new Promise<void>(resolve => { release = resolve; });
+  await page.route("https://books.test/search?*", route => route.fulfill({
+    contentType: "text/html",
+    body: '<!doctype html><head><script src="/hold.js"></script></head><body><a>Health Book</a></body>'
+  }));
+  await page.route("https://books.test/hold.js", async route => {
+    await scriptReady;
+    await route.fulfill({ contentType: "text/javascript", body: "" });
+  });
+  try {
+    await page.goto("https://books.test/search?q=Health+Book", { waitUntil: "commit" });
+    expect(await page.evaluate(() => document.body === null)).toBe(true);
+    const incomplete = await captureVisibleFlowText(page);
+    expect(incomplete).toMatchObject({ lines: [], truncated: true });
+    release();
+    expect(await observeFlowText(page, undefined, 5000, "Health Book", "visible")).toMatchObject({ matched: true });
+    expect(await observeFlowText(page, undefined, 100, "Wrong Book", "visible")).toMatchObject({ matched: false });
+    expect(await observeFlowText(page, incomplete, 100, "Health Book", "new")).toMatchObject({ matched: false });
+  } finally {
+    release();
+  }
+});
+
+test("reviewed navigation owns document parsing before the next target's action budget", async ({browser}) => {
+  const events: string[] = [];
+  let slow = false;
+  const app = createServer(async (req, res) => {
+    events.push(req.method + " " + req.url);
+    res.setHeader("content-type", "text/html");
+    if (req.url === "/") res.end('<a href="/search?q=Health+Book">Search</a>');
+    else if (req.url === "/search?q=Health+Book") {
+      const motion = slow ? '<style>@keyframes enter{from{transform:translateX(120px)}to{transform:translateX(0)}}a{display:inline-block;animation:enter 2.5s linear}</style>' : '';
+      res.end('<head><script src="/parser.js"></script></head><body>' + motion + '<a href="/health">Health Book</a></body>');
+    } else if (req.url === "/parser.js") {
+      if (slow) await delay(3100);
+      res.setHeader("content-type", "text/javascript");
+      res.end("");
+    } else if (req.url === "/health") {
+      res.end('<h1>Health Book</h1>');
+    } else res.writeHead(404).end();
+  });
+  const source = await listen(app) + "/", results = source + "search?q=Health+Book", product = source + "health";
+  try {
+    const first = (await scanPageElements(source, browser)).elements.find(e => e.description?.text === "Search")!;
+    const next = (await scanPageElements(results, browser)).elements.find(e => e.description?.text === "Health Book")!;
+    const definition: TestDefinition = {schemaVersion:1, id:"document-budgets", title:"Search and select", version:1, steps:[
+      {id:"open", description:"Open catalogue", action:{kind:"navigate",url:source}},
+      {id:"search", description:"Search books", action:{kind:"click",target:{by:"css",value:first.locator.selector}}},
+      {id:"book", description:"Select book", action:{kind:"click",target:{by:"css",value:next.locator.selector}}},
+      {id:"check",description:"Check heading",action:{kind:"assert-text",target:{by:"css",value:"body"},expected:"Health Book",match:"exact",provenance:"requirements"}}
+    ]};
+    for (slow of [false,true]) {
+      events.length = 0;
+      const report = await runDiscoveryFlow(definition,source,new Map([["search",first],["book",next]]),browser,undefined,{
+        transitions:[{stepId:"search",source,destination:results},{stepId:"book",source:results,destination:product}],
+        findSteps:new Set(["check"]),headingSteps:new Set(["check"])
+      });
+      expect(report.status, JSON.stringify({steps:report.steps.map(({status,durationMs,error})=>({status,durationMs,error})),events})).toBe("passed");
+      expect(events.filter(e=>e === "GET /health")).toHaveLength(1);
+      expect(events.filter(e=>e === "GET /search?q=Health+Book")).toHaveLength(1);
+    }
   } finally { await close(app); }
 });

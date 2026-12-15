@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("Discovery opens the manual editor alone and reusable flows require an explicit management action", async ({ page, browser, request }) => {
+test("Discovery Flows edits multiple revision-pinned subsets inline", async ({ page, browser, request }) => {
   const root = await mkdtemp(join(tmpdir(), "group-flow-handoff-"));
   const server = await createReviewServer(root, browser);
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
@@ -30,10 +30,9 @@ test("Discovery opens the manual editor alone and reusable flows require an expl
     await page.getByRole("button",{name:"Flows",exact:true}).click();
     const group = page.locator("#gf-group"), current = page.locator("#gf-page"), name = page.locator("#gf-name");
     await expect(page.locator("#manual-flow-page-form")).toBeVisible();
-    await expect(page.locator("#manual-flow-editor #gf-controls")).toHaveCount(0);
+    await expect(page.locator("#manual-flow-editor #gf-controls")).toHaveCount(1);
     await expect(group).toBeHidden();
-    await page.getByRole("button",{name:"Test Management",exact:true}).click();
-    await page.getByRole("button",{name:"Manage reusable flows"}).click();
+    await page.getByRole("button",{name:"Saved suite flows"}).click();
     await expect(group).toBeVisible();
     await expect(group).toHaveValue(music);
     await expect(current).toHaveValue(pages[1].url);
@@ -66,8 +65,14 @@ test("Discovery opens the manual editor alone and reusable flows require an expl
     await expect(page.locator("#gf-status")).toContainText("Flow saved");
     const source = await page.locator("#gf-flow").inputValue();
     await page.locator("#gf-flow").selectOption("");
-    await page.locator("#gf-source").selectOption(source);
     await page.locator("#gf-add-flow").click();
+    await page.getByLabel("Search saved flows").fill("Checkout");
+    await page.locator("#gf-cancel-picker").click();
+    await expect(steps).toHaveCount(0);
+    await page.getByRole("button", {name:"Add Flow"}).click();
+    await page.locator("#gf-source").selectOption(source);
+    await expect(steps.first().locator("summary").first()).toContainText("Flow subset (reusable) · 2 steps · Checkout source");
+    await page.locator("#gf-editor").screenshot({path:test.info().outputPath("component-summary.png")});
     const nested = steps.first().locator("ol > li").first();
     const nestedSummary = nested.locator("summary").first();
     await steps.first().locator("summary").first().click();
@@ -85,8 +90,8 @@ test("Discovery opens the manual editor alone and reusable flows require an expl
     await page.locator("#gf-flow").selectOption(parent);
     await expect(nestedSummary).toHaveText("find-text · Catalogue");
     await page.locator("#gf-flow").selectOption("");
-    await page.locator("#gf-source").selectOption(parent);
     await page.locator("#gf-add-flow").click();
+    await page.locator("#gf-source").selectOption(parent);
     await expect(steps.first().locator("ol ol > li").first().locator("summary")).toHaveText("find-text · Catalogue");
     await name.fill("Unsaved checkout");
     page.once("dialog", dialog => dialog.dismiss());
@@ -96,7 +101,7 @@ test("Discovery opens the manual editor alone and reusable flows require an expl
     await page.locator("#gf-close").click();
     const book = await page.locator("#workspace-suite option").filter({hasText:"Book shop"}).getAttribute("value");
     await page.locator("#workspace-suite").selectOption(book!);
-    await page.getByRole("button",{name:"Manage reusable flows"}).click();
+    await page.getByRole("button",{name:"Saved suite flows"}).click();
     await expect(group).toHaveValue(book!);
     await expect(name).toHaveValue("");
   } finally {
@@ -685,6 +690,133 @@ test("suite and suggestion tables page independently and retain source-aware sel
     expect(visits).toEqual(["/s0","/s1"]);
   } finally {
     await Promise.all([closeServer(app),closeServer(fixture)]);
+    await rm(root,{recursive:true,force:true});
+  }
+});
+
+test("empty workspace composes three subsets in Flows, extracts a range and runs its approved revision", async ({page,browser}) => {
+  test.setTimeout(120_000);
+  const root = await mkdtemp(join(tmpdir(),"unified-flow-"));
+  let visits = 0;
+  const fixture = createServer((_req,res) => {
+    visits++;
+    res.setHeader("Content-Type","text/html");
+    res.end("<h1>Inventory</h1><p>Parcel ready</p><p>Warehouse open</p>");
+  });
+  const site = await listen(fixture) + "/stock";
+  let server = await createReviewServer(root,browser);
+  let app = await listen(server);
+  const button = (name:string) => page.getByRole("button",{name,exact:true});
+  const gf = (id:string) => page.locator("#gf-"+id);
+  const rows = gf("steps").locator(":scope > li");
+  const step = async (value:string) => {
+    await gf("step-editor").locator("summary").click();
+    await gf("element").selectOption("find-text");
+    await gf("value").fill(value);
+    await gf("add-step").click();
+  };
+  const save = async () => {
+    const response = page.waitForResponse(r => r.url().endsWith("/components/change"));
+    await gf("save").click();
+    expect((await response).ok()).toBe(true);
+    await expect(gf("status")).toContainText("Flow saved.");
+  };
+  try {
+    await page.goto(app);
+    await button("Discovery").click();
+    await button("New suite").click();
+    await page.getByRole("dialog").getByLabel("Suite name",{exact:true}).fill("Warehouse");
+    await page.getByLabel("Page 1 URL",{exact:true}).fill(site);
+    await button("Create suite").click();
+    await expect(page.getByRole("dialog")).toBeHidden();
+    const suite = await page.locator("#workspace-suite").inputValue();
+    await button("Flows").click();
+    await button("Saved suite flows").click();
+    const ids = [];
+    for (const text of ["Inventory","Parcel ready","Warehouse open"]) {
+      await gf("new").click();
+      await gf("name").fill(text);
+      await step(text);
+      await save();
+      ids.push(await gf("flow").inputValue());
+    }
+    await gf("close").click();
+    await page.getByLabel("Flow page URL",{exact:true}).fill(site);
+    await button("Create/Edit Flows").click();
+    await button("New Flow").click();
+    await page.locator("#manual-flow-name").fill("Stock review");
+    await button("Add Flow").click();
+    await gf("source").selectOption(ids[0]);
+    await step("Inventory");
+    for (const id of ids.slice(1)) {
+      await button("Add Flow").click();
+      await gf("source").selectOption(id);
+    }
+    await expect(rows).toHaveCount(4);
+    const subset = (i:number) => rows.nth(i).locator(":scope > details");
+    await subset(0).locator("summary").first().click();
+    await subset(2).locator("summary").first().click();
+    await expect(subset(0)).toHaveAttribute("open","");
+    await expect(subset(2)).toHaveAttribute("open","");
+    await subset(0).locator("summary").first().click();
+    await expect(subset(2)).toHaveAttribute("open","");
+    await rows.nth(3).getByRole("button",{name:"Move up"}).click();
+    await expect(rows.nth(2)).toContainText("Warehouse open");
+    await page.getByLabel("Select step 1",{exact:true}).check();
+    await page.getByLabel("Select step 3",{exact:true}).check();
+    await button("Save as Flow").click();
+    await expect(gf("status")).toContainText("consecutive");
+    await page.getByLabel("Select step 3",{exact:true}).uncheck();
+    await page.getByLabel("Select step 2",{exact:true}).check();
+    page.once("dialog",d=>d.accept("Inventory pair"));
+    await button("Save as Flow").click();
+    await expect(gf("status")).toContainText("Saved subset: Inventory pair");
+    await expect(rows).toHaveCount(4);
+    await page.getByLabel("Select step 1",{exact:true}).check();
+    await page.getByLabel("Select step 2",{exact:true}).check();
+    await gf("replace").check();
+    page.once("dialog",d=>d.accept("Inventory pair replacement"));
+    await button("Save as Flow").click();
+    await expect(rows).toHaveCount(3);
+    await expect(rows.first()).toContainText("2 steps");
+    await save();
+    await page.setViewportSize({width:390,height:844});
+    await expect(gf("editor")).toBeVisible();
+    expect(await gf("editor").evaluate(el=>el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.setViewportSize({width:1280,height:900});
+    await gf("editor").screenshot({path:test.info().outputPath("unified-subsets.png")});
+    await closeServer(server);
+    server = await createReviewServer(root,browser);
+    app = await listen(server);
+    await page.goto(app);
+    await button("Discovery").click();
+    await page.locator("#workspace-suite").selectOption(suite);
+    await button("Flows").click();
+    await button("Saved suite flows").click();
+    await gf("flow").selectOption({label:"Stock review"});
+    await expect(rows).toHaveCount(3);
+    const before = visits;
+    const [verification] = await Promise.all([page.waitForResponse(r => r.url().endsWith("/components/verify")),gf("verify").click()]);
+    const verdict = await verification.json();
+    expect(verdict.steps.map((s:{status:string}) => s.status)).toEqual(["passed","passed","passed","passed"]);
+    await expect(gf("status")).toContainText("Verification passed");
+    expect(visits).toBeGreaterThan(before);
+    await gf("review").click();
+    await button("Approve all steps").click();
+    await button("Save Test").click();
+    await expect(page.getByText("Approved test saved",{exact:true})).toBeVisible();
+    await page.goto(app);
+    await button("Run Tests").click();
+    await page.locator("#suite-site").selectOption(suite);
+    await button("Select first 10").click();
+    const beforeRun = visits;
+    await button("Run selected suite").click();
+    await expect(page.locator("#suite-results [data-status=passed]")).toHaveCount(1);
+    await expect(page.locator("#suite-results")).toContainText("Stock review");
+    expect(visits).toBeGreaterThan(beforeRun);
+  } finally {
+    await closeServer(server);
+    await closeServer(fixture);
     await rm(root,{recursive:true,force:true});
   }
 });

@@ -44,7 +44,7 @@ test("Create/Edit Flows sits beside the URL and scanned pages open their own flo
     await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(first);
     await button("Flows").click();
-    const history = page.getByLabel("Scanned pages for flows"), picker = page.getByLabel("Saved flow", { exact: true });
+    const history = page.getByLabel("Pages for flows"), picker = page.getByLabel("Saved flow", { exact: true });
     const flowUrl = page.getByLabel("Flow page URL", { exact: true });
     const openFlows = button("Create/Edit Flows");
     const workspace = page.getByRole("region", { name: "Create or edit a flow" });
@@ -105,7 +105,7 @@ test("Create/Edit Flows sits beside the URL and scanned pages open their own flo
     await expect(picker).toHaveValue(secondFlow.id);
     await expect(name).toHaveValue("Revised heading flow");
     await history.selectOption(empty);
-    await changes.getByRole("button", { name: "Save changes" }).click();
+    await changes.getByRole("button", { name: "Replace original" }).click();
 
     await expect(page.locator("#manual-flow-status")).toHaveText("No saved flows for this page.");
     await expect(workspace).toBeVisible();
@@ -248,7 +248,7 @@ test("flow switching keeps an incomplete or stale draft and ignores obsolete rec
     await name.fill("My working edit");
     await post("save", { url: first, id: stored.id, expectedRevision: 1, name: "Updated elsewhere", steps });
     await apply(second);
-    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await dialog.getByRole("button", { name: "Replace original" }).click();
     await expect(status).toContainText("Saved flows changed");
     await expect(address).toHaveValue(first);
     await expect(picker).toHaveValue(stored.id);
@@ -358,8 +358,8 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     }
     const recall = async (address = url) => (await post("manual-discovery-flows/recall", { url: address })).json();
     await openFlows();
-    await expect(label("Scanned pages for flows").locator("option")).toHaveCount(3);
-    await label("Scanned pages for flows").selectOption(url);
+    await expect(label("Pages for flows").locator("option")).toHaveCount(3);
+    await label("Pages for flows").selectOption(url);
     await expect(label("Flow page URL")).toHaveValue(url);
     await expect(flowStatus).toHaveText("No saved flows for this page.");
     await expect(label("Saved flow")).toBeDisabled();

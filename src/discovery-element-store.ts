@@ -3,6 +3,8 @@ import { lstat, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { discoveryElementActions, discoveryLimits, type scanPageElements } from "./application-discovery.js";
+import { canonicalDiscoveryPageURL } from "./discovery-page-address.js";
+export { canonicalDiscoveryPageURL } from "./discovery-page-address.js";
 import { savedButtonPosition } from "./discovery-button-position.js";
 import { replaceDiscoveryJSON } from "./discovery-local-json.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
@@ -14,13 +16,16 @@ const maxStoreBytes = 3 * 1024 * 1024;
 const scanLifetime = 15 * 60_000;
 const maxScans = 20;
 const maxElementReviews = 20;
-const urlError = "Use an HTTP or HTTPS page URL without sign-in information, a query, or a fragment to save or recall elements.";
+const urlError = "Use an HTTP or HTTPS page URL without sign-in information, sensitive query values, or a fragment to save or recall elements.";
 const uuid = z.string().uuid();
 const revision = z.number().int().nonnegative().safe();
 const name = z.string().min(1).max(120).refine(value => value === value.trim() && !/[\u0000-\u001f\u007f]/u.test(value));
 const types = Object.keys(discoveryElementActions) as [keyof typeof discoveryElementActions, ...(keyof typeof discoveryElementActions)[]];
 const savedElement = z.object({
   id: uuid, name, type: z.enum(types), visible: z.boolean(), disabled: z.boolean(), readOnly: z.boolean(),
+  flowClickEligibility: z.enum(["supported", "fragment", "navigation", "identity"]).optional(),
+  nativeGetActionFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  sameDocumentLinkFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   linkDestinationFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   flowTextEntry: z.literal(true).optional(),
   flowNativeFormControl: z.boolean().optional(),
@@ -35,9 +40,14 @@ const savedElement = z.object({
   credentialField: z.literal("username").optional(),
   locator: z.object({ strategy: z.literal("css"), matches: z.literal(1), selector: z.string().max(1024)
     .regex(/^(?:html(?: > (?:[a-z][a-z0-9-]*:nth-of-type|:nth-child)\([1-9][0-9]*\))+|button\[aria-controls="[A-Za-z][A-Za-z0-9_-]{0,47}"\]\[aria-label="(?:First|Previous|Next|Last)"\])$/) }).strict(),
-  actions: z.array(z.string()).min(1).max(2), observedAt: z.string().datetime(),
+  actions: z.array(z.string()).max(2), observedAt: z.string().datetime(),
 }).strict().refine(element => {
-  const actions = discoveryElementActions[element.type];
+  if (element.flowClickEligibility && element.type !== "link" && element.type !== "button") return false;
+  if (element.nativeGetActionFingerprint && (element.type !== "button" ||
+      element.flowClickEligibility !== "supported" || !element.identityFingerprint || element.sharedFrom)) return false;
+  if (element.sameDocumentLinkFingerprint && (element.flowClickEligibility !== "supported" ||
+      !element.identityFingerprint || element.linkDestinationFingerprint || element.sharedFrom)) return false;
+  const actions = element.flowClickEligibility && element.flowClickEligibility !== "supported" ? [] : discoveryElementActions[element.type];
   return (!(element.flowTextEntry || element.flowFieldEvidence) || element.type === "textbox") &&
     (!element.sharedFrom || !!element.identityFingerprint && ["button", "link"].includes(element.type)) &&
     (!element.selectOptions || element.type === "dropdown" && element.flowNativeFormControl === true) &&
@@ -77,16 +87,6 @@ const writes = new Set<string>();
 export class DiscoveryElementStoreError extends Error {
   constructor(public readonly status: 400 | 409 | 500, message: string,
     public readonly category?: "discovery-snapshot-stale" | "discovery-entry-stale" | "discovery-target-missing" | "discovery-scan-expired") { super(message); }
-}
-
-export function canonicalDiscoveryPageURL(input: string): string | undefined {
-  const value = input.trim();
-  const authority = /^https?:\/\/([^/?#]+)/i.exec(value)?.[1];
-  if (!authority || authority.includes("@") || /[?#\\\s\u0000-\u001f\u007f]/u.test(value) || value.length > discoveryLimits.urlChars) return undefined;
-  try {
-    const url = new URL(value);
-    if (url.href.length <= discoveryLimits.urlChars) return url.href;
-  } catch { /* Unsupported input. */ }
 }
 
 function checkNewTarget(elements: SavedDiscoveryElement[], observed: ScanReport["elements"][number], targetName: string) {
@@ -193,11 +193,31 @@ export function createDiscoveryElementStore(root: string) {
       }
       const scanId = randomUUID();
       // Scan descriptions are display-only and must stay outside every saved record.
-      const elements = report.elements.map(({ description, sharedIdentity, ...element }) => element);
+      const elements = report.elements.map(({ description, sharedIdentity, nativeGetAction, ...element }) => element);
       scans.set(scanId, { url, report: { ...report, elements },
         ...(review ? { reviewId } : { expiresAt: now + scanLifetime }), workingPrefix });
       if (review) review.set(url, scanId);
       return { scanId, url };
+    },
+
+    // A fresh matching scan can show that an older Click lacks reviewed GET evidence.
+    // Absence alone cannot distinguish a submitter from an ordinary button.
+    nativeSubmitters(url: string) {
+      const identities = new Set<string>();
+      for (const [id, scan] of scans) {
+        if (!this.canUseScan(url,id,scan.reviewId)) continue;
+        for (const item of scan.report.elements) {
+          if (item.nativeGetActionFingerprint && item.identityFingerprint)
+            identities.add(item.identityFingerprint);
+        }
+      }
+      return identities;
+    },
+
+    observedScanPage(id: string, workingPrefix: string) {
+      const scan = scans.get(id);
+      return scan?.workingPrefix === workingPrefix && (scan.expiresAt === undefined || scan.expiresAt > Date.now())
+        ? scan.url : undefined;
     },
 
     canUseScan(url: string, id: string, reviewId?: string) {
@@ -234,6 +254,10 @@ export function createDiscoveryElementStore(root: string) {
         if (selected.reviewPosition && (!positionCandidate || !observation || scan.report.status !== "observed" || selected.reviewChanged))
           throw new DiscoveryElementStoreError(400, "Review a position from a complete Rescan before saving the repeated button.");
         const sharedFrom = sharedBindings?.get(element.id);
+        if (positionCandidate && !selected.reviewPosition && element.flowClickEligibility && !element.identityFingerprint) {
+          element.flowClickEligibility = "identity";
+          element.actions = [];
+        }
         return { ...element, ...(selected.reviewPosition && { positionTarget: positionCandidate! }),
           ...(sharedFrom && { sharedFrom }), name: selected.name, observedAt: scan.report.observedAt };
       });
@@ -337,6 +361,33 @@ export function createDiscoveryElementStore(root: string) {
           throw new DiscoveryElementStoreError(409, "Remove this element from these flows before changing its classification: " + dependents.join(", "));
         return elements.map(element => element.id === id
           ? { ...element, credentialField: classification === "username" ? "username" : undefined } : element);
+      });
+    },
+
+    async reviewClick(input: unknown) {
+      const parsed = reviewEvidenceInput.safeParse(input);
+      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Confirm the reviewed link and its saved revision.");
+      const { url: address, id, scanId, observedId, expectedRevision } = parsed.data;
+      const url = canonicalDiscoveryPageURL(address);
+      const scan = scans.get(scanId);
+      const observed = scan?.report.elements.find(item => item.id === observedId);
+      if (!url || scan?.url !== url || !this.canUseScan(url,scanId,scan.reviewId) ||
+          !observed?.identityFingerprint || !observed.flowClickEligibility ||
+          observed.type !== "link" && !(observed.type === "button" && observed.nativeGetActionFingerprint))
+        throw new DiscoveryElementStoreError(409, "Review a fresh scan of the same control.");
+      return update(url,expectedRevision,async elements => {
+        const saved = elements.find(item => item.id === id);
+        if (!saved || saved.type !== observed.type ||
+            (saved.type === "button" ? !!saved.nativeGetActionFingerprint :
+              !!saved.flowClickEligibility && !(saved.flowClickEligibility === "fragment" && observed.sameDocumentLinkFingerprint)) ||
+            saved.locator.selector !== observed.locator.selector ||
+            saved.identityFingerprint !== observed.identityFingerprint)
+          throw new DiscoveryElementStoreError(409, "The saved control no longer matches the reviewed identity.");
+        return elements.map(item => item.id === id ? {...item, actions:observed.actions,
+          flowClickEligibility:observed.flowClickEligibility, linkDestinationFingerprint:observed.linkDestinationFingerprint,
+          sameDocumentLinkFingerprint:observed.sameDocumentLinkFingerprint,
+          nativeGetActionFingerprint:observed.nativeGetActionFingerprint,
+          observedAt:scan.report.observedAt} : item);
       });
     },
 

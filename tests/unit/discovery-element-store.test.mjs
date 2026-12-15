@@ -25,7 +25,8 @@ test("canonical URL keeps distinct paths and rejects ambiguous or sensitive scop
   assert.equal(canonicalDiscoveryPageURL(" HTTP://EXAMPLE.TEST:80/other/../page "), url);
   assert.equal(canonicalDiscoveryPageURL("https://example.test:443"), "https://example.test/");
   assert.equal(canonicalDiscoveryPageURL(url + "/"), url + "/");
-  for (const address of [url + "?", url + "?a=1", url + "#", url + "#part", "http://user@example.test", "http://@example.test", "http:example.test", "file:///example", "http://example.test\\other"]) {
+  assert.equal(canonicalDiscoveryPageURL(url + "?a=1"), url + "?a=1");
+  for (const address of [url + "?", url + "?token=1", url + "#", url + "#part", "http://user@example.test", "http://@example.test", "http:example.test", "file:///example", "http://example.test\\other"]) {
     assert.equal(canonicalDiscoveryPageURL(address), undefined, address);
   }
 });
@@ -133,4 +134,37 @@ test("rename and confirmed removal preserve identity, reject stale writes, and r
   await assert.rejects(store.save(request(store.registerScan(url, report(replacement)), 0, [choice(replacement)])), { status: 409 });
   const discovered = await store.save(request(store.registerScan(url, report(replacement)), empty.revision, [choice(replacement)]));
   assert.equal(discovered.elements[0].id, replacement.id);
+});
+
+test("legacy Click evidence refresh requires the same link and retains its saved identity", async t => {
+  const {store} = await fixture(t);
+  const original = {...element(1), type:"link", identityFingerprint:"a".repeat(64)};
+  const first = store.registerScan(url,report(original));
+  await store.save(request(first,0,[choice(original)]));
+  const observed = {...original,id:randomUUID(),flowClickEligibility:"fragment",actions:[]};
+  const saveReview = candidate => {
+    const scan = store.registerScan(url,report(candidate));
+    return store.reviewClick({...scan,id:original.id,observedId:candidate.id,expectedRevision:1,confirmed:true});
+  };
+  await assert.rejects(saveReview({...observed,identityFingerprint:"b".repeat(64)}),{status:409});
+  const changed = await saveReview(observed);
+  assert.equal(changed.revision,2);
+  assert.equal(changed.elements[0].id,original.id);
+  assert.equal(changed.elements[0].identityFingerprint,original.identityFingerprint);
+  assert.equal(changed.elements[0].flowClickEligibility,"fragment");
+  assert.deepEqual(changed.elements[0].actions,[]);
+});
+
+test("reviewing an existing fragment link keeps its saved ID and pins its new Click evidence", async t => {
+  const {store} = await fixture(t);
+  const original = {...element(1), type:"link", identityFingerprint:"a".repeat(64), flowClickEligibility:"fragment", actions:[]};
+  await store.save(request(store.registerScan(url,report(original)),0,[choice(original)]));
+  const observed = {...original,id:randomUUID(),flowClickEligibility:"supported",
+    sameDocumentLinkFingerprint:"b".repeat(64),actions:["Click"]};
+  const scan = store.registerScan(url,report(observed));
+  const changed = await store.reviewClick({...scan,id:original.id,observedId:observed.id,expectedRevision:1,confirmed:true});
+  assert.equal(changed.elements[0].id,original.id);
+  assert.equal(changed.elements[0].identityFingerprint,original.identityFingerprint);
+  assert.equal(changed.elements[0].sameDocumentLinkFingerprint,observed.sameDocumentLinkFingerprint);
+  assert.deepEqual((await store.recall({url})).elements[0].actions,["Click"]);
 });

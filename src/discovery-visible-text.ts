@@ -5,26 +5,50 @@ import { sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
 import type { SavedTextRegion, TextRegionLocator } from "./discovery-text-region.js";
 
 type AreaTarget = PreviewGeometry[number] & { key: string };
-type Capture = { previewTargets?: AreaTarget[]; lines: string[]; truncated: boolean; locations: (SavedTextRegion | null)[];
+type Capture = { prominent?: string[]; paragraphs?: string[]; previewTargets?: AreaTarget[]; lines: string[]; truncated: boolean; locations: (SavedTextRegion | null)[];
   areaInventory?: SavedTextRegion[]; areaLists?: SavedTextRegion[][]; areasTruncated?: boolean; areaError?: "missing" | "ambiguous" };
-type TextCaptureScope = { region?: TextRegionLocator; includeLocations?: boolean; headingsOnly?: boolean; authoring?: boolean; includeBounds?: boolean };
+type TextCaptureScope = { region?: TextRegionLocator; includeLocations?: boolean; headingsOnly?: boolean; authoring?: boolean; includeBounds?: boolean; includeParagraphs?: boolean };
 export type DiscoveryTextObservation = {
   previewTargets?: AreaTarget[];
   entries: { text: string; count: number; newCount: number; areas?: { region: SavedTextRegion; count: number }[] }[];
   truncated: boolean;
+  sampleWindowMs?: number;
+  suggestions?: { text: string; changed: boolean }[];
   areas?: SavedTextRegion[];
   areasTruncated?: boolean;
   expectation?: { text: string; before: number; after: number; mode?: "visible" };
 };
 
 export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope = {}): Promise<Capture> {
-  return page.evaluate(({ sensitiveAutocomplete, region, includeLocations, headingsOnly, authoring, includeBounds }) => {
+  return page.evaluate(({ sensitiveAutocomplete, region, includeLocations, headingsOnly, authoring, includeBounds, includeParagraphs }) => {
     const excluded = "script,style,noscript,template,input,textarea,select,[role=textbox],[contenteditable]:not([contenteditable=false]),[hidden],[aria-hidden=true]" +
       (authoring ? ",[data-private],[data-sensitive]" : "");
     const sensitive = new RegExp(sensitiveAutocomplete);
-    const protectedForms = new Set(Array.from(document.forms).filter(form => Array.from(form.elements).some(item =>
-      (item instanceof HTMLInputElement && item.type === "password") ||
-      (item.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).some(token => sensitive.test(token)))));
+    const protectedRoots = new Set<Element>();
+    const captionIds = new Set<string>();
+    for (const field of document.querySelectorAll("input,select,textarea,[autocomplete]")) {
+      if (!(field instanceof HTMLInputElement && field.type === "password") &&
+          !(field.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).some(token => sensitive.test(token))) continue;
+      protectedRoots.add(field);
+      if ("form" in field && field.form instanceof HTMLFormElement) protectedRoots.add(field.form);
+      if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) {
+        for (const label of field.labels ?? []) protectedRoots.add(label);
+      }
+      for (const attr of ["aria-labelledby", "aria-describedby"]) {
+        for (const id of (field.getAttribute(attr) ?? "").split(/\s+/)) if (id) captionIds.add(id);
+      }
+    }
+    if (captionIds.size) for (const element of document.querySelectorAll("[id]"))
+      if (captionIds.has(element.id)) protectedRoots.add(element);
+    // A region name can read a whole subtree through aria-labelledby.
+    const containsProtected = new Set<Element>();
+    for (const root of protectedRoots)
+      for (let el: Element | null = root; el && !containsProtected.has(el); el = el.parentElement) containsProtected.add(el);
+    function inProtectedContext(element: Element) {
+      for (let el: Element | null = element; el; el = el.parentElement)
+        if (protectedRoots.has(el)) return true;
+      return false;
+    }
     const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
     function kindOf(element: Element): TextRegionLocator["kind"] | undefined {
       if (element.matches("ul,ol,menu,[role=list]")) return "list";
@@ -45,7 +69,8 @@ export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope
       const references = (element.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/).filter(Boolean);
       const names = references.map(id => {
         const matches = ids.get(id);
-        return matches?.length === 1 ? matches[0].textContent ?? "" : "";
+        return matches?.length === 1 && !inProtectedContext(matches[0]) && !containsProtected.has(matches[0])
+          ? matches[0].textContent ?? "" : "";
       });
       const referenceName = names.length && names.every(Boolean) ? normalize(names.join(" ")) : "";
       const value = referenceName || normalize(element.getAttribute("aria-label") ?? "");
@@ -76,7 +101,7 @@ export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope
     const areaInventory = new Map<Element, SavedTextRegion>();
     let areasTruncated = !canIndex;
     const safelyVisible = (element: Element) => !element.closest(excluded) &&
-      !protectedForms.has(element.closest("form") as HTMLFormElement) &&
+      !inProtectedContext(element) &&
       element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
     const safeAreaName = (value: string) => !!value &&
       !/password|passphrase|\b(?:secret|token|otp|private|cvv|ssn)\b|api[\s_-]*key|https?:\/\/|[\w.+%-]+@[\w.-]+\.[A-Za-z]{2,}|\b\d{6,}\b|\b[A-Za-z0-9_-]{32,}\b/i.test(value);
@@ -99,13 +124,15 @@ export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope
       if (areaInventory.size >= 80) { areasTruncated = true; break; }
       areaInventory.set(candidate, { alias: safeAreaName(name) ? name : id, locator });
     }
+    // A committed document can still be parsing its head. An incomplete
+    // sample may be polled again but cannot establish a new-occurrence baseline.
+    if (!document.body) return { lines: [], locations: [], truncated: true };
     let root: Element = document.body;
     if (region) {
       const matches = region.by === "id" ? ids.get(region.value) : labelled.get(JSON.stringify([region.kind, region.value]));
       if (matches && matches.length > 1) return { lines: [], truncated: false, locations: [], areaError: "ambiguous" as const };
       const candidate = matches?.[0];
-      if (!candidate || kindOf(candidate) !== region.kind || candidate.closest(excluded) ||
-          !candidate.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+      if (!candidate || kindOf(candidate) !== region.kind || !safelyVisible(candidate)) {
         return { lines: [], truncated: false, locations: [], areaError: "missing" as const };
       }
       root = candidate;
@@ -114,6 +141,8 @@ export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope
     const headingSelector = "h1,h2,h3,h4,h5,h6";
     const textContainer = "button,a,label,output,[role=status],[role=alert],li,td,th,[role=listitem]";
     const lines: string[] = [];
+    const prominent = new Set<string>();
+    const paragraphs = new Set<string>();
     const locations: (SavedTextRegion | null)[] = [];
     const areaLists: SavedTextRegion[][] = [];
     const styles = new Map<Element, CSSStyleDeclaration>();
@@ -126,10 +155,22 @@ export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope
     };
     let visited = 0, text = "", current: Element | null = null, truncated = false, blockTruncated = false;
     let containing: Set<SavedTextRegion> | undefined;
+    let hasProminentText = false;
+    // Avoid proposing label/status text that echoes a field on this document.
+    const fields = authoring ? document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=tel],[type=url],[type=number])") : [];
+    const fieldValues = fields.length <= 200 ? Array.from(fields, field => normalize(field.value)).filter(Boolean) : [];
     function flush() {
       const line = normalize(text);
       if (!blockTruncated && line && line.length <= 500) {
         lines.push(line);
+        const paragraph = includeParagraphs && current?.matches("p") &&
+          !current.closest("form,nav,footer,[role=navigation],a,button") &&
+          !current.querySelector(excluded);
+        if ((hasProminentText || paragraph) && fields.length <= 200 && line.length <= 120 && safeAreaName(line) &&
+            !fieldValues.some(value => line.includes(value))) {
+          if (hasProminentText) prominent.add(line);
+          if (paragraph) paragraphs.add(line);
+        }
         if (includeLocations && !authoring) locations.push(current ? nearestArea(current) : null);
         if (wantAreas) areaLists.push([...(containing ?? [])]);
       }
@@ -137,6 +178,7 @@ export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope
       text = "";
       blockTruncated = false;
       containing = undefined;
+      hasProminentText = false;
     }
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (++visited > 5000 || lines.length >= 250) { truncated = true; break; }
@@ -144,7 +186,7 @@ export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope
       const heading = headingsOnly ? element?.closest(headingSelector) : undefined;
       if (headingsOnly && !(heading instanceof HTMLElement)) continue;
       const form = element?.closest("form");
-      if (!element || element.closest(excluded) || form && protectedForms.has(form as HTMLFormElement) ||
+      if (!element || element.closest(excluded) || inProtectedContext(element) ||
           style(element).visibility !== "visible") continue;
       const range = document.createRange();
       range.selectNode(node);
@@ -163,6 +205,11 @@ export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope
       if (transparent) continue;
       if (heading) block = heading;
       if (block !== current) { flush(); current = block; }
+      const dialogHeading = element.closest(headingSelector)?.closest("dialog,[role=dialog],[role=alertdialog]");
+      if (authoring && (!form || (dialogHeading && !element.closest("label"))) && !element.closest("nav,footer,[role=navigation],a,button") &&
+          (element.closest("h1,h2,h3,h4,h5,h6,strong,b,output,[role=status],[role=alert]") ||
+           Number.parseInt(style(element).fontWeight) >= 600 || Number.parseFloat(style(element).fontSize) >= 22))
+        hasProminentText = true;
       // A longer block cannot equal an authored expectation, even when neighbouring text is added.
       const addition = node.textContent ?? "";
       if (wantAreas && addition.trim()) {
@@ -187,7 +234,7 @@ export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope
       const {x,y,width,height} = node.getBoundingClientRect();
       previewTargets.push({selector, key:JSON.stringify(area.locator), bounds:{x,y,width,height}});
     }
-    return { ...(includeBounds && {previewTargets}), lines: lines.slice(0, 250), locations: locations.slice(0, 250), truncated: truncated || lines.length > 250,
+    return { ...(authoring && {prominent:[...prominent]}), ...(includeParagraphs && {paragraphs:[...paragraphs]}), ...(includeBounds && {previewTargets}), lines: lines.slice(0, 250), locations: locations.slice(0, 250), truncated: truncated || lines.length > 250,
       ...(wantAreas && { areaInventory: [...areaInventory.values()], areaLists: areaLists.slice(0, 250), areasTruncated }) };
   }, { sensitiveAutocomplete: sensitiveFlowAutocomplete, ...scope });
 }
@@ -199,19 +246,23 @@ function occurrences(lines: string[]) {
 }
 
 export async function observeFlowText(page: Page, before: Capture | undefined, timeout: number, expected?: string, mode: "new" | "visible" = "new",
-  scope?: TextCaptureScope, readiness?: { timeoutMs: number; signal?: AbortSignal }, preview?: {url:string; capture:PreviewCapture}) {
+  scope?: TextCaptureScope, readiness?: { timeoutMs: number; signal?: AbortSignal }, preview?: {url:string; capture:PreviewCapture}, precedingAction?: Capture) {
   const baseline = occurrences(before?.lines ?? []);
+  const prior = scope?.authoring && precedingAction && !precedingAction.truncated
+    ? occurrences(precedingAction.lines) : undefined;
+  const captureScope = prior ? { ...scope, includeParagraphs: true } : scope;
   const text = expected?.replace(/\s+/g, " ").trim();
   const initialCount = text === undefined ? 0 : baseline.get(text) ?? 0;
-  // Only an authored wait for a specific expectation extends the usual capture window.
-  const deadline = performance.now() + (readiness?.timeoutMs ?? Math.min(1200, timeout));
+  // With no expected value, sample through the observation window so a delayed outcome can appear.
+  const sampleStart = performance.now();
+  const deadline = sampleStart + (readiness?.timeoutMs ?? Math.min(1200, timeout));
   let capture: Capture;
   let observed: Map<string, number>;
   let actualCount: number;
   let matched = false;
   do {
     readiness?.signal?.throwIfAborted();
-    capture = await captureVisibleFlowText(page, scope);
+    capture = await captureVisibleFlowText(page, captureScope);
     observed = occurrences(capture.lines);
     actualCount = text === undefined ? 0 : observed.get(text) ?? 0;
     matched = !capture.truncated && (mode === "visible" ? actualCount > 0 : !before?.truncated && actualCount > initialCount);
@@ -221,7 +272,7 @@ export async function observeFlowText(page: Page, before: Capture | undefined, t
   if (preview && scope?.authoring) {
     // Wait for the authored prefix above. Tie both pixels and returned counts to
     // one final DOM observation after the matching text has become ready.
-    capture = await observeWithPreview(page, preview.url, () => captureVisibleFlowText(page, {...scope, includeBounds:true}),
+    capture = await observeWithPreview(page, preview.url, () => captureVisibleFlowText(page, {...captureScope, includeBounds:true}),
       result => result.previewTargets, preview.capture);
     observed = occurrences(capture.lines);
     actualCount = text === undefined ? 0 : observed.get(text) ?? 0;
@@ -236,7 +287,13 @@ export async function observeFlowText(page: Page, before: Capture | undefined, t
       areas.set(text, matches);
     }
   }
+  const changed = (text: string) => !!prior && (observed.get(text) ?? 0) > (prior.get(text) ?? 0);
+  // An ordinary paragraph qualifies only as an observed change after a replay.
+  const candidates = new Set([...(capture.prominent ?? []), ...(capture.paragraphs ?? []).filter(changed)]);
   const observation: DiscoveryTextObservation = {
+    ...(scope?.authoring && { sampleWindowMs: Math.round(performance.now() - sampleStart), suggestions: [...candidates]
+      .map(text => ({ text, changed: changed(text) }))
+      .sort((left, right) => Number(right.changed) - Number(left.changed)).slice(0,20) }),
     entries: Array.from(observed, ([text, count]) => ({ text, count, newCount: Math.max(0, count - (baseline.get(text) ?? 0)),
       ...(areas.has(text) && { areas: Array.from(areas.get(text)!.values()) }) })),
     ...(capture.previewTargets && {previewTargets:capture.previewTargets}),

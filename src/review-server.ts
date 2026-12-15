@@ -344,7 +344,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   }
   const manualCredentials = createManualDiscoveryCredentialStore(savedDir, discoveryVaultKey);
   const manualFlows = createManualDiscoveryFlowStore(savedDir, discoveryElements, manualCredentials, manualCredentialDiscovery);
-  const twoPage = createTwoPageDiscovery(savedDir, manualFlows, discoveryElements, suppliedBrowser);
+  async function reviewedPage(source: string, reached: string) {
+    if (canonicalDiscoveryPageURL(reached) !== reached || new URL(source).origin !== new URL(reached).origin) return false;
+    const { groups } = await discoveryUrlGroups.list({});
+    return groups.some(({ pages }) => pages.some(page => page.url === source) && pages.some(page => page.url === reached));
+  }
+  const twoPage = createTwoPageDiscovery(savedDir, manualFlows, discoveryElements, suppliedBrowser, reviewedPage);
   const savedFlowTests = createSavedFlowTests(savedDir, manualFlows, twoPage);
   const transfer=createWorkspaceTransfer(savedDir,savedFlowTests);
   await transfer.recover();
@@ -357,7 +362,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       previews.forgetPage(reviewId, address);
     }
     const observation = previewObservation(reviewId, capturePreview);
-    const report = await scanPageElements(validatedBaseURL(value).href, suppliedBrowser, observation.capture, collectLinks);
+    const report = await scanPageElements(validatedBaseURL(value).href, suppliedBrowser, observation.capture, collectLinks, !!reviewId);
     let historyWarning: string | undefined;
     if (address && report.requestedPageMatched && (report.status === "observed" || report.status === "partial")) {
       try { await discoveryScanHistory.record(address); }
@@ -1234,16 +1239,16 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       const credentialAction = /^\/api\/discovery-credentials\/(status|save|remove)$/.exec(path)?.[1] as "status" | "save" | "remove" | undefined;
       const authAction = /^\/api\/discovery-auth\/(prepare|run|retain|list|quarantine|suggest)$/.exec(path)?.[1] as keyof typeof authOperations | undefined;
-      const elementAction = /^\/api\/discovery-elements\/(scan|beginReview|releaseReview|preview|history|recall|save|rename|remove|classify|reviewEvidence|reviewTarget)$/.exec(path)?.[1];
+      const elementAction = /^\/api\/discovery-elements\/(scan|beginReview|releaseReview|preview|history|recall|save|rename|remove|classify|reviewClick|reviewEvidence|reviewTarget)$/.exec(path)?.[1];
       const urlGroupAction = /^\/api\/discovery-url-groups\/(list|save|remove|page|queue|scan|scanDraft|proposeShared|saveShared)$/.exec(path)?.[1] as
         keyof Omit<typeof discoveryUrlGroups,"releaseDraft"> | undefined;
       const transferAction=/^\/api\/transfer\/(list|select|export|preview|import|imported|review)$/.exec(path)?.[1] as keyof Omit<typeof transfer,"recover"> | undefined;
-      const componentAction = /^\/api\/components\/(list|change|bind|verify|draft)$/.exec(path)?.[1];
+      const componentAction = /^\/api\/components\/(list|change|bind|reuse|verify|draft)$/.exec(path)?.[1];
       const manualFlowAction = /^\/api\/manual-discovery-flows\/(recall|save|remove|verify|observe|refine|discover|saveDiscovered)$/.exec(path)?.[1] as
         "recall" | "save" | "remove" | "verify" | "observe" | "refine" | "discover" | "saveDiscovered" | undefined;
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve)$/.exec(path)?.[1];
-      const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft)$/.exec(path)?.[1];
+      const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft|removeDraft)$/.exec(path)?.[1];
       if (req.method !== "POST" || (!transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
@@ -1367,7 +1372,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       if (elementAction) {
         try {
-          const action = elementAction as "recall" | "save" | "rename" | "remove" | "classify" | "reviewEvidence" | "reviewTarget";
+          const action = elementAction as "recall" | "save" | "rename" | "remove" | "classify" | "reviewClick" | "reviewEvidence" | "reviewTarget";
           const result = action === "remove" || action === "classify" || action === "reviewEvidence"
             ? await discoveryElements[action](body, manualFlows.dependents)
             : await discoveryElements[action](body);
@@ -1391,7 +1396,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       if (componentAction) {
         try {
-          if (componentAction === "list" || componentAction === "change" || componentAction === "bind") json(res,200,await components[componentAction](body));
+          if (componentAction === "list" || componentAction === "change" || componentAction === "bind" || componentAction === "reuse")
+            json(res,200,await components[componentAction](body));
           else if (componentAction === "draft") {
             const { testName, ...selection } = (body ?? {}) as Record<string, unknown>;
             const {flow,groupId,suiteId}=await components.resolve(selection);
@@ -1439,7 +1445,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
                   } else {
                     const observation = flowPreviewInput(body);
                     const { flow, catalog, workingPrefix, windowMs } = await manualFlows.prepareElementObservation(observation.payload);
-                    const result = await discoverManualFlowElements(flow, catalog, windowMs, suppliedBrowser, controller.signal, [], observation.capture, observation.collectLinks);
+                    const result = await discoverManualFlowElements(flow, catalog, windowMs, suppliedBrowser, controller.signal, [], observation.capture,
+                      observation.collectLinks, async url => (await discoveryElements.recall({ url })).elements, reviewedPage);
                     if (controller.signal.aborted) return;
                     if (result.status === "failed") json(res, 200, result);
                     else {
@@ -1447,8 +1454,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
                       if (controller.signal.aborted) return;
                       const candidates = result.elements.filter(element => element.canSave || element.canReviewTarget || element.canSavePosition || element.canRefreshOptions)
                         .map(({ canSave, changes, savedAs, changedFrom, canReviewTarget, canSavePosition, canRefreshOptions, ...element }) => element);
-                      const scan = discoveryElements.registerScan(flow.url, { ...result, elements: candidates }, workingPrefix);
-                      json(res, 200, { ...result, ...scan, url: flow.url, stepId: flow.steps.at(-1)?.step.id,
+                      const { observedScope, observedAddress, ...review } = result;
+                      const destination = await discoveryElements.recall({ url: observedScope });
+                      const scan = discoveryElements.registerScan(observedScope, { ...review, elements: candidates }, workingPrefix);
+                      json(res, 200, { ...review, ...scan, url: observedScope, sourceUrl: flow.url,
+                        observedUrl: canonicalDiscoveryPageURL(observedAddress) ?? observedScope,
+                        reachedRevision: destination.revision, stepId: flow.steps.at(-1)?.step.id,
                         ...observation.evidence(flow.url, result.elements) });
                     }
                   }
@@ -1460,12 +1471,13 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             } finally { flowVerificationRunning = false; }
           } else if (manualFlowAction==="recall") {
             const result=await manualFlows.recall(body);
-            const bindings=await components.pageBindings(result.url);
-            json(res,200,bindings.length?{...result,componentBindings:bindings}:result);
+            const { bindings, pageCompositions, suiteFlows } = await components.pageInventory(result.url, true);
+            json(res,200,{...result, ...(bindings.length && {componentBindings:bindings}),
+              ...(suiteFlows.length && {suiteFlows}), ...(pageCompositions.length && {pageCompositions})});
           } else {
             if ((manualFlowAction==="save" || manualFlowAction==="remove") && body && typeof body==="object" && "url" in body &&
                 typeof body.url==="string" && "id" in body && (await components.pageBindings(body.url)).some(f=>f.sourceId===body.id))
-              throw new DiscoveryElementStoreError(409,"This reusable flow belongs to a URL Group. Reopen it in Flows to edit its current revision.");
+              throw new DiscoveryElementStoreError(409,"This reusable flow is a composition. Reopen it in Flows to edit its current revision.");
             json(res,200,await manualFlows[manualFlowAction](body));
           }
         }
@@ -1525,7 +1537,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         const controller = new AbortController();
         const cancel = () => controller.abort();
         try {
-          if (twoPageAction === "saveElements" || twoPageAction === "saveDiscovered" || twoPageAction === "recallDraft" || twoPageAction === "saveDraft")
+          if (twoPageAction === "saveElements" || twoPageAction === "saveDiscovered" || twoPageAction === "recallDraft" || twoPageAction === "saveDraft" || twoPageAction === "removeDraft")
             json(res, 200, await twoPage[twoPageAction](body));
           else if (twoPageAction === "draft") json(res, 200, await savedFlowTests.draftJourney(body));
           else {

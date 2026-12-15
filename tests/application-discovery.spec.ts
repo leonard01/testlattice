@@ -975,3 +975,22 @@ test("mutation benchmark records runtime separately from generation fidelity and
   }
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test("Discovery inventories visible controls while a parser-blocking script is still loading", async ({ browser }) => {
+  const server = createServer((req, res) => {
+    if (req.url === "/pending.js") return;
+    res.setHeader("Content-Type", "text/html");
+    res.end('<!doctype html><button id="change">Change Content</button><script src="/pending.js"></script>');
+  });
+  await new Promise<void>(resolve => server.listen(0,"127.0.0.1",resolve));
+  try {
+    const address=server.address();
+    if (!address || typeof address==="string") throw Error("Missing listener");
+    const result=await scanPageElements("http://127.0.0.1:"+address.port+"/ajax",browser);
+    expect(result.status).toBe("partial");
+    expect(result.limitations).toContain("The page was still loading. Discovery scanned the rendered controls; previews were skipped.");
+    expect(result.elements.find(e=>e.description?.text==="Change Content")).toMatchObject({
+      type:"button",visible:true,actions:["Click"],identityFingerprint:expect.any(String),
+    });
+  } finally {server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});

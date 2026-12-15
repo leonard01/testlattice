@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Browser } from "playwright";
 import { z } from "zod";
@@ -26,7 +26,7 @@ export const twoPageSelection = prefix.extend({
 const destinationPrefix = twoPageSelection.extend({ stepId: z.string().uuid() });
 const workingDestination = destinationPrefix.extend({ confirmed: z.literal(true) });
 const discoverInput = workingDestination.extend({ windowMs: captureInput.shape.windowMs });
-const saveDiscoveredInput = z.object({ observation: destinationPrefix, scanId: z.string().uuid(), selected: z.unknown(), confirmNew: z.literal(true) }).strict();
+const saveDiscoveredInput = z.object({ observation: destinationPrefix, scanId: z.string().uuid(), selected: z.unknown(), confirmNew: z.literal(true), reachedRevision: revision.optional() }).strict();
 type DestinationSteps = z.infer<typeof twoPageSelection>;
 export const journeySnapshot = z.discriminatedUnion("schemaVersion", [
   z.object({ schemaVersion: z.literal(1), flow: resolvedManualFlowSchema }).strict(),
@@ -72,7 +72,8 @@ export function validJourneySnapshot(source: ResolvedManualFlow, continuation: r
 }
 
 export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof createManualDiscoveryFlowStore>,
-  elements: ReturnType<typeof createDiscoveryElementStore>, browser?: Browser) {
+  elements: ReturnType<typeof createDiscoveryElementStore>, browser?: Browser,
+  reviewedPage?: (source: string, reached: string) => Promise<boolean>) {
   type Prefix = z.infer<typeof prefix>;
   const key = ({ entry, destination, destinationRevision, draftId, preceding }: Prefix) =>
     createHash("sha256").update(JSON.stringify({ entry, destination, destinationRevision, draftId, preceding })).digest("hex");
@@ -101,7 +102,7 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
     const segments = [...(value.preceding ?? []), value];
     if (new Set(segments.map(segment => segment.draftId)).size !== segments.length ||
         pages.slice(1).some((page, index) => !correctPages(pages[index], page)))
-      throw new DiscoveryElementStoreError(400, "Choose a URL different from the preceding page on the same origin, without a query or fragment.");
+      throw new DiscoveryElementStoreError(400, "Choose a URL different from the preceding page on the same origin, without sign-in information, sensitive query values, or a fragment.");
   }
 
   function checkSource(value: Prefix, source: ResolvedManualFlow) {
@@ -185,6 +186,17 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       if (!parsed.success) throw new DiscoveryElementStoreError(400, "Choose the source flow of the saved journey draft.");
       return readDraft(parsed.data);
     },
+    async removeDraft(input: unknown) {
+      const parsed = entry.extend({ expectedDraftRevision: revision.min(1) }).safeParse(input);
+      if (!parsed.success) throw stale();
+      const { expectedDraftRevision, ...selection } = parsed.data;
+      return flows.withOrdinarySnapshot(selection, async () => {
+        const current = await readDraft(selection);
+        if (current.revision !== expectedDraftRevision) throw stale();
+        await unlink(path(selection));
+        return { revision: 0 };
+      });
+    },
     async saveDraft(input: unknown) {
       const parsed = journeyDraft.extend({ expectedDraftRevision: revision }).safeParse(input);
       if (!parsed.success) throw new DiscoveryElementStoreError(400, "Enter a test name and configure the Page B steps before saving the draft.");
@@ -251,7 +263,8 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       if (!validJourneySequence(flow, continuation))
         throw new DiscoveryElementStoreError(400, "Review the targets and keep the prefix within 50 steps.");
       const catalog = await catalogFor(observation);
-      const result = await discoverManualFlowElements(flow, catalog.elements, windowMs, browser, signal, continuation, preview, collectLinks);
+      const result = await discoverManualFlowElements(flow, catalog.elements, windowMs, browser, signal, continuation, preview, collectLinks,
+        async url => (await elements.recall({ url })).elements, reviewedPage);
       signal?.throwIfAborted();
       if (result.status === "failed") return result;
       await sourceFor(observation);
@@ -259,15 +272,30 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       signal?.throwIfAborted();
       const candidates = result.elements.filter(element => element.canSave || element.canReviewTarget || element.canRefreshOptions)
         .map(({ canSave, changes, savedAs, changedFrom, canReviewTarget, canSavePosition, canRefreshOptions, positionCandidate, ...element }) => element);
-      const scan = elements.registerScan(destination.url, { ...result, elements: candidates }, rescanKey(observation));
-      return { ...result, ...scan, url: destination.url, stepId: observation.stepId };
+      const { observedScope, observedAddress, ...review } = result;
+      const reached = await elements.recall({ url: observedScope });
+      const scan = elements.registerScan(observedScope, { ...review, elements: candidates }, rescanKey(observation));
+      return { ...review, ...scan, url: observedScope, sourceUrl: destination.url,
+        observedUrl: canonicalDiscoveryPageURL(observedAddress) ?? observedScope,
+        reachedRevision: reached.revision, stepId: observation.stepId };
     },
     async saveDiscovered(input: unknown) {
       const parsed = saveDiscoveredInput.safeParse(input);
       if (!parsed.success) throw new DiscoveryElementStoreError(400, "Select, name and confirm the Page B controls to save.");
-      const { observation, scanId, selected, confirmNew } = parsed.data;
-      const saved = await saveObserved(observation, scanId, selected, confirmNew, rescanKey(observation));
-      return { ...await flows.recall({ url: observation.destination }), savedElementRevision: saved.revision };
+      const { observation, scanId, selected, confirmNew, reachedRevision } = parsed.data;
+      const workingPrefix = rescanKey(observation);
+      const reached = elements.observedScanPage(scanId, workingPrefix);
+      if (!reached || new URL(reached).origin !== new URL(observation.destination).origin) throw stale();
+      const saved = reached === observation.destination
+        ? await saveObserved(observation, scanId, selected, confirmNew, workingPrefix)
+        : await elements.save({ url: reached, scanId, selected, confirmNew, expectedRevision: reachedRevision }, {
+          workingPrefix, checkFlow: async () => {
+            const source = checkSource(observation, await flows.readOrdinarySnapshot(observation.entry));
+            await preparePreceding(observation, source);
+            await catalogFor(observation);
+          },
+        });
+      return { ...await flows.recall({ url: reached }), savedElementRevision: saved.revision };
     },
     async capture(input: unknown, signal?: AbortSignal, preview?: PreviewCapture) {
       const parsed = captureInput.safeParse(input);

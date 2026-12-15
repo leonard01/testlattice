@@ -23,6 +23,7 @@ const name = z
   .max(120)
   .regex(/^[^\u0000-\u001f\u007f]+$/u);
 const page = z.string().refine((s) => canonicalDiscoveryPageURL(s) === s);
+const catalogUrls = z.array(page).max(limit);
 const revision = z.number().int().positive().safe();
 const node = z.discriminatedUnion("kind", [
   z
@@ -50,14 +51,22 @@ const node = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 const version = z
-  .object({ name, arrivalUrl: page.optional(), nodes: z.array(node).min(1).max(limit) })
+  .object({ name, arrivalUrl: page.optional(), nodes: z.array(node).min(1).max(limit), catalogUrls: catalogUrls.optional() })
   .strict();
+const pageSource = z.object({ url: page, id }).strict();
+const reusedPageSource = pageSource.extend({
+  pageRevision: z.number().int().nonnegative().safe(),
+  elementRevision: z.number().int().nonnegative().safe(),
+  journeyRevision: z.number().int().nonnegative().safe(),
+});
 const record = z
   .object({
     id,
-    groupId: id,
+    groupId: id.nullable(),
     suiteId: id.nullable(),
-    source: z.object({ url: page, id }).strict().optional(),
+    anchorUrl: page.optional(),
+    source: pageSource.optional(),
+    reusedFrom: reusedPageSource.optional(),
     head: revision,
     versions: z.array(version).min(1).max(1000),
   })
@@ -73,7 +82,9 @@ type Graph = z.infer<typeof compositionSchema>;
 type Flow = Graph["flows"][number];
 type Node = z.infer<typeof node>;
 type Version = z.infer<typeof version>;
-const scope = z.object({ groupId: id, suiteId: id.nullable().default(null) }).strict();
+const scope = z.object({
+  groupId: id.nullable(), suiteId: id.nullable().default(null), anchorUrl: page.optional(), catalogUrls: catalogUrls.optional(),
+}).strict();
 const edit = scope
   .extend({
     expectedRevision: z.number().int().nonnegative(),
@@ -91,11 +102,42 @@ const conflict = (message: string) => new DiscoveryElementStoreError(409, messag
 const current = (f: Flow) => f.versions[f.head - 1];
 const nodeId = (n: Node) => (n.kind === "step" ? n.step.id : n.id);
 const sameScope = (a: z.infer<typeof scope>, b: z.infer<typeof scope>) =>
-  a.groupId === b.groupId && a.suiteId === b.suiteId;
+  a.groupId === b.groupId && a.suiteId === b.suiteId && a.anchorUrl === b.anchorUrl;
+const samePageSource = (source: z.infer<typeof pageSource> | undefined, url: string, id: string) =>
+  source?.url === url && source.id === id;
+
+function isCurrentPageCopy(flow: Flow, source: z.infer<typeof reusedPageSource>) {
+  const copy = flow.reusedFrom;
+  return flow.head === 1 && samePageSource(copy, source.url, source.id) && copy?.pageRevision === source.pageRevision &&
+    copy.elementRevision === source.elementRevision && copy.journeyRevision === source.journeyRevision;
+}
+
+function availableName(flows: Flow[], title: string) {
+  const used = new Set(flows.map(flow => current(flow).name.toLowerCase()));
+  let name = title;
+  for (let index = 2; used.has(name.toLowerCase()); index++) {
+    const suffix = " (" + index + ")";
+    name = title.slice(0, 120 - suffix.length).trimEnd() + suffix;
+  }
+  return name;
+}
 
 function usesMemberPage(leaf: { url: string; step?: OrdinaryStep }, pages: Set<string>) {
   return pages.has(leaf.url) &&
     !(leaf.step && "targetSourceUrl" in leaf.step && leaf.step.targetSourceUrl && !pages.has(leaf.step.targetSourceUrl));
+}
+
+function pageCatalogues(s: z.infer<typeof scope>): Set<string> | undefined {
+  if (s.groupId) {
+    if (s.anchorUrl || s.catalogUrls) throw invalid("Choose either a URL Group or page URLs.");
+    return;
+  }
+  if (s.suiteId || !s.anchorUrl) throw invalid("Choose the starting page before adding saved flows.");
+  const urls = new Set([s.anchorUrl, ...(s.catalogUrls ?? [])]);
+  const origin = new URL(s.anchorUrl).origin;
+  if (urls.size > limit || [...urls].some(url => new URL(url).origin !== origin))
+    throw invalid("Use up to 50 page URLs on the same website.");
+  return urls;
 }
 
 function stableId(path: string[]) {
@@ -123,7 +165,8 @@ function expand(flows: Flow[], root: Flow, allowed?: Set<string>) {
     for (const n of v.nodes) {
       if (n.kind === "flow") {
         const child = flows.find((x) => x.id === n.flowId && sameScope(f, x));
-        if (!child) throw invalid("Choose a saved flow from the selected URL Group and suite.");
+        if (!child) throw invalid(f.groupId ? "Choose a saved flow from the selected URL Group and suite."
+          : "Choose a saved flow from the current composition scope.");
         const local = new Map(overrides);
         for (const override of n.overrides ?? []) {
           const key = [...path, n.id, override.key].join("/");
@@ -171,11 +214,15 @@ export function validateComposition(value: unknown) {
     throw invalid("Duplicate flow identity.");
   for (const f of graph.flows) {
     if (!current(f)) throw invalid("Unknown active revision.");
-    for (let i = 1; i <= f.versions.length; i++) expand(graph.flows, { ...f, head: i });
+    for (const [index, version] of f.versions.entries()) {
+      const urls = pageCatalogues({ ...f, catalogUrls: version.catalogUrls });
+      if (urls && !version.catalogUrls?.includes(f.anchorUrl!)) throw invalid("The saved starting page is missing.");
+      expand(graph.flows, { ...f, head: index + 1 }, urls);
+    }
   }
   const names = new Set<string>();
   for (const f of graph.flows) {
-    const key = JSON.stringify([f.groupId, f.suiteId, current(f).name.toLowerCase()]);
+    const key = JSON.stringify([f.groupId, f.suiteId, f.anchorUrl, current(f).name.toLowerCase()]);
     if (names.has(key)) throw invalid("Duplicate flow name in the group and suite.");
     names.add(key);
   }
@@ -228,6 +275,8 @@ export function createFlowComposition(
     }
   }
   async function pages(s: z.infer<typeof scope>) {
+    const selected = pageCatalogues(s);
+    if (selected) return selected;
     const g = (await groups.list({})).groups.find((x) => x.id === s.groupId);
     if (!g) throw invalid("Select an existing URL Group.");
     if (s.suiteId && (await suiteOrigin(s.suiteId)) !== new URL(g.pages[0].url).origin)
@@ -240,7 +289,7 @@ export function createFlowComposition(
     if (!f) throw invalid("Flow unavailable in this group and suite.");
     return f;
   }
-  async function change(input: unknown, binding?: { url: string; id: string }) {
+  async function change(input: unknown, provenance: Pick<Flow, "source" | "reusedFrom"> = {}) {
     const s = edit.parse(input);
     if (busy) throw conflict("Another flow edit is in progress.");
     busy = true;
@@ -285,15 +334,17 @@ export function createFlowComposition(
           if (target?.targetIdentity && !n.targetIdentity) n.targetIdentity = target.targetIdentity;
         }
       }
-      const next: Version = { name: s.name, nodes: newNodes, arrivalUrl: s.arrivalUrl };
+      const next: Version = { name: s.name, nodes: newNodes, arrivalUrl: s.arrivalUrl,
+        ...(s.anchorUrl && { catalogUrls: [...allowed] }) };
       const f: Flow =
         source && !variant
           ? source
           : {
-              ...(binding && { source: binding }),
+              ...provenance,
               id: randomUUID(),
               groupId: s.groupId,
               suiteId: s.suiteId,
+              ...(s.anchorUrl && { anchorUrl: s.anchorUrl }),
               head: 1,
               versions: [],
             };
@@ -357,7 +408,7 @@ export function createFlowComposition(
     const s = pick.parse(input),
       g = await read(),
       f = existing(g, s);
-    const leaves = expand(g.flows, f, await pages(s));
+    const leaves = expand(g.flows, f, await pages({ ...s, catalogUrls: current(f).catalogUrls }));
     const segments: { url: string; steps: OrdinaryStep[] }[] = [];
     for (const leaf of leaves) {
       if (segments.at(-1)?.url !== leaf.url) segments.push({ url: leaf.url, steps: [] });
@@ -397,6 +448,49 @@ export function createFlowComposition(
       throw invalid("A page change needs a reviewed link or button before the first step on the next page.");
     return { flow, continuation, groupId:f.groupId, suiteId:f.suiteId, paths: Object.fromEntries(paths) };
   }
+  async function pageFlowVersion(url: string, source: { id: string; name: string; steps: OrdinaryStep[] }) {
+    const stored = await journeys.recallDraft({ url, id: source.id });
+    const journey = stored.draft;
+    const visits = journey && !journey.suspended ? [...(journey.preceding ?? []), journey] : [];
+    const nodes: Extract<Node, { kind: "step" }>[] = [
+      ...source.steps.map(step => ({ kind: "step" as const, url, step })),
+      ...visits.flatMap(visit => visit.steps.map(step => ({ kind: "step" as const, url: visit.destination, step }))),
+    ];
+    const end = visits.at(-1);
+    return {
+      version: { name: source.name, nodes, arrivalUrl: end && !end.steps.length ? end.destination : undefined },
+      visitedPages: visits.map(visit => visit.destination),
+      journeyRevision: stored.revision,
+    };
+  }
+
+  function compatiblePageFlow(candidate: Awaited<ReturnType<typeof pageFlowVersion>>, urls: Set<string>) {
+    return candidate.version.nodes.length <= limit && candidate.visitedPages.every(url => urls.has(url)) &&
+      candidate.version.nodes.every(leaf => usesMemberPage(leaf, urls));
+  }
+
+  async function pageInventory(url: string, includeSuiteFlows = false) {
+    const g = await read();
+    const sources = g.flows.filter(f => f.source?.url === url);
+    const groupsWithSources = includeSuiteFlows || sources.some(f => f.groupId) ? (await groups.list({})).groups : [];
+    return {
+      suiteFlows: includeSuiteFlows ? g.flows.filter(f => f.groupId && !f.source && !f.reusedFrom &&
+        groupsWithSources.some(group => group.id === f.groupId && group.pages.some(p => p.url === url)) &&
+        expand(g.flows, f)[0]?.url === url).map(f => ({
+          id: f.id, groupId: f.groupId, suiteId: f.suiteId, name: current(f).name,
+        })) : [],
+      bindings: sources.filter(f =>
+        f.anchorUrl === url || groupsWithSources.some(group => group.id === f.groupId && group.pages.some(p => p.url === url)),
+      ).map(f => ({
+        sourceId: f.source!.id, id: f.id, groupId: f.groupId, suiteId: f.suiteId, anchorUrl: f.anchorUrl,
+        catalogUrls: current(f).catalogUrls, name: current(f).name,
+      })),
+      pageCompositions: g.flows.filter(f => f.anchorUrl === url && !f.source && !f.reusedFrom).map(f => ({
+        id: f.id, name: current(f).name, anchorUrl: url, catalogUrls: current(f).catalogUrls,
+      })),
+    };
+  }
+
   return {
     async suiteChoices(suiteId: string, assignments: { groupId: string; suiteId: string }[]) {
       const [graph, catalogue] = await Promise.all([read(), groups.list({})]);
@@ -405,6 +499,7 @@ export function createFlowComposition(
       const urls = new Set(catalogue.groups.filter(group => owners.get(group.id) === suiteId)
         .flatMap(group => group.pages.map(page => page.url)));
       const flows = graph.flows.flatMap(flow => {
+        if (!flow.groupId) return [];
         const pages = members.get(flow.groupId);
         if (!pages || (flow.suiteId ?? owners.get(flow.groupId)) !== suiteId) return [];
         const leaves = expand(graph.flows, flow);
@@ -414,60 +509,92 @@ export function createFlowComposition(
           pageCount: leaves.filter((leaf, index) => !index || leaf.url !== leaves[index - 1].url).length,
           component: { groupId: flow.groupId, suiteId: flow.suiteId, id: flow.id, expectedRevision: graph.revision } }];
       });
-      const boundSources = new Set(graph.flows.filter(flow => flow.source && members.get(flow.groupId)?.has(flow.source.url))
+      const boundSources = new Set(graph.flows.filter(flow => flow.source && flow.groupId && members.get(flow.groupId)?.has(flow.source.url))
         .map(flow => JSON.stringify([flow.source!.url, flow.source!.id])));
       return { urls: [...urls], flows, boundSources };
     },
     async pageBindings(url: string) {
-      const g = await read();
-      if (!g.flows.some((f) => f.source?.url === url)) return [];
-      const live = await groups.list({});
-      return g.flows
-        .filter(
-          (f) =>
-            f.source?.url === url &&
-            live.groups.some((group) => group.id === f.groupId && group.pages.some((p) => p.url === url)),
-        )
-        .map((f) => ({
-          sourceId: f.source!.id,
-          id: f.id,
-          groupId: f.groupId,
-          suiteId: f.suiteId,
-          name: current(f).name,
-        }));
+      return (await pageInventory(url)).bindings;
     },
+    pageInventory,
     change,
     resolve,
+    async reuse(input: unknown) {
+      const s = pick.merge(reusedPageSource).strict().parse(input);
+      const allowed = await pages(s);
+      if (!allowed.has(s.url)) throw invalid("Choose a page in this URL Group.");
+      const [g, catalogue] = await Promise.all([read(), manual.recall({ url: s.url })]);
+      if (g.revision !== s.expectedRevision) throw conflict("Group flows changed. Reload first.");
+      if (catalogue.revision !== s.pageRevision || catalogue.elementRevision !== s.elementRevision)
+        throw conflict("The saved page flow or its controls changed. Reopen Add Flow before inserting it.");
+      const source = catalogue.flows.find(f => f.id === s.id);
+      if (!source || "account" in source) throw invalid("Choose an ordinary saved flow.");
+      const candidate = await pageFlowVersion(s.url, source);
+      if (candidate.journeyRevision !== s.journeyRevision)
+        throw conflict("The saved journey changed. Reopen Add Flow before inserting it.");
+      if (!compatiblePageFlow(candidate, allowed))
+        throw invalid("This flow uses a page outside the selected URL Group.");
+      const inScope = g.flows.filter(flow => sameScope(flow, s));
+      const provenance = { url: s.url, id: s.id, pageRevision: s.pageRevision,
+        elementRevision: s.elementRevision, journeyRevision: s.journeyRevision };
+      const already = inScope.find(flow => isCurrentPageCopy(flow, provenance));
+      if (already) return { id: already.id, revision: g.revision, componentRevision: 1 };
+      const urls = new Set(candidate.version.nodes.flatMap(({ url, step }) =>
+        "elementId" in step ? [step.targetSourceUrl ?? url] : []));
+      const catalogues = new Map(await Promise.all([...urls].map(async url =>
+        [url, url === s.url ? catalogue : await manual.recall({ url })] as const)));
+      for (const node of candidate.version.nodes) {
+        const { step, url } = node;
+        if (!("elementId" in step)) continue;
+        const target = catalogues.get(step.targetSourceUrl ?? url)?.elements.find(element => element.id === step.elementId);
+        if (!target || !target.actions.some(action => action.id === step.action))
+          throw conflict("Review the saved controls for this page flow before inserting it.");
+        node.targetIdentity = target.targetIdentity;
+      }
+      const result = await change({
+        groupId: s.groupId, suiteId: s.suiteId, expectedRevision: g.revision,
+        anchorUrl: s.anchorUrl, catalogUrls: s.catalogUrls,
+        ...candidate.version, name: availableName(inScope, source.name), mode: "save",
+      }, { reusedFrom: provenance });
+      return { ...result, componentRevision: 1 };
+    },
     async bind(input: unknown) {
-      const s = pick.extend({ url: page }).strict().parse(input);
+      const s = pick.extend({
+        url: page,
+        expectedPageRevision: z.number().int().nonnegative().optional(),
+        expectedJourneyRevision: z.number().int().nonnegative().optional(),
+        draft: version.optional(),
+      }).strict().parse(input);
+      if (s.draft && (s.expectedPageRevision === undefined || s.expectedJourneyRevision === undefined))
+        throw invalid("Reload the source page flow and its reviewed journey before saving.");
       const allowed = await pages(s);
       if (!allowed.has(s.url)) throw invalid("Choose a page in this URL Group.");
       const g = await read();
       if (g.revision !== s.expectedRevision) throw conflict("Group flows changed. Reload first.");
       const bound = g.flows.find((f) => f.source?.url === s.url && f.source.id === s.id && sameScope(s, f));
+      if (bound && s.draft) throw conflict("This page flow already has a shared revision. Reopen it before editing.");
       if (bound) return { id: bound.id, revision: g.revision };
       if (g.flows.some((f) => f.source?.url === s.url && f.source.id === s.id))
         throw invalid("This page flow already belongs to another group or suite.");
-      const source = (await manual.recall({ url: s.url })).flows.find((f) => f.id === s.id);
+      const catalogue = await manual.recall({ url: s.url });
+      if (s.expectedPageRevision !== undefined && catalogue.revision !== s.expectedPageRevision)
+        throw conflict("The saved page flow changed. Reload it before adding a subset.");
+      const source = catalogue.flows.find((f) => f.id === s.id);
       if (!source || "account" in source) throw invalid("Choose an ordinary saved flow.");
-      const journey = (await journeys.recallDraft({ url: s.url, id: s.id })).draft;
-      const nodes: Node[] = source.steps.map((step) => ({ kind: "step", url: s.url, step }));
-      if (journey && !journey.suspended) {
-        for (const visit of [...(journey.preceding ?? []), journey]) {
-          nodes.push(...visit.steps.map((step) => ({ kind: "step" as const, url: visit.destination, step })));
-        }
-      }
+      const candidate = await pageFlowVersion(s.url, source);
+      if (s.expectedJourneyRevision !== undefined && s.expectedJourneyRevision !== candidate.journeyRevision)
+        throw conflict("The reviewed journey changed. Reload it before saving.");
       return change(
         {
           groupId: s.groupId,
           suiteId: s.suiteId,
           expectedRevision: g.revision,
-          name: source.name,
-          arrivalUrl: journey && !journey.suspended && !journey.steps.length ? journey.destination : undefined,
-          nodes,
+          anchorUrl: s.anchorUrl, catalogUrls: s.catalogUrls,
+          ...candidate.version,
+          ...(s.draft && {name:s.draft.name, nodes:s.draft.nodes, arrivalUrl:s.draft.arrivalUrl}),
           mode: "save",
         },
-        { url: s.url, id: s.id },
+        { source: { url: s.url, id: s.id } },
       );
     },
     async list(input: unknown) {
@@ -475,11 +602,36 @@ export function createFlowComposition(
         urls = await pages(s),
         g = await read();
       const catalogs = await Promise.all([...urls].map((url) => manual.recall({ url })));
+      // Page-scoped insertion may load the exact same-origin pages used by a saved
+      // flow. Named groups still require every page to be an existing member.
+      function insertionPages(required: string[]) {
+        const missing = [...new Set(required.filter(url => !urls.has(url)))];
+        if (!missing.length) return [];
+        if (!s.anchorUrl || urls.size + missing.length > limit ||
+          missing.some(url => new URL(url).origin !== new URL(s.anchorUrl!).origin)) return;
+        return missing;
+      }
+      function leafPages(leaves: { url: string; step?: OrdinaryStep }[]) {
+        return leaves.flatMap(({ url, step }) =>
+          step && "targetSourceUrl" in step && step.targetSourceUrl ? [url, step.targetSourceUrl] : [url]);
+      }
+      const flows = g.flows.filter(f => sameScope(f, s)).map(f => {
+        const requiredPages = insertionPages(leafPages(expand(g.flows, f)));
+        return { ...f, eligible: requiredPages?.length === 0, requiredPages, affected: impact(g.flows, f) };
+      });
+      const linked = flows.filter(flow => flow.requiredPages !== undefined);
       return {
         revision: g.revision,
-        catalogues: catalogs.map((c) => ({
+        catalogues: await Promise.all(catalogs.map(async (c) => ({
           ...c,
-          flows: c.flows.filter((t) => !g.flows.some((f) => f.source?.url === c.url && f.source.id === t.id)),
+          flows: (await Promise.all(c.flows.map(async (f) => {
+            if ("account" in f || linked.some(flow => samePageSource(flow.source, c.url, f.id))) return;
+            const candidate = await pageFlowVersion(c.url, f);
+            const { journeyRevision } = candidate;
+            const requiredPages = insertionPages([...candidate.visitedPages, ...leafPages(candidate.version.nodes)]);
+            if (candidate.version.nodes.length > limit || !requiredPages) return;
+            return { ...f, journeyRevision, requiredPages };
+          }))).flatMap(f => f ? [f] : []),
           elements: c.elements.map((e) => ({
             ...e,
             linkDestination: e.linkDestinationFingerprint
@@ -488,14 +640,8 @@ export function createFlowComposition(
                 )
               : undefined,
           })),
-        })),
-        flows: g.flows
-          .filter((f) => sameScope(f, s))
-          .map((f) => ({
-            ...f,
-            eligible: expand(g.flows, f).every(leaf => usesMemberPage(leaf, urls)),
-            affected: impact(g.flows, f),
-          })),
+        }))),
+        flows,
       };
     },
   };

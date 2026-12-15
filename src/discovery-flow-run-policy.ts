@@ -3,13 +3,15 @@ import { errors, type BrowserContext, type ElementHandle, type JSHandle, type Lo
 import { setTimeout as delay } from "node:timers/promises";
 import { readPinnedDiscoveryIdentity } from "./application-discovery.js";
 import type { SavedButtonPosition } from "./discovery-button-position.js";
-import { discoveryDemoAttachment, flowNativeValueInputs, flowTextInputTypes, isDiscoveryDemoAttachmentPage, sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
+import { discoveryDemoAttachment, flowNativeValueInputs, flowTextInputTypes, isDiscoveryDemoAttachmentPage, sameDocumentFragmentPattern, sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
 import { canonicalDiscoveryPageURL, type SavedDiscoveryElement } from "./discovery-element-store.js";
 import type { FlowWindowEvent, TestAction } from "./domain.js";
 
 export const flowRunMessage = {
+  navigationReview: "This saved submit button has no reviewed navigation. Rescan its source page and review the existing button’s Click eligibility, then save and approve a new revision.",
   setup: "Could not open the saved page. Check that it is available.",
   navigation: "The flow tried to leave or reload the saved page.",
+  fragmentNavigation: "The click attempted a different navigation from the reviewed same-document link.",
   transition: "The click did not reach the reviewed destination. Check the expected page and the saved control.",
   sameSiteNavigation: "This link opens a different page on the same site. End this page with the click, then add Switch page and review the destination URL.",
   missing: "The saved target was not found. Check it in Elements.",
@@ -52,7 +54,7 @@ export function discoveryStepTimeout(timeoutMs: number, state?: UnavailableTarge
   return new DiscoveryRunFailure("timeout", `${subject} after ${duration}.`);
 }
 
-export type FlowTarget = Pick<SavedDiscoveryElement, "type" | "identityFingerprint" | "positionTarget"> & {
+export type FlowTarget = Pick<SavedDiscoveryElement, "type" | "identityFingerprint" | "positionTarget" | "sameDocumentLinkFingerprint" | "nativeGetActionFingerprint" | "linkDestinationFingerprint"> & {
   timeoutMs?: number;
   targetSourceUrl?: string;
 };
@@ -62,7 +64,22 @@ function matchesReviewedLinkEntry(entry: string, destination: string) {
   if (entry === destination) return true;
   const entryURL = new URL(entry), destinationURL = new URL(destination);
   const parent = entryURL.pathname.replace(/\/$/, "");
-  return !!parent && entryURL.origin === destinationURL.origin && destinationURL.pathname.startsWith(parent + "/");
+  return !entryURL.search && !destinationURL.search && !!parent && entryURL.origin === destinationURL.origin && destinationURL.pathname.startsWith(parent + "/");
+}
+
+async function reviewedSameDocumentLink(handle: ElementHandle, url: string, fingerprint: string) {
+  const destination = await handle.evaluate((node, { url, pattern }) => {
+    if (!(node instanceof HTMLAnchorElement) || !node.isConnected || location.href !== url || node.hasAttribute("download")) return;
+    const href = node.getAttribute("href");
+    const target = node.target || document.querySelector("base[target]")?.getAttribute("target");
+    const source = new URL(url);
+    if (!href || !new RegExp(pattern).test(href) || source.search || target && target.toLowerCase() !== "_self") return;
+    source.hash = "";
+    if (node.href === source.href + href) return node.href;
+  }, { url, pattern: sameDocumentFragmentPattern });
+  if (!destination || createHash("sha256").update(destination).digest("hex") !== fingerprint)
+    throw new DiscoveryRunFailure("identityChanged");
+  return destination;
 }
 
 const nativeFormEncoding = "application/x-www-form-urlencoded";
@@ -70,16 +87,17 @@ const nativeFormLimit = 16_384;
 
 type AuthoredInput = { form: HTMLFormElement; name: string; value: string };
 type AuthoredInputs = JSHandle<WeakMap<HTMLInputElement | HTMLTextAreaElement, AuthoredInput>>;
-type ReviewedDocumentRequest = { method: "GET" | "POST"; url: string; fingerprint?: string };
+type ReviewedDocumentRequest = { method: "GET" | "POST"; url: string; fingerprint?: string; destination?: string };
 
 async function nativeFormRequest(handle: ElementHandle, url: string, scope: string,
-  destination: string | undefined, authoredInputs?: AuthoredInputs): Promise<ReviewedDocumentRequest | undefined> {
-  const request = await handle.evaluate((node, { url, scope, destination, encoding, limit, sensitiveAutocomplete, authoredInputs }) => {
+  destination: string | undefined, authoredInputs?: AuthoredInputs, getActionFingerprint?: string): Promise<ReviewedDocumentRequest | undefined> {
+  const request = await handle.evaluate((node, { url, scope, destination, encoding, limit, sensitiveAutocomplete, authoredInputs, reviewedGet }) => {
     if (!(node instanceof HTMLButtonElement || node instanceof HTMLInputElement) ||
         node.type !== "submit" || !node.isConnected || node.matches(":disabled") || location.href !== url) return;
     const form = node.form;
     const privateSelector = "[data-sensitive],[data-private]";
     if (!form || form.closest(privateSelector) || node.closest(privateSelector)) return;
+    if (reviewedGet && Array.from(form.querySelectorAll("input")).some(field => field.type === "image")) return;
     const action = node.hasAttribute("formaction") ? node.formAction : form.action;
     const method = node.hasAttribute("formmethod") ? node.formMethod : form.method;
     const enctype = node.hasAttribute("formenctype") ? node.formEnctype : form.enctype;
@@ -90,7 +108,9 @@ async function nativeFormRequest(handle: ElementHandle, url: string, scope: stri
     const actionURL = new URL(action), scopeURL = new URL(scope);
     if (actionURL.origin !== scopeURL.origin || actionURL.username || actionURL.password ||
         actionURL.search || actionURL.hash) return;
-    if (method === "get" ? !!destination || action !== scope : action !== (destination ?? url)) return;
+    if (method === "get") {
+      if (!reviewedGet && actionURL.href !== scopeURL.origin + scopeURL.pathname) return;
+    } else if (reviewedGet || action !== (destination ?? url)) return;
     const extended = method === "get" || !!destination;
 
     const formFields = Array.from(form.elements);
@@ -140,14 +160,20 @@ async function nativeFormRequest(handle: ElementHandle, url: string, scope: stri
     const encoded = fields.toString();
     if (encoded.length > limit) return;
     if (method === "get") {
+      const targetPage = actionURL.href;
       actionURL.search = encoded;
-      return { method: "GET" as const, url: actionURL.href };
+      return { method: "GET" as const, url: actionURL.href, destination: targetPage };
     }
     return { method: "POST" as const, url: actionURL.href, body: encoded };
   }, { url, scope, destination, encoding: nativeFormEncoding, limit: nativeFormLimit,
-    sensitiveAutocomplete: sensitiveFlowAutocomplete, authoredInputs });
+    sensitiveAutocomplete: sensitiveFlowAutocomplete, authoredInputs, reviewedGet: !!getActionFingerprint });
   if (!request) return;
-  if (request.method === "GET") return request;
+  if (request.method === "GET") {
+    if (getActionFingerprint && createHash("sha256").update(request.destination).digest("hex") !== getActionFingerprint) return;
+    if (destination && (new URL(destination).search ? destination !== request.url : destination !== request.destination))
+      throw new DiscoveryRunFailure("transition");
+    return request;
+  }
   return { method: request.method, url: request.url, fingerprint: createHash("sha256").update(request.body).digest("hex") };
 }
 
@@ -188,6 +214,7 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
     exactAnchor: boolean; routedInPlace: boolean;
   };
   let transition: Transition | undefined;
+  let fragmentClick: { url: string; frameId: string; arrived: boolean } | undefined;
   type NativeAction = DocumentDelivery & ReviewedDocumentRequest & { nonce: string; triggered: boolean; timedOut: boolean };
   let nativeAction: NativeAction | undefined;
   let actionBinding: string | undefined;
@@ -278,6 +305,12 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
       openings.push(event);
       windowEvents.push(event);
     });
+    session.on("Page.navigatedWithinDocument", ({ frameId, url, navigationType }) => {
+      const reviewed = fragmentClick;
+      if (!reviewed || frameId !== reviewed.frameId) return;
+      if (navigationType === "fragment" && url === reviewed.url && !reviewed.arrived) reviewed.arrived = true;
+      else blocked = true;
+    });
     await session.send("Page.enable").catch(() => {});
   }
   context.on("page", unexpected => {
@@ -296,6 +329,8 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
   });
   page.on("framenavigated", frame => {
     if (frame !== page.mainFrame()) return;
+    // The CDP event must independently confirm a native fragment transition.
+    if (fragmentClick && frame.url() === fragmentClick.url) return;
     void authoredInputs?.dispose().catch(() => {});
     authoredInputs = undefined;
     const reviewed = transition ?? nativeAction;
@@ -362,6 +397,18 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
     document = deliverDocument(route, startupTimeout);
     await document;
   });
+  async function waitForDocumentBody(remaining: () => number) {
+    // A commit proves the address and response. Charge parser work before the
+    // body exists to the initiating navigation, within its original deadline.
+    try {
+      const ready = await page.waitForFunction(() => window.document.body !== null, undefined, { timeout: remaining() });
+      await ready.dispose();
+    } catch (error) {
+      if (error instanceof errors.TimeoutError)
+        throw new DiscoveryRunFailure("timeout", "The reviewed document body was unavailable within the step timeout.");
+      throw error;
+    }
+  }
   async function check() {
     // A browser round trip surfaces same-document history/hash changes.
     if (blocked || await page.evaluate(() => location.href) !== activeURL || blocked)
@@ -388,9 +435,58 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
           inputs.set(node, { form: node.form, name: node.name, value: value.replace(/\r\n?/g, "\n") });
       }, { inputs: authoredInputs, value });
     },
-    async clickNativeDocument(handle: ElementHandle, type: "button" | "link", click: (timeoutMs?: number) => Promise<void>,
-      remaining: () => number, stepTimeoutMs: number, destination?: string) {
-      const form = type === "button" ? await nativeFormRequest(handle, activeURL, scopeURL, destination, authoredInputs) : undefined;
+    async clickSameDocumentLink(handle: ElementHandle, fingerprint: string, click: () => Promise<void>) {
+      const destination = await reviewedSameDocumentLink(handle, activeURL, fingerprint);
+      await check();
+      if (!session) throw new DiscoveryRunFailure("fragmentNavigation");
+      const { frameTree } = await session.send("Page.getFrameTree");
+      const evidence = await handle.evaluateHandle((node, { source, destination }) => {
+        let accepted = false;
+        const verify = (event: Event) => {
+          if (!event.isTrusted) return;
+          const target = node instanceof HTMLAnchorElement
+            ? node.target || node.ownerDocument.querySelector("base[target]")?.getAttribute("target") : undefined;
+          accepted = node instanceof HTMLAnchorElement && node.isConnected && event.composedPath().includes(node) &&
+            location.href === source && node.href === destination && !node.hasAttribute("download") &&
+            (!target || target.toLowerCase() === "_self");
+          if (!accepted) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        };
+        window.addEventListener("click", verify, { capture: true, once: true });
+        return { accepted: () => accepted, remove: () => window.removeEventListener("click", verify, true) };
+      }, { source: activeURL, destination });
+      const reviewed = { url: destination, frameId: frameTree.frame.id, arrived: false };
+      fragmentClick = reviewed;
+      try {
+        await click();
+        // Read the live frame on the same session that delivers navigation evidence.
+        const { frameTree: observed } = await session.send("Page.getFrameTree");
+        const actual = observed.frame.url + (observed.frame.urlFragment ?? "");
+        if (blocked || actual !== (reviewed.arrived ? destination : activeURL))
+          throw new DiscoveryRunFailure("fragmentNavigation");
+        if (!await evidence.evaluate(state => state.accepted())) throw new DiscoveryRunFailure("identityChanged");
+        activeURL = actual;
+        await check();
+      } finally {
+        fragmentClick = undefined;
+        await evidence.evaluate(state => state.remove()).catch(() => {});
+        await evidence.dispose().catch(() => {});
+      }
+    },
+    async clickNativeDocument(handle: ElementHandle, type: "button" | "link", click: (timeoutMs?: number, noWaitAfter?: boolean) => Promise<void>,
+      remaining: () => number, stepTimeoutMs: number, destination?: string, getActionFingerprint?: string) {
+      const form = type === "button" ?
+        await nativeFormRequest(handle, activeURL, scopeURL, destination, authoredInputs, getActionFingerprint) : undefined;
+      if (getActionFingerprint && !form) throw new DiscoveryRunFailure("identityChanged");
+      if (type === "button" && !form && !getActionFingerprint && await handle.evaluate((node, address) => {
+        if (!(node instanceof HTMLButtonElement || node instanceof HTMLInputElement) || node.type !== "submit" || !node.form) return false;
+        const method = node.hasAttribute("formmethod") ? node.formMethod : node.form.method;
+        const target = new URL(node.hasAttribute("formaction") ? node.formAction : node.form.action);
+        const source = new URL(address);
+        return method === "get" && target.origin === source.origin && target.pathname !== source.pathname;
+      }, scopeURL)) throw new DiscoveryRunFailure("navigationReview");
       const selfLink = !destination && type === "link" && await handle.evaluate((node, url) =>
         node instanceof HTMLAnchorElement && node.isConnected && node.href === url, activeURL);
       if (!form && !selfLink) return false;
@@ -428,8 +524,17 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
       }, { binding: actionBinding, nonce: reviewed.nonce, selfLink, url: activeURL });
       nativeAction = reviewed;
 
+      const requestArrival = page.waitForEvent("request", {
+        predicate: request => request.isNavigationRequest() && request.url() === reviewed.url,
+        timeout: Math.min(250, remaining()),
+      }).catch(() => undefined);
       try {
-        await click(remaining());
+        await click(remaining(), true);
+        if (!reviewed.requested && !blocked) {
+          // The click dispatch and guarded route callback can be delivered on different turns.
+          await requestArrival;
+          await page.evaluate(() => undefined).catch(() => {});
+        }
         if (blocked) throw new DiscoveryRunFailure(destination ? "transition" : "navigation");
         if (!reviewed.requested) {
           if (destination) throw new DiscoveryRunFailure("transition");
@@ -443,10 +548,9 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
           predicate: frame => frame === page.mainFrame() && reviewed.committed,
           timeout: remaining(),
         });
-        await page.waitForLoadState("domcontentloaded", { timeout: remaining() });
-        remaining();
+        if (reviewed.method === "GET" && reviewed.url !== activeURL) await waitForDocumentBody(remaining);
         activeURL = reviewed.url;
-        if (destination) scopeURL = destination;
+        scopeURL = destination ?? form?.destination ?? scopeURL;
         await check();
         return true;
       } catch (error) {
@@ -460,7 +564,7 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
         await cleanup.dispose().catch(() => {});
       }
     },
-    async follow(destination: string, click: () => Promise<void>, remaining: () => number, source = url, entry = destination,
+    async follow(destination: string, click: (timeoutMs?: number, noWaitAfter?: boolean) => Promise<void>, remaining: () => number, source = url, entry = destination,
       anchor?: ElementHandle) {
       await check();
       const origin = new URL(url).origin;
@@ -485,23 +589,24 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
         redirectVerified: false, followingRedirect: false, redirectRequested: false, exactAnchor, routedInPlace: false };
       transition = reviewed;
       try {
-        await click();
         if (entry !== destination) {
+          await click(remaining());
           await document;
           if (blocked || !reviewed.redirectVerified) throw new DiscoveryRunFailure("transition");
           reviewed.followingRedirect = true;
           // The real click received a redirect to this exact reviewed destination.
           // Issue that GET under the same guard so a second redirect is rejected.
-          await page.goto(destination, { referer: source, waitUntil: "domcontentloaded", timeout: remaining() });
-        }
+          await page.goto(destination, { referer: source, waitUntil: "commit", timeout: remaining() });
+        } else await click(remaining(), true);
         if (blocked) throw new DiscoveryRunFailure("transition");
-        await page.waitForURL(url => url.href === destination, { waitUntil: "domcontentloaded", timeout: remaining() });
+        await page.waitForURL(url => url.href === destination, { waitUntil: "commit", timeout: remaining() });
         await document;
         remaining();
         const inPlace = reviewed.routedInPlace && !reviewed.requested &&
           await clickEvidence?.evaluate(evidence => evidence?.accepted() === true).catch(() => false);
         if (blocked || page.url() !== destination || (!inPlace && !(reviewed.ok && reviewed.committed)))
           throw new DiscoveryRunFailure("transition");
+        if (!inPlace) await waitForDocumentBody(remaining);
         scopeURL = activeURL = destination;
         await check();
       } catch (error) {
@@ -562,6 +667,15 @@ export async function setFlowCheckbox(handle: ElementHandle, checked: boolean, r
       await guard.dispose().catch(() => {});
     }
   } finally { await labelHandle.dispose().catch(() => {}); }
+}
+
+export async function reviewedDiscoveredLink(handle: ElementHandle, current: string, fingerprint?: string) {
+  if (!fingerprint) return;
+  const href = await handle.evaluate(node => node instanceof HTMLAnchorElement ? node.href : undefined);
+  if (!href || canonicalDiscoveryPageURL(href) !== href || new URL(href).origin !== new URL(current).origin ||
+      createHash("sha256").update(href).digest("hex") !== fingerprint)
+    throw new DiscoveryRunFailure("identityChanged");
+  return href === current ? undefined : href;
 }
 
 export async function reviewedTransitionEntry(target: ElementHandle | undefined, url: string, destination: string) {
@@ -642,7 +756,7 @@ export async function clickReviewedButtonPosition(page: Page, target: SavedButto
 /** Pin one verified handle before the interaction can wait for actionability. */
 export async function pinFlowTarget(locator: Locator, target: FlowTarget,
   kind: TestAction["kind"], url: string, attachmentWaitMs = 0, wait?: FlowTargetWait, destination?: string) {
-  const { type, identityFingerprint, targetSourceUrl } = target;
+  const { type, identityFingerprint, targetSourceUrl, sameDocumentLinkFingerprint } = target;
   if (targetSourceUrl && new URL(targetSourceUrl).origin !== new URL(url).origin)
     throw new DiscoveryRunFailure("identityChanged");
   if (type === "file" && !isDiscoveryDemoAttachmentPage(url)) throw new DiscoveryRunFailure("demoAttachmentScope");
@@ -657,7 +771,7 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
   }
 
   async function unavailable(handle: ElementHandle): Promise<Exclude<UnavailableTarget, "missing"> | undefined> {
-    const eligible = await handle.evaluate((node, { type, kind, url, destination, flowTextInputTypes, sensitiveFlowAutocomplete, flowNativeValueInputs, demoFileInputId }) => {
+    const eligible = await handle.evaluate((node, { type, kind, url, destination, sameDocumentLinkFingerprint, flowTextInputTypes, sensitiveFlowAutocomplete, flowNativeValueInputs, demoFileInputId }) => {
       if (!(node instanceof HTMLElement) || !node.isConnected || node.ownerDocument !== document) return "identityChanged" as const;
       const sensitive = new RegExp(sensitiveFlowAutocomplete);
       const sensitiveAutocomplete = (element: Element) =>
@@ -707,20 +821,21 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
               !URL.canParse(link.href)) return "transition" as const;
           const source = new URL(url), entry = new URL(link.href), expected = new URL(destination);
           const parent = entry.pathname.replace(/\/$/, "");
-          const reviewedEntry = entry.href === expected.href || !!parent && expected.pathname.startsWith(parent + "/");
-          return reviewedEntry && entry.origin === source.origin && entry.pathname !== source.pathname &&
-            !entry.username && !entry.password && !entry.search && !entry.hash ? true : "transition" as const;
+          const reviewedEntry = entry.href === expected.href || !entry.search && !expected.search && !!parent && expected.pathname.startsWith(parent + "/");
+          return reviewedEntry && entry.origin === source.origin && entry.href !== source.href &&
+            !entry.username && !entry.password && !entry.hash ? true : "transition" as const;
         }
+        if (sameDocumentLinkFingerprint) return kind === "click" && link instanceof HTMLAnchorElement;
         if (link.href === url) return true;
         if (kind !== "click" || (effectiveTarget && effectiveTarget.toLowerCase() !== "_self") || !URL.canParse(link.href)) return false;
         const source = new URL(url), targetURL = new URL(link.href);
         if (targetURL.origin === source.origin && targetURL.protocol === source.protocol &&
-            targetURL.pathname !== source.pathname && !targetURL.username && !targetURL.password) return "sameSiteNavigation" as const;
+            targetURL.href !== source.href && !targetURL.hash && !targetURL.username && !targetURL.password) return "sameSiteNavigation" as const;
         return false;
       }
       return (type === "button" && role === "button") ||
         (type === "link" && role === "link") || (type === "checkbox" && role === "checkbox");
-    }, { type, kind, url, destination, flowTextInputTypes, sensitiveFlowAutocomplete, flowNativeValueInputs, demoFileInputId: discoveryDemoAttachment.inputId });
+    }, { type, kind, url, destination, sameDocumentLinkFingerprint, flowTextInputTypes, sensitiveFlowAutocomplete, flowNativeValueInputs, demoFileInputId: discoveryDemoAttachment.inputId });
     if (eligible === "identityChanged") throw new DiscoveryRunFailure(wait ? eligible : "changed");
     if (eligible === "protectedForm") throw new DiscoveryRunFailure(eligible);
     if (!eligible) throw new DiscoveryRunFailure("changed");
@@ -732,7 +847,8 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
     if (!identityFingerprint) throw new DiscoveryRunFailure("identityMissing");
     if (await readPinnedDiscoveryIdentity(locator.page(), handle, url, identityFingerprint, targetSourceUrl) !== identityFingerprint)
       throw new DiscoveryRunFailure("identityChanged");
-    if (eligible === "sameSiteNavigation" || eligible === "transition") throw new DiscoveryRunFailure(eligible);
+    if (eligible === "transition" || eligible === "sameSiteNavigation" && !target.linkDestinationFingerprint) throw new DiscoveryRunFailure(eligible);
+    if (sameDocumentLinkFingerprint) await reviewedSameDocumentLink(handle, url, sameDocumentLinkFingerprint);
     return state;
   }
 

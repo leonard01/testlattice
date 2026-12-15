@@ -83,8 +83,9 @@ test("flow saves validate names, revisions, eligible elements, and action-specif
     { steps: [{ ...fill, selector: "body" }] }, { steps: [step(button, "fill", "Sample")] },
     { steps: [step(unverified, "fill", "Sample")] },
     { steps: [step(dropdown, "click")] },
-    { url: url + "?ignored=true" },
+    { url: url + "?session=1" },
   ]) await assert.rejects(save(payload), { status: 400 }, JSON.stringify(payload));
+  await assert.rejects(save({ url:url + "?ignored=true" }), { status:409 });
   await assert.rejects(save({ steps: [step(otherButton, "click")] }), { status: 409 });
   await assert.rejects(save({ id: randomUUID() }), { status: 409 });
   assert.equal((await flows.recall({ url })).revision, 0);

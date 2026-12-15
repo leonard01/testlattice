@@ -1,16 +1,18 @@
+import { canonicalDiscoveryPageURL, discoveryPageURLLimit, matchesDiscoveryDocument } from "./discovery-page-address.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, type Browser, type ElementHandle, type Page } from "playwright";
+import { captureVisibleFlowText } from "./discovery-visible-text.js";
 import { ensureAllowedNavigation } from "./inspect.js";
 import { browserRequestDecision } from "./browser-request-policy.js";
 import { observeWithPreview, type PreviewCapture, type PreviewGeometry, type PreviewStatus } from "./discovery-element-previews.js";
-import { discoveryDemoAttachment, flowNativeValueInputs, flowTextInputTypes, isDiscoveryDemoAttachmentPage, sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
+import { discoveryDemoAttachment, flowNativeValueInputs, flowTextInputTypes, isDiscoveryDemoAttachmentPage, sameDocumentFragmentPattern, sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
 import { buttonPositionGroup, buttonPositionGroupId, buttonPositionLabel, buttonPositionLimit, type SavedButtonPosition } from "./discovery-button-position.js";
 
 import { maxDiscoveryPageOptions, maxDiscoverySelectOptions, type DiscoverySelectOptions } from "./discovery-select-options.js";
 
-export const discoveryLimits = { nodes: 2000, controls: 200, navigationMs: 10000, pages: 5, urlChars: 2048 } as const;
+export const discoveryLimits = { nodes: 2000, controls: 200, navigationMs: 10000, pages: 5, urlChars: discoveryPageURLLimit } as const;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const initialControlWaitMs = 1500;
 const initialControlSelector = "button,input:not([type=hidden]),select,textarea,a[href],area[href],summary,[contenteditable]:not([contenteditable=false]),[role~=button],[role~=link],[role~=checkbox],[role~=radio],[role~=combobox],[role~=textbox]";
@@ -36,7 +38,13 @@ type ElementObservation = {
   flowTextEntry?: true;
   flowNativeFormControl?: boolean;
   selectOptions?: Omit<DiscoverySelectOptions, "observedAt">;
+  /** Scan evidence for Click authoring. Never grants execution permission. */
+  flowClickEligibility?: "supported" | "fragment" | "navigation" | "identity";
   linkDestination?: string;
+  sameDocumentLink?: string;
+  sameDocumentLinkFingerprint?: string;
+  nativeGetAction?: string;
+  nativeGetActionFingerprint?: string;
   linkDestinationFingerprint?: string;
   sharedMaterial?: string;
   sharedIdentity?: string;
@@ -50,12 +58,13 @@ type ElementObservation = {
 };
 
 /** Transient interactive controls from a single rendering. A new scan creates new IDs. */
-export async function scanPageElements(url: string, browser?: Browser, capture?: PreviewCapture, collectLinks = false) {
+export async function scanPageElements(url: string, browser?: Browser, capture?: PreviewCapture, collectLinks = false, suggestText = false) {
   const observations: ElementObservation[] = [];
   const links: SuggestedPage[] | undefined = collectLinks ? [] : undefined;
-  const report = await discoverApplication(url, browser, undefined, observations, capture, links);
+  const prominent: string[] | undefined = suggestText ? [] : undefined;
+  const report = await discoverApplication(url, browser, undefined, observations, capture, links, prominent);
   return { ...presentElementScan(observations, report, report.pageFingerprint === report.requestedPageFingerprint),
-    ...(links && { suggestedPages: links }) };
+    ...(prominent && { prominent }), ...(links && { suggestedPages: links }) };
 }
 
 function presentElementScan(observations: ElementObservation[],
@@ -69,7 +78,10 @@ function presentElementScan(observations: ElementObservation[],
     counts.set(observation.type, number);
     const key = keys[index];
     if (key && observation.description && (descriptions.get(key) ?? 0) > 1) observation.description.ambiguous = true;
-    return { ...observation, id: randomUUID(), name: observation.type + number, actions: discoveryElementActions[observation.type],
+    if (observation.flowClickEligibility === "supported" && !observation.identityFingerprint && !observation.positionCandidate)
+      observation.flowClickEligibility = "identity";
+    const blocked = observation.flowClickEligibility && observation.flowClickEligibility !== "supported";
+    return { ...observation, id: randomUUID(), name: observation.type + number, actions: blocked ? [] : discoveryElementActions[observation.type],
       ...(selectOptions && { selectOptions: { ...selectOptions, observedAt: report.observedAt } }) };
   });
   return { status: report.status, elements, limitations: report.limitations, observedAt: report.observedAt, requestedPageMatched };
@@ -129,7 +141,7 @@ export interface ApplicationDiscovery {
  * GET/HEAD are not a guarantee of side-effect-free application behavior.
  * Like the existing browser policy, this is not a network sandbox.
  */
-export async function discoverApplication(baseURL: string, suppliedBrowser?: Browser, reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[], capture?: PreviewCapture, links?: SuggestedPage[]): Promise<ApplicationDiscovery> {
+export async function discoverApplication(baseURL: string, suppliedBrowser?: Browser, reviewCandidates?:DiscoveryNameCandidate[], elements?: ElementObservation[], capture?: PreviewCapture, links?: SuggestedPage[], prominent?: string[]): Promise<ApplicationDiscovery> {
   const entry = ensureAllowedNavigation(baseURL, new URL(baseURL));
   const report: ApplicationDiscovery = {
     schemaVersion:1,source:"read-only-dom-observation",siteOrigin:entry.origin,
@@ -157,7 +169,22 @@ export async function discoverApplication(baseURL: string, suppliedBrowser?: Bro
       await context.routeWebSocket("**/*",socket=>{report.blockedRequests++;socket.close();});
       const page=await context.newPage();
       page.on("pageerror",()=>{report.pageErrors++;});
-      const response=await page.goto(entry.href,{waitUntil:"domcontentloaded",timeout:discoveryLimits.navigationMs});
+      const deadline = performance.now() + discoveryLimits.navigationMs;
+      const response = await page.goto(entry.href, {
+        waitUntil: elements ? "commit" : "domcontentloaded", timeout: discoveryLimits.navigationMs,
+      });
+      let incompleteDocument = false;
+      if (elements) {
+        try {
+          await page.waitForLoadState("domcontentloaded", { timeout: Math.max(1, deadline - performance.now()) });
+        } catch (error) {
+          if (!(error instanceof Error) || error.name !== "TimeoutError" ||
+              !await page.locator(initialControlSelector).evaluateAll(controls =>
+                controls.some(control => control.checkVisibility({visibilityProperty:true}) &&
+                  control.getBoundingClientRect().width > 0 && control.getBoundingClientRect().height > 0))) throw error;
+          incompleteDocument = true;
+        }
+      }
       report.documentStatus=response?.status()??null;
       if(new URL(page.url()).origin!==entry.origin){
         report.status="blocked";report.limitations.push("Navigation left the approved origin.");return report;
@@ -167,7 +194,7 @@ export async function discoverApplication(baseURL: string, suppliedBrowser?: Bro
       }
       // Page-load handlers may replace a static table with interactive controls.
       // Observe after those handlers when possible, without requiring network idle.
-      if (elements && await page.locator("script[src]").count()) {
+      if (elements && !incompleteDocument && await page.locator("script[src]").count()) {
         try {
           await page.waitForLoadState("load", { timeout: 1500 });
           await page.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
@@ -178,7 +205,16 @@ export async function discoverApplication(baseURL: string, suppliedBrowser?: Bro
       report.pageFingerprint=hash(page.url());
       const redirected=report.pageFingerprint!==report.requestedPageFingerprint;
       if(redirected)report.limitations.push("The requested URL resolved to a different URL; the requested page was not directly observed.");
-      await inventoryPage(page,report,page.url(),reviewCandidates,elements,!!elements,redirected ? undefined : capture, redirected ? undefined : links);
+      await inventoryPage(page,report,page.url(),reviewCandidates,elements,!!elements,redirected || incompleteDocument || !!entry.search ? undefined : capture, redirected ? undefined : links);
+      if (incompleteDocument) {
+        capture?.onStatus?.({reason: "unstable"});
+        if (report.status === "observed") report.status = "partial";
+        report.limitations.push("The page was still loading. Discovery scanned the rendered controls; previews were skipped.");
+      }
+      if (prominent && !redirected && page.url() === entry.href) {
+        const text = await captureVisibleFlowText(page, {authoring:true});
+        if (page.url() === entry.href) prominent.push(...(text.prominent ?? []).slice(0,20));
+      }
       return report;
     } catch {
       report.limitations.push("Navigation or DOM inspection did not complete; no controls were learned.");
@@ -192,7 +228,7 @@ const flowIdentityFingerprint = (url: string, evidence: string) => hash(JSON.str
 /** Shared read-only DOM inspection for the original scan and the pinned live target. */
 async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinnedTarget?: ElementHandle, preview = false) {
       return page.evaluate(async ({nodes,controls,elementScan,pinnedTarget,preview,flowTextInputTypes,sensitiveFlowAutocomplete,flowNativeValueInputs,demoFileInputId,
-        buttonPositionGroup, groupIdPattern, labelPattern, buttonPositionLimit, maxDiscoveryPageOptions, maxDiscoverySelectOptions})=>{
+        buttonPositionGroup, groupIdPattern, labelPattern, buttonPositionLimit, maxDiscoveryPageOptions, maxDiscoverySelectOptions, sameDocumentFragmentPattern})=>{
         const knownRoles=new Set(["button","link","checkbox","radio","combobox","listbox","option","textbox","searchbox","slider","spinbutton","switch","tab","tabpanel","menu","menuitem","tree","treeitem","grid","gridcell","row","list","listitem","article","group","dialog","alertdialog","status","alert","tooltip","heading","progressbar","navigation","region","img","table"]);
         const selector="button,input:not([type=hidden]),select,textarea,a[href],area[href],summary,details,[role],[contenteditable]:not([contenteditable=false]),[tabindex],h1,h2,h3,h4,h5,h6,output,progress,meter";
         const types=new Set(["button","checkbox","color","date","datetime-local","email","file","image","month","number","password","radio","range","reset","search","submit","tel","text","time","url","week"]);
@@ -560,6 +596,27 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           return node instanceof HTMLInputElement && (node.type === "date" || node.type === "time");
         }
 
+        function sameDocumentLink(node: HTMLElement) {
+          if (!(node instanceof HTMLAnchorElement) || node.hasAttribute("download")) return;
+          const href = node.getAttribute("href");
+          const target = node.target || document.querySelector("base[target]")?.getAttribute("target");
+          const source = new URL(location.href);
+          if (!href || !new RegExp(sameDocumentFragmentPattern).test(href) || source.search ||
+              target && target.toLowerCase() !== "_self") return;
+          source.hash = "";
+          if (node.href === source.href + href) return node.href;
+        }
+
+        function iconLinkIdentity(node: HTMLElement) {
+          if (node.closest("[data-private],[data-sensitive],[contenteditable]") || node.childElementCount !== 1) return;
+          const icon = node.firstElementChild;
+          if (!icon?.matches("svg") || icon.childElementCount !== 1 || !icon.firstElementChild?.matches("path")) return;
+          const box = icon.getAttribute("viewBox") ?? "";
+          const shape = icon.firstElementChild.getAttribute("d") ?? "";
+          if (!/^[0-9. -]{1,64}$/.test(box) || !/^[Mm][AaCcHhLlMmQqSsTtVvZz0-9.,+eE -]{1,1024}$/.test(shape)) return;
+          return [box, shape];
+        }
+
         function identityMaterials(node: HTMLElement): string[] {
           const input = node instanceof HTMLInputElement;
           const inputType = input || node instanceof HTMLButtonElement ? node.type : "";
@@ -587,6 +644,10 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
           if (hints.some(value => value.length > 512)) return [];
           const material = [node.localName, type, inputType, role, hints];
           const identities = hints.some(Boolean) ? [JSON.stringify(material)] : [];
+          if (!identities.length && sameDocumentLink(node)) {
+            const icon = iconLinkIdentity(node);
+            if (icon) identities.push(JSON.stringify(["same-document-icon-link", material, icon]));
+          }
           const pager = tablePager(node);
           if (pager) identities.unshift(JSON.stringify(["table-pagination", pager, material]));
           // Native date/time controls can have a generated ID for their associated label.
@@ -741,11 +802,39 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
                         disabled: node.matches(":disabled") || !!node.closest('[aria-disabled="true"],[inert]'),
                         readOnly: node.matches('[aria-readonly="true"],input[readonly],textarea[readonly]'),
                       };
+                      if (type === "link" || type === "button") {
+                        observation.flowClickEligibility = "supported";
+                        if (node.matches("a[href],area[href]")) {
+                          const link = node as HTMLAnchorElement | HTMLAreaElement;
+                          const frame = link.target || document.querySelector("base[target]")?.getAttribute("target");
+                          const target = URL.canParse(link.href) ? new URL(link.href) : undefined;
+                          if (!target || !["http:", "https:"].includes(target.protocol) || target.origin !== location.origin ||
+                              target.username || target.password || link.hasAttribute("download") || frame && frame.toLowerCase() !== "_self") observation.flowClickEligibility = "navigation";
+                          else if (target.href.includes("#")) {
+                            const sameDocument = sameDocumentLink(node);
+                            if (sameDocument) observation.sameDocumentLink = sameDocument;
+                            else observation.flowClickEligibility = "fragment";
+                          }
+                        }
+                      }
                       if (type === "link" && node instanceof HTMLAnchorElement && node.hasAttribute("href") &&
-                          !node.hasAttribute("download") && (!node.target || node.target === "_self") && URL.canParse(node.href)) {
+                          !node.hasAttribute("download") && (!(node.target || document.querySelector("base[target]")?.getAttribute("target")) || (node.target || document.querySelector("base[target]")?.getAttribute("target"))?.toLowerCase() === "_self") && URL.canParse(node.href)) {
                         const target = new URL(node.href);
-                        if (target.origin === location.origin && !target.username && !target.password && !/[?#]/.test(target.href) && target.href.length <= 2048)
+                        if (target.origin === location.origin && !target.username && !target.password && !target.href.includes("#") && target.href.length <= 2048)
                           observation.linkDestination = target.href;
+                      }
+                      if (type === "button" && (node instanceof HTMLButtonElement || node instanceof HTMLInputElement) &&
+                          node.type === "submit" && node.form) {
+                        const form = node.form;
+                        const address = node.hasAttribute("formaction") ? node.formAction : form.action;
+                        const action = URL.canParse(address) ? new URL(address) : undefined;
+                        const method = node.hasAttribute("formmethod") ? node.formMethod : form.method;
+                        const target = node.getAttribute("formtarget") || form.getAttribute("target") ||
+                          document.querySelector("base[target]")?.getAttribute("target");
+                        if (method === "get" && (!target || target.toLowerCase() === "_self") &&
+                            action?.origin === location.origin && action.pathname !== location.pathname &&
+                            !action.username && !action.password && !/[?#]/.test(action.href) && action.href.length <= 2048)
+                          observation.nativeGetAction = action.href;
                       }
                       if (type === "dropdown") {
                         observation.flowNativeFormControl = node instanceof HTMLSelectElement && !node.multiple && node.size <= 1;
@@ -851,7 +940,7 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
       },{nodes:discoveryLimits.nodes,controls:discoveryLimits.controls,elementScan,pinnedTarget,preview,flowTextInputTypes,sensitiveFlowAutocomplete,flowNativeValueInputs,
         demoFileInputId:isDiscoveryDemoAttachmentPage(page.url()) ? discoveryDemoAttachment.inputId : undefined,
         buttonPositionGroup, groupIdPattern: buttonPositionGroupId.source, labelPattern: buttonPositionLabel.source, buttonPositionLimit,
-        maxDiscoveryPageOptions, maxDiscoverySelectOptions});
+        maxDiscoveryPageOptions, maxDiscoverySelectOptions, sameDocumentFragmentPattern});
 }
 
 export async function readPinnedDiscoveryIdentity(page: Page, target: ElementHandle, url: string, expectedFingerprint?: string, identityUrl = url, activationOnly = false) {
@@ -866,11 +955,11 @@ export async function readPinnedDiscoveryIdentity(page: Page, target: ElementHan
 type DocumentInventory = Extract<Awaited<ReturnType<typeof inspectDiscoveryDocument>>, { kind: "inventory" }>;
 
 type SuggestedPage = { url: string; label?: string };
-function observedLinks(snapshot: DocumentInventory): SuggestedPage[] {
+function observedLinks(snapshot: DocumentInventory, documentURL = snapshot.url): SuggestedPage[] {
   const destinations = new Map<string, SuggestedPage>();
   for (const link of snapshot.elementResults) {
     const url = link.linkDestination;
-    if (!url || url === snapshot.url || !link.visible || link.disabled || destinations.has(url)) continue;
+    if (!url || canonicalDiscoveryPageURL(url) !== url || url === documentURL || !link.visible || link.disabled || destinations.has(url)) continue;
     const label = link.description?.text.slice(0, 120).trim();
     destinations.set(url, { url, ...(label && { label }) });
   }
@@ -878,10 +967,16 @@ function observedLinks(snapshot: DocumentInventory): SuggestedPage[] {
 }
 
 function elementInventory(snapshot: DocumentInventory, url: string) {
-  return snapshot.elementResults.map(({ sharedMaterial, linkDestination, ...element }, index) => {
+  return snapshot.elementResults.map(({ sharedMaterial, linkDestination, sameDocumentLink, nativeGetAction, ...element }, index) => {
     const evidence = snapshot.identityEvidence[index];
-    return evidence ? { ...element, ...(linkDestination && {linkDestinationFingerprint:hash(linkDestination)}), identityFingerprint: flowIdentityFingerprint(url, evidence),
-      ...(sharedMaterial && { sharedIdentity: hash(sharedMaterial) }) } : element;
+    const href = linkDestination && canonicalDiscoveryPageURL(linkDestination);
+    if (linkDestination && !href) element.flowClickEligibility = "navigation";
+    return evidence ? { ...element, ...(href && {linkDestinationFingerprint:hash(href)}),
+      ...(sameDocumentLink && { sameDocumentLinkFingerprint: hash(sameDocumentLink) }),
+      ...(nativeGetAction && { nativeGetActionFingerprint: hash(nativeGetAction),
+        ...(canonicalDiscoveryPageURL(nativeGetAction) && { nativeGetAction }) }),
+      identityFingerprint: flowIdentityFingerprint(url, evidence),
+      ...(sharedMaterial && !sameDocumentLink && !nativeGetAction && { sharedIdentity: hash(sharedMaterial) }) } : element;
   });
 }
 
@@ -897,12 +992,17 @@ function inventoryLimitations(snapshot: DocumentInventory) {
 }
 
 /** Observe a live, already restricted flow page without navigation or interaction. */
-export async function scanLivePageElements(page: Page, expectedURL: string, capture?: PreviewCapture, collectLinks = false) {
-  const snapshot = await inspectInitialPage(page, expectedURL, true, capture);
-  if (snapshot.kind !== "inventory" || snapshot.url !== expectedURL || page.url() !== expectedURL)
+export async function scanLivePageElements(page: Page, expectedURL: string, capture?: PreviewCapture,
+  collectLinks = false, reviewedURL = expectedURL) {
+  const reviewedPage = new URL(reviewedURL);
+  const query = !!reviewedPage.search;
+  if (query && reviewedPage.hash) throw Error("Page changed during discovery.");
+  if (!matchesDiscoveryDocument(expectedURL, reviewedURL)) throw Error("Page changed during discovery.");
+  const snapshot = await inspectInitialPage(page, reviewedURL, true, query ? undefined : capture);
+  if (snapshot.kind !== "inventory" || snapshot.url !== reviewedURL || page.url() !== reviewedURL)
     throw Error("Page changed during discovery.");
   const limitations = inventoryLimitations(snapshot);
-  return { ...(collectLinks && {suggestedPages: observedLinks(snapshot)}), ...presentElementScan(elementInventory(snapshot, expectedURL), {
+  return { ...(collectLinks && {suggestedPages: observedLinks(snapshot, expectedURL)}), ...presentElementScan(elementInventory(snapshot, expectedURL), {
     status: limitations.length ? "partial" : "observed", limitations, observedAt: new Date().toISOString(),
   }, true) };
 }

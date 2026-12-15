@@ -20,9 +20,14 @@ The bundled examples and the public Books walkthrough were captured on 11 Decemb
 | 04A | text-verification/assertion.png | Expanded Find text controls |
 | 04B | text-verification/scoped-match.png | Tasks match and selected scope |
 | 04C | text-verification/negative-result.png | Genuine failed assertion with evidence |
+| 04D | text-verification/suggestions.png | Optional refreshed candidate and explicit acceptance |
 | 05A | delayed-controls/rescan.png | Rescan prefix and observation window |
 | 05B | delayed-controls/new-control.png | Actual newly found control |
 | 05C | delayed-controls/timing-result.png | Timing configuration and verification outcome |
+
+## v0.3.9 candidate updates · 12 December 2026
+
+03B was recaptured from the Books walkthrough on 1879733 after direct insertion of both saved flows. 04D is a fresh local Chromium capture of the changed heading at the authored position. 04A documents the v0.3.8 exact-text and scope controls. The current editor also includes the optional scan shown in 04D. The remaining captures retain their original provenance below.
 
 ## Capture and review rules
 
