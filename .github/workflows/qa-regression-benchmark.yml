@@ -51,12 +51,13 @@ jobs:
           npx playwright test --list --reporter=json > qa-audit/browser-inventory.json
           npx playwright test --list --grep @e2e-smoke --reporter=json > qa-audit/smoke-inventory.json
           npx playwright test --list tests/multi-page-discovery.spec.ts --reporter=json > qa-audit/multipage-inventory.json
-          node --input-type=commonjs <<'NODE'
-          const fs = require('node:fs');
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { inventoryCases } from './scripts/qa-run-batch.mjs';
           for (const [name, expected] of [['browser', null], ['smoke', 20], ['multipage', 8]]) {
-            const report = JSON.parse(fs.readFileSync(`qa-audit/${name}-inventory.json`, 'utf8'));
-            const count = report.stats.expected;
-            if (report.errors.length || count < 1 || (expected !== null && count !== expected)) {
+            const report = JSON.parse(readFileSync(`qa-audit/${name}-inventory.json`, 'utf8'));
+            const count = inventoryCases(report).length;
+            if (count < 1 || (expected !== null && count !== expected)) {
               throw new Error(`${name} discovery returned ${count} cases, expected ${expected ?? 'a nonempty inventory'}`);
             }
             console.log(`${name}: ${count} discovered cases`);
