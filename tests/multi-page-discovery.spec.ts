@@ -55,7 +55,8 @@ async function openEditor(browser: Browser, page: Page, flowName: string, paths:
       if (!response.ok()) throw Error(`${endpoint}: ${await response.text()}`);
       return response.json();
     };
-    const step = (name: string, endpoint: string) => finish(endpoint, () => button(name).click());
+    const step = (name: string, endpoint: string) =>
+      test.step(name, () => finish(endpoint, () => button(name).click()));
     const addAction = async (n: number, target: string, action: string, value?: string) => {
       await button("Add step").click();
       const picker = label(`Step ${n} element`);
@@ -563,7 +564,8 @@ for (const length of [10, 20, 30, 40, 50]) {
       await button("Select first 10").click();
       visits.length = terminalStates.length = 0;
       const batch = await step("Run selected suite", "suites");
-      await expect(page.locator("#suite-status")).toContainText("Suite complete", { timeout: 60_000 });
+      await test.step("Wait for approved suite execution", () =>
+        expect(page.locator("#suite-status")).toContainText("Suite complete", { timeout: 60_000 }));
       const report = await (await page.request.get(origin + "/api/suites/" + batch.id + "/report.json")).json();
       expect(report.testSuite.id).toBe(suiteId);
       expect(report.tests).toHaveLength(1);

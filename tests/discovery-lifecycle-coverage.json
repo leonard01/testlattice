@@ -800,5 +800,101 @@
     "unitPassed": 424,
     "smokePassed": 15,
     "regressionPassed": 431
+  },
+  "qaPreReview": {
+    "inventoryCommit": "226a1fddc69c2ef232ec5a307fdf68ef224a47d1",
+    "hostedRun": 49466291436,
+    "inspectedCases": [
+      {
+        "case": "four-page-stateful-journey",
+        "spec": "tests/multi-page-discovery.spec.ts",
+        "playwrightId": "f8d22a327a836d57b4bf-9db295f38e2d18c30443",
+        "project": "chromium",
+        "layer": "core lifecycle",
+        "stages": [
+          "Discover and save controls",
+          "Author and save a multi-page flow",
+          "Verify",
+          "Approve",
+          "Edit source",
+          "Run approved snapshot",
+          "History"
+        ],
+        "preconditionsAndShortcuts": "Four-page fixture and a fresh review workspace per case. The flow is authored through the UI, with recall API inspection to confirm persisted review state.",
+        "oracleAndLimits": "Independently observes project confirmation and one item in the fixture on Verify and approved execution. Revising the source cannot change the approved snapshot.",
+        "status": "candidate-for-human-review"
+      },
+      {
+        "case": "return-visits-share-controls-and-preserve-ordered-steps",
+        "spec": "tests/multi-page-discovery.spec.ts",
+        "playwrightId": "f8d22a327a836d57b4bf-77969c89d20743b1a2f6",
+        "project": "chromium",
+        "layer": "core lifecycle",
+        "stages": [
+          "Discover and save controls",
+          "Author revisits",
+          "Verify",
+          "Approve",
+          "Run",
+          "History"
+        ],
+        "preconditionsAndShortcuts": "Four-page fixture with a shorter return route and fresh review workspace. The adjacent same-page negative calls the Verify API directly.",
+        "oracleAndLimits": "Independently observes final Catalog project, diagnostics and option state in both execution paths. The UI history lists each destination in order.",
+        "status": "candidate-for-human-review"
+      },
+      {
+        "case": "verify and execute a 50-step saved suite flow",
+        "spec": "tests/multi-page-discovery.spec.ts",
+        "playwrightId": "f8d22a327a836d57b4bf-b1f1cd1929f3e8a28fef",
+        "project": "chromium",
+        "layer": "scalability candidate",
+        "stages": [
+          "Discover controls",
+          "Author and save",
+          "Reload",
+          "Verify",
+          "Approve",
+          "Run via suite",
+          "History"
+        ],
+        "preconditionsAndShortcuts": "Suite and page membership are seeded via the API. The flow, switches, draft and approved execution use the UI.",
+        "oracleAndLimits": "Exact fixture route and final project, item, notes and confirmation for Verify and approved execution. The fixture oracle does not cover suite creation.",
+        "status": "candidate-for-human-review"
+      },
+      {
+        "case": "fixture draft → explicit approval → saved test → execution → history",
+        "spec": "tests/e2e-smoke.spec.ts",
+        "playwrightId": "c3d7a1076b269c6e74ae-0a056f30738e1f3fa9a1",
+        "project": "chromium",
+        "layer": "smoke candidate",
+        "stages": [
+          "New Test",
+          "Generate fixture draft",
+          "Approve",
+          "Save",
+          "Run",
+          "Results",
+          "History"
+        ],
+        "preconditionsAndShortcuts": "The fixture generation mode supplies the draft in a fresh workspace. The local demo fixture supplies the application under test.",
+        "oracleAndLimits": "The UI and execution report agree on the nine-step result and History persists it. No independent fixture-side task-state observation is made in this test.",
+        "status": "candidate-for-human-review"
+      },
+      {
+        "case": "duplicate names are rejected at the API, including concurrent saves and draft promotion",
+        "spec": "tests/e2e-smoke.spec.ts",
+        "playwrightId": "c3d7a1076b269c6e74ae-8590479b268f3e8dbf7f",
+        "project": "chromium",
+        "layer": "integration candidate",
+        "stages": [
+          "Save UI draft",
+          "Promote in UI",
+          "Competing API writes"
+        ],
+        "preconditionsAndShortcuts": "Uses fixture generation, then direct API writes for duplicate names and concurrent saves.",
+        "oracleAndLimits": "Validates 409 and 200 boundaries and the draft listing after promotion. The API race does not establish equivalent behavior under two simultaneous UI sessions.",
+        "status": "candidate-for-human-review"
+      }
+    ]
   }
 }

@@ -11,3 +11,5 @@ run-results/
 *.log
 generated/
 regression-history/
+qa-audit/
+qa-audit-local/
