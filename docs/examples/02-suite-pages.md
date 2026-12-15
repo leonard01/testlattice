@@ -16,7 +16,7 @@ Start the demo and open the [practice site](http://127.0.0.1:3203/) and [TestLat
 2. Select the catalog suggestion, choose **Add 1 page**, review its URL and leave only Page 1 marked as a starting page. Choose **Create suite**.
 3. Select the catalog row. It initially shows Not scanned. Choose **Scan selected URL**; wait for completion. Switch between Home and Catalog and confirm the results belong to the selected page. Optional public/synthetic preview capture is advisory.
 4. On Home, select and save the reviewed **Open catalog** control. In **Manage pages**, optionally mark Catalog as a starting page for later independent flows.
-5. Open **Test Management → Manage reusable flows**, select the suite's page group and choose **New flow**. Name it `Open practice catalog`.
+5. Open **Discovery → Flows → Saved suite flows**, select the suite's page group and choose **New flow**. Name it `Open practice catalog`.
 6. Open **Add step**, select Home under **Page for the next step**, choose Open catalog and Click, and choose **Insert step**. Select the exact catalog page in **Finish on page** to make arrival itself an explicit outcome.
 7. Save, reopen and **Verify with test run**. Review the reached URL.
 8. Use **Review as test** or select the saved flow in New Test with Practice shop selected. Approve, save, execute, then reopen the result in History.

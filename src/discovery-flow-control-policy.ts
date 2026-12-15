@@ -18,3 +18,6 @@ export function isDiscoveryDemoAttachmentPage(address: string) {
 }
 
 export const maxDiscoveryAuthoredSteps = 50;
+
+// Bare placeholders and ordinary ID fragments. Exclude text directives and complex URLs.
+export const sameDocumentFragmentPattern = "^#[A-Za-z0-9_.:-]{0,128}$";

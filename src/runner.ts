@@ -22,7 +22,7 @@ import type { RunReport, TestAction, StepResult } from "./domain.js";
 import { makeControlObservation, resolvedIntentLocator, type ControlObservation } from "./control-memory.js";
 import { captureExecutionDiscovery, type ApplicationDiscovery } from "./application-discovery.js";
 import { makeExecutionTransition, type ExecutionTransition } from "./execution-transition-memory.js";
-import { attachFlowDemoFile, clickReviewedButtonPosition, DiscoveryRunFailure, discoveryStepTimeout, fillNativeFlowValue, flowRunMessage, pinFlowTarget, reviewedTransitionEntry, restrictFlowPage, selectFlowOption, setFlowCheckbox, setFlowDisclosure, validateFlowNumber, type FlowTarget } from "./discovery-flow-run-policy.js";
+import { attachFlowDemoFile, clickReviewedButtonPosition, DiscoveryRunFailure, discoveryStepTimeout, fillNativeFlowValue, flowRunMessage, pinFlowTarget, reviewedDiscoveredLink, reviewedTransitionEntry, restrictFlowPage, selectFlowOption, setFlowCheckbox, setFlowDisclosure, validateFlowNumber, type FlowTarget } from "./discovery-flow-run-policy.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
 import { canonicalDiscoveryPageURL } from "./discovery-element-store.js";
 import type { PreviewCapture } from "./discovery-element-previews.js";
@@ -101,7 +101,10 @@ type FlowTextCapture = {
   areaPreview?: PreviewCapture;
   signal?: AbortSignal;
   onResult?: (stepId: string, observation: DiscoveryTextObservation) => void;
-  elementObservation?: { before: (page: Page) => Promise<void>; after: (page: Page) => Promise<void> };
+  elementObservation?: {
+    before: (page: Page, reviewedURL: string, scope: string) => Promise<void>;
+    after: (page: Page, reviewedURL: string, scope: string) => Promise<void>;
+  };
 };
 
 /** Restricted, in-memory entry point for saved Discovery flows. */
@@ -227,6 +230,7 @@ async function executeTest(
         return a.href===b.href?documentStatus:null;
       }catch{return null;}
     };
+    let suggestionBaseline: Awaited<ReturnType<typeof captureVisibleFlowText>> | undefined;
     let visibleTextBeforeAction: Awaited<ReturnType<typeof captureVisibleFlowText>> | undefined;
     let visibleTextAtStart: typeof visibleTextBeforeAction;
     const initialRegionText = new Map<string, Awaited<ReturnType<typeof captureVisibleFlowText>>>();
@@ -255,8 +259,10 @@ async function executeTest(
       const stepStarted = performance.now();
       const flowTarget = discovery?.get(step.id);
       const readinessWaitMs = textCapture?.readinessWaits?.get(step.id);
+      // The reviewed document can commit before its controls have rendered.
+      const followsTransition = !!report.steps[index - 1]?.transition?.actualUrl;
       const targetTimeoutMs = flowTarget ? flowTarget.timeoutMs ?? readinessWaitMs ?? options.timeoutMs ??
-        (transition || flowTarget.positionTarget ? timeout : undefined) : undefined;
+        (transition || followsTransition || flowTarget.positionTarget ? timeout : undefined) : undefined;
       if (result.transition) result.transition.timeoutMs = targetTimeoutMs;
       let checkingAssertion = false;
       let pinned: ElementHandle | undefined;
@@ -269,7 +275,7 @@ async function executeTest(
         const elementObservation = flowPage && index > 0 && index === definition.steps.length - 1 ? textCapture?.elementObservation : undefined;
         if (elementObservation) {
           await flowPage?.check();
-          await elementObservation.before(page);
+          await elementObservation.before(page, flowPage!.url(), flowPage!.scope());
           await flowPage?.check();
         }
         const stepTimeoutMs = targetTimeoutMs ?? timeout;
@@ -313,10 +319,10 @@ async function executeTest(
             independent ? visibleTextAtStart : visibleTextBeforeAction;
           if (!independent && !before) throw new DiscoveryRunFailure("action");
           await flowPage.check();
-          const readiness = action.expected.trim() && readinessWaitMs !== undefined ? { timeoutMs: readinessWaitMs, signal } : undefined;
+          const readiness = (authoring || action.expected.trim()) && readinessWaitMs !== undefined ? { timeoutMs: readinessWaitMs, signal } : undefined;
           const { observation, matched, areaError } = await observeFlowText(page, before, timeout, action.expected || undefined,
             independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!(independent && textCapture?.onResult && !region && !headingsOnly) }, readiness,
-            authoring && textCapture?.areaPreview ? {url:flowPage.url(),capture:textCapture.areaPreview} : undefined);
+            authoring && textCapture?.areaPreview ? {url:flowPage.url(),capture:textCapture.areaPreview} : undefined, authoring ? suggestionBaseline : undefined);
           await flowPage.check();
           if (areaError) throw new DiscoveryRunFailure(areaError === "ambiguous" ? "textRegionAmbiguous" : "textRegionMissing");
           if (independent && observation.expectation && !authoring)
@@ -407,6 +413,11 @@ async function executeTest(
             target = locate(page, action.target);
 
           }
+          // A saved exact link can end the flow without an authored boundary.
+          // Continuing on another page still requires a reviewed transition.
+          const terminalLinkFingerprint = index === definition.steps.length - 1 &&
+              !transition && action.kind === "click" && flowTarget?.type === "link"
+            ? flowTarget.linkDestinationFingerprint : undefined;
           if (flowPage) {
             await flowPage.check();
             // An explicitly timed opening action can arrive before the page's
@@ -428,10 +439,13 @@ async function executeTest(
             if (flowTarget?.positionTarget) {
               if (action.kind !== "click" || transition) throw new DiscoveryRunFailure("positionChanged");
             } else pinned = await pinFlowTarget(target,
-              { ...flowTarget!, targetSourceUrl: flowTarget!.targetSourceUrl ?? flowPage.scope() },
+              { ...flowTarget!, linkDestinationFingerprint: terminalLinkFingerprint,
+                targetSourceUrl: flowTarget!.targetSourceUrl ?? flowPage.scope() },
               action.kind, flowPage.url(), attachmentWaitMs, wait, transition?.destination);
             await flowPage.check();
             const next = definition.steps[index + 1];
+            if (next && next.id === textCapture?.refineStepId)
+              suggestionBaseline = transition ? undefined : await captureVisibleFlowText(page, { authoring:true });
             if (textCapture?.afterStepId === step.id || next?.action.kind === "assert-text" && !textCapture?.findSteps?.has(next.id)) {
               visibleTextBeforeAction = await captureVisibleFlowText(page);
             }
@@ -478,27 +492,36 @@ async function executeTest(
                 }
               }catch{/* Optional observation never changes the action. */}
             }
-            const click = async (clickTimeout?: number) => {
+            const click = async (clickTimeout?: number, noWaitAfter?: boolean) => {
               flowPage?.beginClick(step.id);
-              try { await (pinned ?? target).click({timeout:clickTimeout ?? remainingTimeout?.()}); }
+              try { await (pinned ?? target).click({timeout:clickTimeout ?? remainingTimeout?.(), noWaitAfter}); }
               finally { flowPage?.endClick(); }
             };
+            const terminalDestination = flowPage && pinned && terminalLinkFingerprint
+              ? await reviewedDiscoveredLink(pinned, flowPage.url(), terminalLinkFingerprint) : undefined;
             if (flowPage && flowTarget?.positionTarget) {
               if (!remainingTimeout) throw new DiscoveryRunFailure("positionChanged");
               await clickReviewedButtonPosition(page, flowTarget.positionTarget, flowPage.url(), remainingTimeout);
             } else if (flowPage && transition && remainingTimeout) {
               const submitted = pinned && flowTarget?.type === "button" &&
-                await flowPage.clickNativeDocument(pinned, "button", click, remainingTimeout, stepTimeoutMs, transition.destination);
+                await flowPage.clickNativeDocument(pinned, "button", click, remainingTimeout, stepTimeoutMs, transition.destination, flowTarget.nativeGetActionFingerprint);
               if (!submitted) {
                 const entry = await reviewedTransitionEntry(pinned, flowPage.url(), transition.destination);
                 await flowPage.follow(transition.destination, click, remainingTimeout, transition.source, entry, pinned);
               }
-              result.transition!.actualUrl = flowPage.url();
+              result.transition!.actualUrl = flowPage.scope();
               visibleTextAtStart = undefined;
               visibleTextBeforeAction = undefined;
               initialRegionText.clear();
+            } else if (flowPage && pinned && flowTarget?.sameDocumentLinkFingerprint) {
+              await flowPage.clickSameDocumentLink(pinned, flowTarget.sameDocumentLinkFingerprint, click);
+            } else if (flowPage && pinned && terminalDestination) {
+              result.transition = { expectedUrl: terminalDestination, timeoutMs: stepTimeoutMs };
+              await flowPage.follow(terminalDestination, click, remainingStepTime, flowPage.scope(), terminalDestination, pinned);
+              result.transition.actualUrl = flowPage.scope();
             } else if (!flowPage || !pinned || !(flowTarget?.type === "button" || flowTarget?.type === "link") ||
-                !await flowPage.clickNativeDocument(pinned, flowTarget.type, click, remainingStepTime, stepTimeoutMs)) await click();
+                !await flowPage.clickNativeDocument(pinned, flowTarget.type, click, remainingStepTime, stepTimeoutMs, undefined,
+                  flowTarget.nativeGetActionFingerprint)) await click();
             if(before?.status==="observed"&&observedName){
               try{
                 const after=await captureExecutionDiscovery(page,base.origin,observedDocumentStatus(page.url()));
@@ -624,7 +647,7 @@ async function executeTest(
           textCapture.onResult?.(step.id, observation);
         }
         if (elementObservation) {
-          await elementObservation.after(page);
+          await elementObservation.after(page, flowPage!.url(), flowPage!.scope());
           await flowPage?.check();
         }
         result.status = "passed";

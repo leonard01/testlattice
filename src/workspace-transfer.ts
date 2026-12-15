@@ -329,7 +329,8 @@ export function createWorkspaceTransfer(root: string, signed: ReturnType<typeof 
           f = g?.flows.find((f) => f.id === id);
         if (!f) return;
         components.add(id);
-        groups.add(f.groupId);
+        if (f.groupId) groups.add(f.groupId);
+        if (f.anchorUrl) add("elements|" + f.anchorUrl);
         if (f.suiteId) suites.add(f.suiteId);
         for (const v of f.versions)
           for (const n of v.nodes) {

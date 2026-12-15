@@ -26,7 +26,7 @@ type NativeVariant = "original" | "duplicate-option" | "multiple-select" | "disa
 type FlowStepInput = { id: string; action: string; elementId?: string; afterStepId?: string; value?: string; region?: SavedTextRegion; timeoutMs?: number; waitForNextMs?: number };
 
 async function fixture(browser: Browser, request: APIRequestContext, { nativeControls = false, visibleText = false, regionalText = false,
-  headingText = false, navigationLink = false, privateAreas = false, slowTarget = false, largePage = false, activation = false, listbox = false } = {}) {
+  headingText = false, plainTextOutcome = false, navigationLink = false, privateAreas = false, slowTarget = false, largePage = false, activation = false, listbox = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), "manual-flow-verification-"));
   const events: string[] = [], visits: string[] = [];
   let variant: Variant = "original", providerCalls = 0, redirectedRequests = 0;
@@ -117,10 +117,17 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
         <section aria-label="Hidden section" hidden><p>Not visible</p></section>
         <table id="unsupported-table"><tr><td>Ordinary table text</td></tr></table>` : ""}
       ${headingText ? `<h1>Task list</h1><h3>Project task details</h3>
-        <h2 id="details" hidden>Task <strong>details</strong></h2>
+        <form><div role="dialog" ${plainTextOutcome ? 'id="results-dialog" aria-label="Task detail dialog"' : ""}><h2 id="details" hidden>Task <strong>details</strong></h2>
+          <h3 data-private>Private dialog heading</h3></div></form>
+        <form><input type="password"><div role="dialog"><h3>Protected dialog heading</h3></div></form>
         <h4 style="opacity:0">Transparent heading</h4>
         <p hidden id="paragraph">Task details</p><div hidden role="status" id="toast">Task details</div>
-        <div role="heading" aria-level="2">Task details</div>` : ""}
+        ${plainTextOutcome ? "" : `<div role="heading" aria-level="2">Task details</div>`}` : ""}
+      ${plainTextOutcome ? `<p>Unchanged paragraph</p>
+        <p hidden id="plain-outcome">Mission accomplished</p>
+        <p hidden id="plain-private" data-private>Unlisted feedback</p>
+        <input value="Field echo sample">
+        <p hidden id="plain-echo">Echoed: Field echo sample</p>` : ""}
       ${variant === "deferred" ? `<div>
         <input id="deferred-first" data-deferred disabled oninput="record('new1:' + this.value)">
         <input id="deferred-second" data-deferred readonly oninput="record('new2:' + this.value)">
@@ -204,6 +211,8 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
         function showDetails() {
           setTimeout(() => {
             for (const id of ${JSON.stringify(variant === "non-heading" ? ["paragraph", "toast"] : ["details"])})
+              document.getElementById(id).hidden = false;
+            for (const id of ${JSON.stringify(plainTextOutcome ? ["plain-outcome","plain-private","plain-echo"] : [])})
               document.getElementById(id).hidden = false;
             record('details shown');
           }, 90);
@@ -2308,5 +2317,112 @@ test("D40", async ({ page, browser, request }) => {
     expect(disabled.steps[1]).toMatchObject({ status: "failed" });
     expect(f.events).toEqual(["opened"]);
     expect(f.counts().providerCalls).toBe(0);
+  } finally { await f.close(); }
+});
+
+test("Find text suggestions use reviewed evidence and require explicit replay and acceptance", async ({page,browser,request}) => {
+  const f = await fixture(browser,request,{headingText:true,privateAreas:true,plainTextOutcome:true});
+  try {
+    const button = (name:string) => page.getByRole("button",{name,exact:true});
+    const saved = await f.save([f.step("button1","click"),{id:randomUUID(),action:"find-text",value:"Original expectation"}]);
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Scan a single page").click();
+    await page.getByLabel("Page URL",{exact:true}).fill(f.url);
+    const [scan] = await Promise.all([page.waitForResponse(r=>r.url().endsWith("/discovery-elements/scan")),button("Scan page").click()]);
+    const report = await scan.json();
+    expect(report.prominent).toContain("Task list");
+    expect(report.prominent).not.toContain("Transparent heading");
+    expect(report.prominent).not.toContain("Do not capture this sample");
+    expect(report.prominent).not.toContain("Unchanged paragraph");
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL",{exact:true}).fill(f.url);
+    await button("Create/Edit Flows").click();
+    await page.getByLabel("Saved flow",{exact:true}).selectOption(saved.flows[0].id);
+    await button("Expand all").click();
+    const input = page.getByLabel("Step 2 expected text",{exact:true});
+    const initial = page.getByLabel("Verification suggestion",{exact:true});
+    await initial.selectOption("Project task details");
+    await expect(input).toHaveValue("Original expectation");
+    const scanAgain = button("Scan for updated suggestions");
+    const contexts = f.contexts();
+    const prompt = page.waitForEvent("dialog");
+    page.once("dialog",dialog=>dialog.dismiss());
+    await scanAgain.click();
+    const confirmation = (await prompt).message();
+    expect(confirmation).toContain(new URL(f.url).origin + new URL(f.url).pathname);
+    expect(confirmation).toMatch(/1\. Click · button1/i);
+    expect(confirmation).not.toContain("Original expectation");
+    expect(f.contexts()).toBe(contexts);
+    expect(f.events).toEqual([]);
+    page.once("dialog",dialog=>dialog.accept());
+    await Promise.all([page.waitForResponse(r=>r.url().endsWith("/manual-discovery-flows/refine")),scanAgain.click()]);
+    const panel = page.getByRole("region",{name:"Fresh authoring observation"});
+    const refreshed = panel.getByLabel("Verification suggestion",{exact:true});
+    await expect(refreshed.locator("option:checked")).toHaveText("Changed · Task details");
+    await expect(refreshed).toContainText("Changed · Mission accomplished");
+    await expect(refreshed).not.toContainText(/Private dialog heading|Protected dialog heading|Unchanged paragraph|Unlisted feedback|Field echo sample/);
+    await expect(input).toHaveValue("Original expectation");
+    expect(f.events).toEqual(["details shown"]);
+    await panel.screenshot({path:test.info().outputPath("verification-suggestions.png")});
+    await refreshed.selectOption("Mission accomplished");
+    await expect(panel).toContainText("Whole page · No uniquely identified search area");
+    await refreshed.selectOption("Task details");
+    await expect(panel).toContainText("Search scope · Task detail dialog");
+    await expect(input).toHaveValue("Original expectation");
+    await panel.getByRole("button",{name:"Use suggestion",exact:true}).click();
+    await expect(input).toHaveValue("Task details");
+    await expect(page.getByLabel("Step 2 search scope",{exact:true})).toHaveValue("scoped-text");
+    const [written] = await Promise.all([page.waitForResponse(r=>r.url().endsWith("/manual-discovery-flows/save")),button("Save flow").click()]);
+    expect((await written.json()).flows[0].steps[1]).toMatchObject({
+      value:"Task details", region:{alias:"Task detail dialog",locator:{by:"label",kind:"region",value:"Task detail dialog"}},
+    });
+    const [verified] = await Promise.all([page.waitForResponse(r=>r.url().endsWith("/manual-discovery-flows/verify")),button("Verify with test run").click()]);
+    expect((await verified.json()).status).toBe("passed");
+    expect(f.counts().providerCalls).toBe(0);
+  } finally { await f.close(); }
+});
+
+test("failed verification suggestion refresh preserves the manual expectation", async ({page,browser,request}) => {
+  const f = await fixture(browser,request,{headingText:true});
+  try {
+    const saved = await f.save([f.step("button1","click"),{id:randomUUID(),action:"find-text",value:"Keep this text"}]);
+    const button = (name:string) => page.getByRole("button",{name,exact:true});
+    await page.goto(f.reviewURL);
+    await button("Discovery").click();
+    await button("Flows").click();
+    await page.getByLabel("Flow page URL",{exact:true}).fill(f.url);
+    await button("Create/Edit Flows").click();
+    await page.getByLabel("Saved flow",{exact:true}).selectOption(saved.flows[0].id);
+    await button("Expand all").click();
+    f.variant("missing");
+    page.once("dialog",dialog=>dialog.accept());
+    await Promise.all([page.waitForResponse(r=>r.url().endsWith("/manual-discovery-flows/refine")),button("Scan for updated suggestions").click()]);
+    const panel=page.getByRole("region",{name:"Fresh authoring observation"});
+    await expect(panel.getByRole("status")).toContainText(/Step 1|unavailable|changed/);
+    await expect(panel.getByLabel("Verification suggestion")).toHaveCount(0);
+    await expect(page.getByLabel("Step 2 expected text",{exact:true})).toHaveValue("Keep this text");
+    expect(f.events).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test("updated suggestions sample through the preceding authored wait", async ({browser, request}) => {
+  const f = await fixture(browser, request, {slowTarget:true});
+  try {
+    const click = f.step("button1", "click");
+    const check = {id:randomUUID(), action:"find-text", value:""};
+    const catalogue = await (await f.post("manual-discovery-flows/recall", {url:f.url})).json();
+    const refresh = async (trigger: FlowStepInput) => {
+      const response = await f.post("manual-discovery-flows/refine", {url:f.url, expectedRevision:0,
+        expectedElementRevision:catalogue.elementRevision, stepId:check.id, steps:[trigger,check]});
+      expect(response.status()).toBe(200);
+      return (await response.json()).textObservation;
+    };
+    const early = await refresh(click);
+    expect(early.suggestions.map((item:{text:string}) => item.text)).not.toContain("Delayed control ready");
+    const waited = await refresh({...click, waitForNextMs:5000});
+    expect(waited.suggestions[0]).toEqual({text:"Delayed control ready",changed:true});
+    expect(waited.sampleWindowMs).toBeGreaterThanOrEqual(5000);
+    expect(f.events).toContain("ready");
   } finally { await f.close(); }
 });

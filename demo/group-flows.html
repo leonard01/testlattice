@@ -1,23 +1,28 @@
-<dialog id="gf-editor" aria-labelledby="gf-title">
+<section id="gf-editor" aria-labelledby="gf-title" hidden>
   <header class="catalog-heading">
-    <h3 id="gf-title">Reusable flows</h3>
-    <button type="button" id="gf-close" class="secondary">Close</button>
+    <h3 id="gf-title">Suite flows</h3>
+    <button type="button" id="gf-close" class="secondary">Back to page flows</button>
   </header>
   <fieldset id="gf-controls">
     <label for="gf-group">Page group</label
     ><select id="gf-group"></select>
     <label for="gf-suite">Suite for this flow</label
     ><select id="gf-suite"></select>
+    <details id="gf-library" open><summary>Saved suite flows <span id="gf-count"></span></summary>
+    <label for="gf-filter">Search flows in this scope</label><input id="gf-filter" type="search">
     <label for="gf-flow">Saved group flow</label
     ><select id="gf-flow"></select>
+    <button type="button" id="gf-new" class="secondary">New Flow</button></details>
     <label for="gf-name">Flow name</label><input id="gf-name" type="text" maxlength="120" />
     <ol id="gf-steps" aria-label="Flow steps"></ol>
-    <button type="button" id="gf-extract" class="secondary">Save selected steps as flow</button>
-    <details id="gf-step-editor">
+    <button type="button" id="gf-extract" class="secondary">Save as Flow</button>
+    <label><input id="gf-replace" type="checkbox"> Replace selected steps with the new subset</label>
+    <div id="gf-insert-actions"><details id="gf-step-editor">
       <summary>Add step</summary>
       <div class="gf-step-fields">
         <label for="gf-page">Page for the next step</label
         ><select id="gf-page"></select>
+        <div id="gf-reviews" style="grid-column:1/-1"></div>
         <div id="gf-suggestion" hidden>
           <label for="gf-suggested-target">Suggested click</label>
           <select id="gf-suggested-target"></select>
@@ -33,13 +38,23 @@
         <button type="button" class="secondary" id="gf-cancel-step">Cancel</button>
       </div>
     </details>
-    <input id="gf-search" type="search" aria-label="Search saved flows" placeholder="Search saved flows" />
-    <label for="gf-source">Saved flow to insert</label
-    ><select id="gf-source"></select>
-    <button type="button" id="gf-add-flow">Add flow</button>
+    <button type="button" id="gf-add-flow" aria-expanded="false" aria-controls="gf-picker">Add Flow</button></div>
+    <div id="gf-picker" hidden>
+      <button type="button" id="gf-use-page-urls" class="secondary" hidden>Find flows by page URL</button>
+      <div id="gf-page-lookup" class="gf-step-fields" hidden>
+        <label for="gf-scanned-source">Scanned pages for flows</label><select id="gf-scanned-source"></select>
+        <label for="gf-source-url">Flow source URL</label><input id="gf-source-url" type="url" autocomplete="off">
+        <button type="button" id="gf-load-page" class="secondary">Add URL</button>
+      </div>
+      <label for="gf-search">Search saved flows</label><input id="gf-search" type="search" />
+      <label for="gf-source">Saved flow to insert</label><select id="gf-source" aria-describedby="gf-source-count"></select>
+      <p id="gf-source-count" class="muted" role="status"></p>
+      <button type="button" id="gf-cancel-picker" class="secondary">Cancel</button>
+    </div>
     <label for="gf-arrival">Finish on page (optional)</label
     ><select id="gf-arrival"></select>
     <div class="actions">
+      <button type="button" id="gf-copy" class="secondary" hidden>Save as new flow</button>
       <button type="button" id="gf-save">Save flow</button>
       <button type="button" id="gf-verify" class="secondary">Verify with test run</button>
       <button type="button" id="gf-review" class="secondary">Review as test</button>
@@ -62,4 +77,4 @@
   </dialog>
   <p id="gf-status" role="status"></p>
   <ol id="gf-results"></ol>
-</dialog>
+</section>

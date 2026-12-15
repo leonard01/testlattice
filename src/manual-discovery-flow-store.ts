@@ -78,7 +78,8 @@ const verifyInput = writeInput.extend({ id: uuid, expectedElementRevision: revis
 const refineInput = verifyInput.partial({ id: true }).extend({ stepId: uuid, steps });
 const discoverInput = refineInput.extend({ confirmed: z.literal(true),
   windowMs: z.number().int().min(1000).max(15_000).multipleOf(1000).default(1000) });
-const saveDiscoveredInput = z.object({ observation: refineInput, scanId: uuid, selected: z.unknown(), confirmNew: z.literal(true) }).strict();
+const saveDiscoveredInput = z.object({ observation: refineInput, scanId: uuid, selected: z.unknown(), confirmNew: z.literal(true),
+  reachedRevision: revision.optional() }).strict();
 type WorkingPrefix = z.infer<typeof refineInput>;
 
 function elementObservationKey(prefix: WorkingPrefix, url: string) {
@@ -112,6 +113,7 @@ function actionsFor(element: SavedDiscoveryElement): ActionOption[] {
   // Scan-time state is historical. An earlier authored step can enable or
   // unlock a control. The restricted runner still checks live eligibility
   // immediately before each action; never bypass the text-entry type guard.
+  if (element.flowClickEligibility && element.flowClickEligibility !== "supported") return [];
   if (element.type === "button" || element.type === "link" || element.type === "option") return click;
   if (element.type === "checkbox") return checkbox;
   if (element.type === "textbox" && element.flowTextEntry && !element.credentialField) return textEntry;
@@ -131,7 +133,15 @@ function credentialActionsFor(element: SavedDiscoveryElement): ActionOption[] {
   return [];
 }
 
+function legacyLinkNeedsReview(element: SavedDiscoveryElement) {
+  return element.type === "link" && !element.flowClickEligibility && !element.linkDestinationFingerprint;
+}
+
 function availabilityNote(element: SavedDiscoveryElement) {
+  if (legacyLinkNeedsReview(element)) return "Rescan and review this link to establish Click eligibility.";
+  if (element.flowClickEligibility === "fragment") return "This link has no reviewed same-document Click. Rescan and review its eligibility in Elements.";
+  if (element.flowClickEligibility === "navigation") return "Click requires a reviewed same-origin destination in the current tab.";
+  if (element.flowClickEligibility === "identity") return "Click requires a unique reviewed target identity.";
   if (element.type === "file" && element.flowNativeFormControl !== true) return "Only the bundled fixture's single-file input supports demo attachment";
   if (element.flowNativeFormControl === false) return "Requires a supported native form control";
   if (!actionsFor(element).length) return element.type === "textbox"
@@ -210,14 +220,24 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
   const fileFor = (url: string) => join(directory, createHash("sha256").update(url).digest("hex") + ".json");
   const visibleFlow = (flow: Flow) => credentialsEnabled || !("account" in flow);
   const visibleCollection = (collection: Collection) => ({ ...collection, flows: collection.flows.filter(visibleFlow) });
-  const pickerElements = (items: SavedDiscoveryElement[]) => items.map(element => ({
-    id: element.id, name: element.name, type: element.type, actions: actionsFor(element), targetIdentity: componentTargetIdentity(element),
-    ...(element.linkDestinationFingerprint && { linkDestinationFingerprint: element.linkDestinationFingerprint }),
-    ...(element.selectOptions && { selectOptions: element.selectOptions }),
-    ...(element.identityFingerprint && !element.positionTarget && { canReuseAcrossPages: true }),
-    ...(element.positionTarget && { positionTarget: element.positionTarget }),
-    credentialActions: credentialsEnabled ? credentialActionsFor(element) : [], availabilityNote: availabilityNote(element),
-  }));
+  function pickerElements(url: string, items: SavedDiscoveryElement[]) {
+    const submitters = elements.nativeSubmitters(url);
+    return items.map(element => {
+      const needsNavigationReview = element.type === "button" && !element.nativeGetActionFingerprint &&
+        !!element.identityFingerprint && submitters.has(element.identityFingerprint);
+      return {
+        id: element.id, name: element.name, type: element.type, actions: needsNavigationReview || legacyLinkNeedsReview(element) ? [] : actionsFor(element), targetIdentity: componentTargetIdentity(element),
+        ...(needsNavigationReview && { navigationReview: {url,id:element.id} }),
+        ...(element.nativeGetActionFingerprint && {nativeGetActionFingerprint:element.nativeGetActionFingerprint}),
+        ...(element.linkDestinationFingerprint && { linkDestinationFingerprint: element.linkDestinationFingerprint }),
+        ...(element.selectOptions && { selectOptions: element.selectOptions }),
+        ...(element.identityFingerprint && !element.positionTarget && { canReuseAcrossPages: true }),
+        ...(element.positionTarget && { positionTarget: element.positionTarget }),
+        credentialActions: credentialsEnabled ? credentialActionsFor(element) : [], availabilityNote: needsNavigationReview ?
+          "Review this saved submit button’s navigation before using Click." : availabilityNote(element),
+      };
+    });
+  }
 
   async function read(url: string): Promise<Collection> {
     const file = fileFor(url);
@@ -305,7 +325,7 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
       const url = pageURL(address);
       return elements.withPageWrite(url, async () => {
         const [saved, available] = await Promise.all([read(url), elements.recall({ url })]);
-        return { ...visibleCollection(saved), elementRevision: available.revision, elements: pickerElements(available.elements) };
+        return { ...visibleCollection(saved), elementRevision: available.revision, elements: pickerElements(url, available.elements) };
       });
     },
 
@@ -422,16 +442,26 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
     async saveDiscovered(input: unknown) {
       const parsed = saveDiscoveredInput.safeParse(input);
       if (!parsed.success) throw new DiscoveryElementStoreError(400, "Select, name and confirm the controls to save.");
-      const { observation, ...fields } = parsed.data;
-      const url = pageURL(observation.url);
-      const saved = await elements.save({ ...fields, url, expectedRevision: observation.expectedElementRevision }, {
-        workingPrefix: elementObservationKey(observation, url),
+      const { observation, reachedRevision, ...fields } = parsed.data;
+      const source = pageURL(observation.url);
+      const workingPrefix = elementObservationKey(observation, source);
+      const url = elements.observedScanPage(fields.scanId, workingPrefix);
+      if (!url || new URL(url).origin !== new URL(source).origin)
+        throw new DiscoveryElementStoreError(409, "The reviewed Rescan expired. Repeat it before saving.", "discovery-scan-expired");
+      const expectedRevision = url === source ? observation.expectedElementRevision : reachedRevision;
+      async function checkSource() {
+        if ((await read(source)).revision !== observation.expectedRevision ||
+            (await elements.recall({ url: source })).revision !== observation.expectedElementRevision)
+          throw new DiscoveryElementStoreError(409, "Saved flows or controls changed. Run discovery again.", "discovery-snapshot-stale");
+      }
+      const save = () => elements.save({ ...fields, url, expectedRevision }, {
+        workingPrefix,
         checkFlow: async () => {
-          if ((await read(url)).revision !== observation.expectedRevision)
-            throw new DiscoveryElementStoreError(409, "Saved flows changed. Run discovery again before saving these controls.", "discovery-snapshot-stale");
+          await checkSource();
         },
       });
-      return { url, elementRevision: saved.revision, elements: pickerElements(saved.elements) };
+      const saved = await save();
+      return { url, elementRevision: saved.revision, elements: pickerElements(url, saved.elements) };
     },
 
     async verify<T>(input: unknown, ordinary: (snapshot: ResolvedManualFlow) => Promise<T>,

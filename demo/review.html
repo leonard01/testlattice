@@ -816,12 +816,19 @@
     #review-page-picker [role=group] { display:grid; max-height:32vh; overflow:auto; }
     #review-page-picker button { text-align:left; overflow-wrap:anywhere; }
     #gf-suggestion { grid-column:1/-1; }
-    #gf-editor { width:min(55rem,calc(100% - 2rem)); max-height:85vh; box-sizing:border-box;
+    #gf-editor { width:100%; min-width:0; box-sizing:border-box;
       border:1px solid var(--ui-border); border-radius:var(--ui-radius); background:var(--ui-surface); color:var(--ui-text); }
-    #gf-editor::backdrop { background:#10243ca8; }
+    #gf-editor[hidden], #manual-flow-editor:has(#gf-editor:not([hidden])) :is(#manual-flow-new,#gf-open) { display:none; }
+    #gf-insert-actions {grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:flex-start; gap:.5rem;}
+    #gf-step-editor[open] {flex:1 0 100%;}
+    #gf-controls, #gf-controls select {min-width:0;}
     #gf-controls { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); align-items: center; gap: .5rem .75rem; }
     #gf-controls > :is(ol, button, .actions, input[type=search]) { grid-column: 1 / -1; }
-    #gf-step-editor { grid-column:1/-1; }
+    #gf-library {grid-column:1/-1;}
+    #gf-step-editor, #gf-picker { grid-column:1/-1; }
+    #gf-picker:not([hidden]) { display:grid; gap:.35rem; }
+    #gf-picker select { width:100%; min-width:0; }
+    #gf-picker button { justify-self:start; }
     #gf-step-editor > summary { cursor:pointer; color:var(--ui-link); font-weight:600; padding:.5rem 0; }
     .gf-step-fields { display:grid; grid-template-columns:minmax(8rem,12rem) minmax(0,1fr); align-items:center; gap:.5rem .75rem; }
     .gf-step-fields button { grid-column:1/-1; justify-self:start; }
@@ -831,7 +838,11 @@
     #gf-steps li > button { margin: .25rem .25rem 0 0; }
     #gf-steps li > input[type=checkbox] { width: auto; margin-inline-end: .5rem; }
     #gf-steps details { display: inline-block; vertical-align: top; max-width: 100%; }
+    #gf-steps ol {padding-inline-start:min(1rem,3vw);}
+    #gf-library select {max-width:100%;}
     #gf-steps small, #gf-steps input:not([type=checkbox]) { display: block; }
+    #gf-steps .manual-flow-timeout-control { margin-block: .35rem; }
+    #gf-steps .manual-flow-timing { position:static; inline-size:auto; }
     #gf-impact { max-width: min(38rem, 94vw); max-height: 85vh; overflow: auto; }
     #gf-dependents { padding-inline-start: 1rem; }
     #gf-impact label { display: block; margin-block: .5rem; }
@@ -941,7 +952,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <label for="workspace-suite">Active test suite</label>
         <select id="workspace-suite"><option value="">All suites</option></select>
       </div>
-      <!-- group-flow-editor -->
+
       <main id="workspace-main" data-workspace="instructions">
     <section id="discovery-flow-panel" aria-labelledby="discovery-flow-heading">
       <h2 id="discovery-flow-heading">Application discovery</h2>
@@ -1232,11 +1243,14 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               <input id="manual-flow-url" type="url" required maxlength="2048" autocomplete="off">
             </div>
             <button type="submit" aria-controls="manual-flow-workspace">Create/Edit Flows</button>
+            <button type="button" id="gf-open" class="secondary" aria-controls="gf-editor">Saved suite flows</button>
             <button type="button" id="manual-flow-new" class="secondary" hidden disabled>New Flow</button>
           </div>
-          <label for="manual-flow-history">Scanned pages for flows</label>
+          <label for="manual-flow-history">Pages for flows</label>
           <select id="manual-flow-history" aria-controls="manual-flow-workspace"><option value="">Choose a scanned page</option></select>
         </form>
+        <!-- group-flow-editor -->
+        <div id="flow-page-canvas">
         <p id="manual-flow-status" role="status" class="muted">Choose a scanned page or enter a URL and click Create/Edit Flows.</p>
         <button type="button" id="manual-flow-retry-controls" class="secondary" hidden>Refresh saved controls</button>
         <div id="manual-flow-workspace" role="region" aria-label="Create or edit a flow" hidden>
@@ -1247,7 +1261,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             </div>
             <div id="manual-flow-name-field" hidden>
               <label for="manual-flow-name">Flow name</label>
-              <input id="manual-flow-name" type="text" maxlength="120" autocomplete="off">
+              <input id="manual-flow-name" type="text" maxlength="120" autocomplete="off" aria-describedby="manual-flow-reuse-help">
+              <small id="manual-flow-reuse-help">Saved ordinary flows can be reused in a suite flow or test.</small>
             </div>
           </div>
           <dialog id="manual-flow-unsaved" aria-labelledby="manual-flow-unsaved-title" aria-describedby="manual-flow-unsaved-help">
@@ -1255,10 +1270,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             <p id="manual-flow-unsaved-help">Save or discard your changes before switching flows or pages.</p>
             <form method="dialog" class="actions">
               <button value="save">Save changes</button>
+              <button value="copy" class="secondary" hidden>Save as new flow</button>
               <button value="discard" class="secondary">Discard changes</button>
               <button value="cancel" class="secondary" autofocus>Cancel</button>
             </form>
           </dialog>
+          <div id="manual-flow-navigation-reviews"></div>
           <div id="manual-flow-scope" hidden>
             <div id="manual-flow-account-controls" hidden>
             <label for="manual-flow-environment">Flow environment</label>
@@ -1357,6 +1374,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             <div class="actions">
               <div id="manual-flow-add-options" class="manual-flow-add-options">
                 <button type="button" id="manual-flow-add" class="secondary">Add step</button>
+                <button type="button" id="manual-flow-insert-flow" class="secondary">Add Flow</button>
+                <button type="button" id="manual-flow-extract" class="secondary">Save as Flow</button>
                 <button type="button" id="manual-flow-switch" class="secondary" aria-describedby="manual-flow-switch-help">Switch page</button>
               </div>
             </div>
@@ -1370,6 +1389,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <button type="button" id="manual-flow-fix-switch" class="secondary" hidden></button>
               </div>
               <div class="manual-flow-footer-actions">
+                <button type="button" id="manual-flow-copy" class="secondary" hidden>Save as new flow</button>
                 <button type="button" id="manual-flow-save" aria-describedby="manual-flow-save-status manual-flow-verify-help">Save flow</button>
                 <button type="button" id="manual-flow-verify" class="secondary" aria-describedby="manual-flow-verify-help" disabled>Verify with test run</button>
                 <button type="button" id="manual-flow-review-journey" class="secondary" hidden>Review test</button>
@@ -1395,6 +1415,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           </section>
         </div>
       </div>
+        </div>
       <div id="authentication-discovery-editor" hidden>
       <p class="sub">Start with reusable authentication flows and named accounts. Drafts are not verified application knowledge.</p>
       <label for="flow-site-url">Discovery site URL</label>
@@ -1646,7 +1667,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <header class="catalog-heading">
           <h3>Saved tests and drafts</h3>
           <div class="catalog-actions">
-            <button type="button" id="gf-open" class="secondary">Manage reusable flows</button>
+
             <button type="button" id="catalog-refresh" class="secondary">Refresh</button>
             <button type="button" id="suite-catalog-new" disabled>New suite</button>
           </div>
@@ -2387,7 +2408,11 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     function discoveryElementCells(element) {
       const state = make("td");
       state.append(discoveryObservedState(element));
-      const interaction = make("td", element.actions.join(", "));
+      const clickNote = { fragment: "This link has no reviewed same-document Click. Rescan and review its eligibility in Elements.",
+        navigation: "Click requires a reviewed same-origin destination in the current tab.",
+        identity: "Click requires a unique reviewed target identity." }[element.flowClickEligibility];
+      const legacyLink = element.type === "link" && !element.flowClickEligibility && !element.linkDestinationFingerprint;
+      const interaction = make("td", clickNote || (legacyLink ? "Rescan and review this link to establish Click eligibility." : element.actions.join(", ")));
       const purpose = element.credentialField ?? element.flowFieldEvidence;
       if (manualCredentialDiscoveryEnabled && (purpose === "username" || purpose === "password")) {
         interaction.textContent = purpose === "username" ? "Username · use a configured account" : "Password · use a configured account";
@@ -3881,6 +3906,104 @@ const elementImageDialog = $("element-image-preview");
     }
     const flowTimeoutLabel = timeoutMs => `${timeoutMs / 1000} s timeout`;
     const nextStepWaitLabel = waitMs => `Up to ${waitMs / 1000} s for next step`;
+    function createFlowStepTiming(prefix) {
+      let openId, closeOpen;
+      return function stepTiming(step, number, {hasNext, canWait = hasNext, changed, mount}) {
+        const wrapper = make("div", null, "manual-flow-timeout-control");
+        const buttons = make("div", null, "manual-flow-split-buttons");
+        const toggle = make("button", hasNext ? "Wait for next step" : "Timing", "secondary");
+        const badge = make("span", null, "manual-flow-timeout-label");
+        const waitBadge = make("span", null, "manual-flow-timeout-label");
+        const editor = make("div", null, "manual-flow-timing");
+        const field = make("select"), label = make("label", "Target timeout for this step");
+        const wait = make("select"), waitLabel = make("label", "Maximum wait for the next step");
+        const help = make("p", null, "muted");
+        const note = make("p", hasNext
+          ? "After this step succeeds, check the following step until its target or expected text is ready. Continue as soon as it is ready. The following step’s own target timeout takes precedence."
+          : canWait ? "The next-step wait applies when another step follows this component in a composed flow."
+          : "Set a target timeout if this step needs to wait for its own control. Add a following step to use Wait for next step.", "muted manual-flow-timing-note");
+        editor.id = prefix + "-timing-" + step.id;
+        help.id = editor.id + "-help";
+        note.id = editor.id + "-note";
+        note.hidden = true;
+        const assist = make("button", "?", "secondary");
+        assist.type = "button";
+        assist.setAttribute("aria-label", `About ${hasNext ? "Wait for next step after" : "Timing for"} step ${number}`);
+        assist.onclick = () => {
+          note.hidden = !note.hidden;
+          assist.setAttribute("aria-expanded", String(!note.hidden));
+        };
+        assist.classList.add("manual-flow-split-help");
+        assist.setAttribute("aria-expanded", "false");
+        assist.setAttribute("aria-controls", note.id);
+        toggle.type = "button";
+        toggle.setAttribute("aria-label", hasNext ? `Wait for next step after step ${number}` : `Timing for step ${number}`);
+        field.setAttribute("aria-label", `Step ${number} timeout`);
+        field.setAttribute("aria-describedby", help.id);
+        wait.setAttribute("aria-label", `Maximum wait after step ${number}`);
+        const timingOptions = first => [new Option(first, ""), ...[1, 3, 5, 10, 15].map(seconds =>
+          new Option(`${seconds} ${seconds === 1 ? "second" : "seconds"}`, String(seconds * 1000)))];
+        field.append(...timingOptions("Default"));
+        wait.append(...timingOptions("Default"));
+        field.value = step.timeoutMs ?? "";
+        wait.value = step.waitForNextMs ?? "";
+        const show = open => {
+          mount(editor, open);
+          toggle.setAttribute("aria-expanded", String(open));
+          if (open) toggle.setAttribute("aria-controls", editor.id);
+          else toggle.removeAttribute("aria-controls");
+        };
+        const update = () => {
+          badge.hidden = step.timeoutMs === undefined;
+          badge.textContent = badge.hidden ? "" : flowTimeoutLabel(step.timeoutMs);
+          waitBadge.hidden = !canWait || step.waitForNextMs === undefined;
+          waitBadge.textContent = waitBadge.hidden ? "" : nextStepWaitLabel(step.waitForNextMs);
+          help.textContent = badge.hidden ? "Use the default execution timing."
+            : `Continue as soon as the target is ready. Fail this step if the interaction cannot complete within ${field.selectedOptions[0].textContent}. An opening step may use part of this time to let the page initialise.`;
+        };
+        const close = () => {
+          openId = closeOpen = undefined;
+          show(false);
+        };
+        toggle.onclick = () => {
+          const wasOpen = openId === step.id;
+          closeOpen?.();
+          if (wasOpen) return;
+          openId = step.id;
+          closeOpen = close;
+          show(true);
+          (hasNext ? wait : field).focus();
+        };
+        for (const [select, key] of [[field, "timeoutMs"], [wait, "waitForNextMs"]]) {
+          select.addEventListener("keydown", event => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+            toggle.focus();
+          });
+          select.onchange = () => {
+            if (select.value) step[key] = Number(select.value);
+            else delete step[key];
+            update();
+            changed();
+          };
+        }
+        label.append(field);
+        if (canWait) {
+          waitLabel.append(wait);
+          editor.append(waitLabel, make("p", "Continue when the following step is ready, up to this limit.", "muted"));
+        }
+        editor.append(label, help);
+        buttons.append(toggle, assist);
+        wrapper.append(buttons, waitBadge, badge, note);
+        const open = openId === step.id;
+        if (open) closeOpen = close;
+        show(open);
+        update();
+        return { wrapper, open };
+      };
+    }
     function renderSteps() {
       hideException();
       $("review-workspace").hidden = false;
@@ -4893,6 +5016,15 @@ const elementImageDialog = $("element-image-preview");
     $("usage-refresh").addEventListener("click",()=>void refreshAIUsage());
     $("usage-export").addEventListener("click",()=>{const link=document.createElement("a");link.href="/api/ai-usage?export=1&days="+$("usage-days").value;link.download="ai-experiment-results.json";document.body.append(link);link.click();link.remove();});
     $("usage-days").addEventListener("change",()=>void refreshAIUsage());
+    // Keep reviewed page text in this tab only. A new scan replaces older evidence.
+    const reviewedPageText = new Map();
+    function rememberScanText(report) {
+      if (!report?.url || !Array.isArray(report.prominent)) return;
+      reviewedPageText.delete(report.url);
+      if (!report.requestedPageMatched || !["partial","observed"].includes(report.status)) return;
+      reviewedPageText.set(report.url, { texts: report.prominent.slice(0,20), at: report.observedAt });
+      if (reviewedPageText.size > 5) reviewedPageText.delete(reviewedPageText.keys().next().value);
+    }
     async function requestJSON(url, options) {
       const capture = url === "/api/regenerate-steps" ? beginResponseCapture() : null;
       const response = await fetch(url, options);
@@ -4907,6 +5039,11 @@ const elementImageDialog = $("element-image-preview");
         error.status = response.status;
         throw error;
       }
+      if (url === "/api/discovery-elements/scan") {
+        reviewedPageText.delete(new URL(JSON.parse(options.body).url, location.href).href);
+        rememberScanText(payload);
+      }
+      if (url.startsWith("/api/discovery-url-groups/")) rememberScanText(payload.report);
       return payload;
     }
     function suiteSelectedIds() {
@@ -8416,7 +8553,7 @@ const elementImageDialog = $("element-image-preview");
       let draftScan, draftSource = "";
       function pageAddress(raw) {
         const value = raw.trim(), authority = /^https?:\/\/([^/?#]+)/i.exec(value)?.[1];
-        if (!authority || authority.includes("@") || /[?#\\\s\u0000-\u001f\u007f]/.test(value)) return "";
+        if (!authority || authority.includes("@") || /[#\\\s\u0000-\u001f\u007f]/.test(value)) return "";
         try { const href = new URL(value).href; return href.length <= 2048 ? href : ""; } catch { return ""; }
       }
       function discardDraftScan() {
@@ -8952,7 +9089,7 @@ const elementImageDialog = $("element-image-preview");
           const address = row.querySelector("input[type=url]"), labelInput = row.querySelector("input[type=text]");
           const raw = address.value.trim(), label = labelInput.value.trim();
           const parsed = pageAddress(raw);
-          const error = !parsed ? "Enter an HTTP or HTTPS page URL without sign-in information, a query, or a fragment." :
+          const error = !parsed ? "Enter an HTTP or HTTPS page URL without sign-in information, sensitive query values, or a fragment." :
             pages.some(page => page.url === parsed) ? "This URL is already in the group. Enter a different page URL." :
               pages.length && new URL(parsed).origin !== new URL(pages[0].url).origin ? "Use URLs from the same website and port." : "";
           if (error) {
@@ -9075,6 +9212,7 @@ const elementImageDialog = $("element-image-preview");
         let nameInput;
         row.dataset.elementId = element.id;
         const existing = savedAtPosition(element);
+        if (element.nativeGetAction) nameCell.append(make("small","GET " + element.nativeGetAction));
         if (existing) {
           const matchesIdentity = element.identityFingerprint && element.identityFingerprint === existing.identityFingerprint;
           const badgeText = matchesIdentity ? "Already saved" : elementTargetReviewEnabled ? "Saved position overlap" : "Position in use";
@@ -9086,6 +9224,19 @@ const elementImageDialog = $("element-image-preview");
           if (elementTargetReviewEnabled) {
             showFoundTargetNotices(element, matchesIdentity ? existing : undefined, nameCell);
             nameInput = renderTargetReview(element, nameCell);
+          }
+          const reviewLink = existing?.type === "link" && element.flowClickEligibility &&
+            (!existing.flowClickEligibility || existing.flowClickEligibility === "fragment" && element.sameDocumentLinkFingerprint);
+          const reviewNativeGet = existing?.type === "button" && element.nativeGetActionFingerprint && !existing.nativeGetActionFingerprint;
+          if (matchesIdentity && reviewNativeGet) savedBadge.textContent = "Click review needed";
+          if (matchesIdentity && canSave() && (reviewLink || reviewNativeGet)) {
+            const review = make("button", "Review Click eligibility", "secondary");
+            review.type = "button";
+            review.onclick = () => {
+              if (window.confirm(clickReviewPrompt(existing.name,element)))
+                void changeSaved("reviewClick", existing, {scanId:scan.scanId, observedId:element.id, confirmed:true});
+            };
+            nameCell.append(review);
           }
           if (matchesIdentity && element.selectOptions && canSave() &&
               existing.selectOptions?.observedAt !== element.selectOptions.observedAt) {
@@ -9344,6 +9495,7 @@ const elementImageDialog = $("element-image-preview");
           showSaved(result, false);
           if (action === "rename") savedStatus.textContent = "Saved element name updated.";
           else if (action === "remove") savedStatus.textContent = canSave() ? "Saved element deleted." : "Saved element deleted. Scan the page to add it again.";
+          else if (action === "reviewClick") savedStatus.textContent = "Saved Click eligibility updated.";
           else if (action === "refreshOptions") savedStatus.textContent = "Saved dropdown options updated.";
           else savedStatus.textContent = "Saved field classification updated.";
         } catch (error) {
@@ -9414,7 +9566,18 @@ const elementImageDialog = $("element-image-preview");
         event.preventDefault();
         if (busy || groupMode) return;
         clearFound();
-        const address = url.value.trim();
+        const originalAddress = url.value.trim();
+        let address = originalAddress;
+        let cleaned = false;
+        try {
+          const parsed = new URL(address);
+          const keys = [...parsed.searchParams.keys()];
+          if (keys.length && !parsed.hash && keys.every(key => /^utm_(source|medium|campaign|term|content|id)$/i.test(key))) {
+            parsed.search = "";
+            address = url.value = parsed.href;
+            cleaned = true;
+          }
+        } catch { /* The scan reports invalid addresses. */ }
         setBusy(true);
         scanStatus.textContent = "Scanning page…";
         try {
@@ -9431,7 +9594,7 @@ const elementImageDialog = $("element-image-preview");
           const scanned = report.status === "observed" || report.status === "partial";
           const message = report.status === "observed" ? "" : report.status === "partial" ? "Partial scan." : "Could not scan the page.";
           const empty = scanned && !foundElements.length ? "No standard interactive elements found." : "";
-          scanStatus.textContent = [message, empty, ...report.limitations, report.saveUnavailable, report.historyWarning].filter(Boolean).join(" ");
+          scanStatus.textContent = [cleaned ? "Tracking parameters removed. Scanned the page URL shown above." : "", message, empty, ...report.limitations, report.saveUnavailable, report.historyWarning].filter(Boolean).join(" ");
           if (scanned) void loadHistory();
         } catch (error) {
           scanStatus.textContent = error.message || "Could not scan the page.";
@@ -9498,6 +9661,55 @@ const elementImageDialog = $("element-image-preview");
         }
       };
     })();
+    function clickReviewPrompt(name, observed) {
+      return "Update Click eligibility for " + name + " from this scan?" +
+        (observed.nativeGetAction ? "\nGET " + observed.nativeGetAction +
+          "\nExisting approved tests keep their original snapshot." : "");
+    }
+    function submitReviewControl(name, target, updated) {
+      const box = make("div", null, "actions");
+      const scan = make("button", "Rescan and review " + name, "secondary");
+      scan.type = "button";
+      const message = make("span");
+      message.setAttribute("role","status");
+      box.append(scan, message);
+      const post = (operation, body) => requestJSON("/api/discovery-elements/" + operation, {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)
+      });
+      scan.onclick = async () => {
+        if (scan.disabled) return;
+        scan.disabled = true;
+        message.textContent = "Scanning the source page without replaying the flow…";
+        try {
+          const {url, id} = target;
+          const catalogue = await post("recall",{url});
+          const saved = catalogue.elements.find(item => item.id === id && item.type === "button");
+          if (!saved?.identityFingerprint) throw Error("The saved button is missing or has no verified identity.");
+          if (saved.nativeGetActionFingerprint) {
+            await updated("Click eligibility already reviewed. Verify again and approve a new test.");
+            return;
+          }
+          const fresh = await post("scan",{url});
+          const matches = fresh.elements.filter(item => item.type === "button" && item.visible && !item.disabled &&
+            item.flowClickEligibility === "supported" && item.nativeGetAction && item.nativeGetActionFingerprint &&
+            item.identityFingerprint === saved.identityFingerprint && item.locator.selector === saved.locator.selector);
+          if (!fresh.scanId || fresh.url !== url || matches.length !== 1)
+            throw Error("No matching submit button with reviewable navigation. Check the original page and identity in Elements.");
+          if (!box.isConnected || !box.getClientRects().length) return;
+          if (!window.confirm(clickReviewPrompt(saved.name, matches[0]))) {
+            message.textContent = "Review cancelled. The saved button is unchanged.";
+            return;
+          }
+          await post("reviewClick",{url,id,expectedRevision:catalogue.revision,scanId:fresh.scanId,
+            observedId:matches[0].id,confirmed:true});
+          message.textContent = "Click eligibility updated.";
+          await updated("Click eligibility updated. Verify this flow again and approve a new test.");
+        } catch (error) {
+          message.textContent = error.message || "Could not review this submit button.";
+        } finally { scan.disabled = false; }
+      };
+      return box;
+    }
     function destinationShortcuts({catalogue, groupId, source, fingerprint, reached, hasControls, onContinue, onUpdate}) {
       const box = make("div",null,"actions");
       const group = catalogue?.groups.find(g => g.id === groupId), member = group?.pages.find(p => p.url === source);
@@ -9506,7 +9718,7 @@ const elementImageDialog = $("element-image-preview");
       for (const p of member.suggestedPages ?? []) if (!choices.has(p.url)) choices.set(p.url,p);
       const eligible = url => {
         try { const u = new URL(url); return u.href === url && u.origin === new URL(source).origin &&
-          !u.username && !u.password && !/[?#]/.test(url) && url !== source; } catch { return false; }
+          !u.username && !u.password && !url.includes("#") && url !== source; } catch { return false; }
       };
       const label = page => page.label || new URL(page.url).pathname;
       const note = make("span"); note.setAttribute("role","status");
@@ -9688,7 +9900,8 @@ const elementImageDialog = $("element-image-preview");
       let loaded, draft, original, textObservation, busy = false, verifying = false, verificationEpoch = 0, recallEpoch = 0;
       let controlsNeedRefresh = false;
       let refinementStepId, refinementRequest, refinementReview, refinementImageURL;
-      let pendingDiscovery, elementObservation, timingStepId;
+      let pendingDiscovery, elementObservation;
+      const manualTiming = createFlowStepTiming("manual-flow");
       let journey, journeyObservation, journeyConfirmation, journeyRequest;
       const alternateCatalogs = new Map(), pickerCatalogs = new Map();
       let accounts = [];
@@ -9814,8 +10027,9 @@ const elementImageDialog = $("element-image-preview");
         const source = new URL(loaded.url);
         const preceding = currentAddress(pageBefore(page)?.destination ?? source.href);
         if (!page.destination.trim()) return "Enter the expected destination URL.";
-        if (!destination || destination === preceding || new URL(destination).origin !== source.origin || /[?#]/.test(destination))
-          return "Enter a URL different from the preceding page on the same origin, without a query or fragment.";
+        if (!destination || destination === preceding || new URL(destination).origin !== source.origin ||
+            new URL(destination).username || new URL(destination).password || destination.includes("#"))
+          return "Enter a URL different from the preceding page on the same origin, without sign-in information or a fragment.";
         if (page.steps.length && page.stepsUrl && page.stepsUrl !== destination)
           return "Restore the original destination or remove this page’s steps before choosing a different page.";
         return "";
@@ -10043,7 +10257,7 @@ const elementImageDialog = $("element-image-preview");
         };
         rowDisclosures.set(key, { detail, disclosure, open, update });
         open(disclosureState.get(key) ?? describe().incomplete, false);
-        return [row, detail, ...(timing && timingStepId === key ? [timing.row] : [])];
+        return [row, detail, ...(timing?.open ? [timing.row] : [])];
       }
       function switchIssue(page) {
         const problem = destinationProblem(page);
@@ -10103,7 +10317,7 @@ const elementImageDialog = $("element-image-preview");
           const prompt = preserve ? "Remove the page switch? Restore Switch page will bring back the destination steps."
             : "Remove the destination and its steps from this draft?";
           if (page.steps.length && !window.confirm(prompt)) return;
-          if (preserve) journey.suspended = true;
+          if (preserve) { journey.suspended = true; journey.entryStale = false; }
           else journey.following.pop();
           clearJourneyObservation();
           clearVerification();
@@ -10303,7 +10517,7 @@ const elementImageDialog = $("element-image-preview");
         newFlow.hidden = !matches;
         $("manual-flow-retry-controls").hidden = !matches || !controlsNeedRefresh || busy;
         newFlow.disabled = !matches || busy || verifying || controlsNeedRefresh || !!journeyRequest;
-        selection.disabled = newFlow.disabled || !loaded.flows.length;
+        selection.disabled = newFlow.disabled || selection.options.length <= 1;
         $("manual-flow-name-field").hidden = !draft;
         name.disabled = scope.inert;
         scope.hidden = !matches || !draft;
@@ -10335,11 +10549,17 @@ const elementImageDialog = $("element-image-preview");
         $("manual-flow-element-help").hidden = !!count;
         add.disabled = !matches || authoredSteps().length >= maxAuthoredSteps || !!journeyRequest || (!!destination && !destination.catalog) ||
           !!draft.account && !loaded.elements.some(element => choicesFor(element).length);
+        $("manual-flow-insert-flow").disabled = !matches || !!draft.account || !!journeyRequest;
+        $("manual-flow-extract").disabled = $("manual-flow-insert-flow").disabled || !count;
         save.disabled = remove.disabled = !matches || !!journeyRequest;
+        $("manual-flow-copy").hidden = !draft.id || !!draft.account;
+        $("manual-flow-copy").disabled = save.disabled;
+        const renamed = draft.id && loaded.flows.find(flow => flow.id === draft.id)?.name !== draft.name;
+        save.textContent = renamed ? "Replace original" : "Save flow";
         remove.hidden = !draft.id;
         const reason = verifying ? "A test run is in progress." : !matches ? "Load the flow page before verifying." : !draft.id
           ? "Save this flow before verifying." : journey?.entryStale ? "Reload Page A flow before verifying."
-          : hasUnsavedChanges ? "Save your changes before verifying." : "";
+          : (twoPages ? hasUnsavedChanges : sourceDirty()) ? "Save your changes before verifying." : "";
         const firstIssue = destination && destinations().find(page => switchIssue(page));
         const issue = firstIssue && switchIssue(firstIssue);
         const journeyReason = issue ? pageLabel(firstIssue) + " · " + issue.message : "";
@@ -10392,6 +10612,13 @@ const elementImageDialog = $("element-image-preview");
         return { ...journeyInput(page), stepId: steps.at(-1)?.id, steps };
       }
 
+      function replayStepLabel(step, elements) {
+        const element = elementForStep(step) || elements.find(item => item.id === step.elementId);
+        const target = isTextCheck(step) ? textScope(step) : element?.description?.text || element?.name;
+        const action = isTextCheck(step) ? (isLegacyTextCheck(step) ? "Verify new visible text" : "Find text") : actionFor(step)?.label;
+        return (action || step.action) + " · " + (target || "Unavailable target");
+      }
+
       function rescanControls(index, destination = false) {
         const controls = make("div", null, "manual-flow-rescan");
         const buttons = make("div", null, "manual-flow-split-buttons");
@@ -10422,11 +10649,7 @@ const elementImageDialog = $("element-image-preview");
           $("manual-element-observation-window-help").textContent = destination
             ? "After the reviewed switch, Rescan samples " + pageLabel(destination) + " for this long. Verification and saved tests use their own timeouts."
             : "Rescan samples the same page for this long after the last step. Verification and saved test runs use their own timeouts.";
-          const actionItem = (step, elements) => {
-            const target = isTextCheck(step) ? textScope(step) : elements.find(item => item.id === step.elementId)?.name;
-            const action = isTextCheck(step) ? (isLegacyTextCheck(step) ? "Verify new visible text" : "Find text") : actionFor(step)?.label;
-            return make("li", `${action} · ${target}`);
-          };
+          const actionItem = (step, elements) => make("li", replayStepLabel(step, elements));
           $("manual-element-observation-prefix").replaceChildren(...(destination ? [
             ...draft.steps.map(step => actionItem(step, loaded.elements)),
             ...previousDestinations(destination).flatMap(page => [
@@ -10456,101 +10679,22 @@ const elementImageDialog = $("element-image-preview");
       }
 
       function stepTiming(step, number, stepRow, hasNext) {
-        const wrapper = make("div", null, "manual-flow-timeout-control");
-        const buttons = make("div", null, "manual-flow-split-buttons");
-        const toggle = make("button", hasNext ? "Wait for next step" : "Timing", "secondary");
-        const badge = make("span", null, "manual-flow-timeout-label");
-        const waitBadge = make("span", null, "manual-flow-timeout-label");
         const row = make("tr"), cell = make("td", null, "manual-flow-timing-cell");
-        const editor = make("div", null, "manual-flow-timing");
-        const field = make("select"), label = make("label", "Target timeout for this step");
-        const wait = make("select"), waitLabel = make("label", "Maximum wait for the next step");
-        const help = make("p", null, "muted");
-        const note = make("p", hasNext
-          ? "After this step succeeds, check the following step until its target or expected text is ready. Continue as soon as it is ready. The following step’s own target timeout takes precedence."
-          : "Set a target timeout if this step needs to wait for its own control. Add a following step to use Wait for next step.", "muted manual-flow-timing-note");
-        row.id = "manual-flow-timing-" + step.id;
-        toggle.id = "manual-flow-timing-toggle-" + step.id;
-        help.id = "manual-flow-timing-help-" + step.id;
-        note.id = "manual-flow-timing-note-" + step.id;
-        note.hidden = true;
-        const assist = observationButton("?", () => {
-          note.hidden = !note.hidden;
-          assist.setAttribute("aria-expanded", String(!note.hidden));
-        }, `About ${hasNext ? "Wait for next step after" : "Timing for"} step ${number}`);
-        assist.classList.add("manual-flow-split-help");
-        assist.setAttribute("aria-expanded", "false");
-        assist.setAttribute("aria-controls", note.id);
-        toggle.type = "button";
-        toggle.setAttribute("aria-label", hasNext ? `Wait for next step after step ${number}` : `Timing for step ${number}`);
-        field.setAttribute("aria-label", `Step ${number} timeout`);
-        field.setAttribute("aria-describedby", help.id);
-        wait.setAttribute("aria-label", `Maximum wait after step ${number}`);
-        const timingOptions = first => [new Option(first, ""), ...[1, 3, 5, 10, 15].map(seconds =>
-          new Option(`${seconds} ${seconds === 1 ? "second" : "seconds"}`, String(seconds * 1000)))];
-        field.append(...timingOptions("Default"));
-        wait.append(...timingOptions("Default"));
-        field.value = step.timeoutMs ?? "";
-        wait.value = step.waitForNextMs ?? "";
-        const show = () => {
-          const open = timingStepId === step.id;
-          if (!open) row.remove();
-          else if (stepRow.isConnected) {
-            row.hidden = stepRow.hidden;
-            stepRow.after(row);
-          }
-          toggle.setAttribute("aria-expanded", String(open));
-          if (open) toggle.setAttribute("aria-controls", row.id);
-          else toggle.removeAttribute("aria-controls");
-        };
-        const update = () => {
-          badge.hidden = step.timeoutMs === undefined;
-          badge.textContent = badge.hidden ? "" : flowTimeoutLabel(step.timeoutMs);
-          waitBadge.hidden = !hasNext || step.waitForNextMs === undefined;
-          waitBadge.textContent = waitBadge.hidden ? "" : nextStepWaitLabel(step.waitForNextMs);
-          help.textContent = badge.hidden ? "Use the default execution timing."
-            : `Continue as soon as the target is ready. Fail this step if the interaction cannot complete within ${field.selectedOptions[0].textContent}. An opening step may use part of this time to let the page initialise.`;
-        };
-        toggle.onclick = () => {
-          if (timingStepId && timingStepId !== step.id) {
-            $("manual-flow-timing-" + timingStepId)?.remove();
-            const previousToggle = $("manual-flow-timing-toggle-" + timingStepId);
-            previousToggle?.setAttribute("aria-expanded", "false");
-            previousToggle?.removeAttribute("aria-controls");
-          }
-          timingStepId = timingStepId === step.id ? undefined : step.id;
-          show();
-          if (timingStepId === step.id) (hasNext ? wait : field).focus();
-        };
-        for (const [select, key] of [[field, "timeoutMs"], [wait, "waitForNextMs"]]) {
-          select.addEventListener("keydown", event => {
-            if (event.key !== "Escape") return;
-            timingStepId = undefined;
-            show();
-            toggle.focus();
-          });
-          select.onchange = () => {
-            if (select.value) step[key] = Number(select.value);
-            else delete step[key];
-            clearVerification();
-            update();
-            updateControls();
-          };
-        }
         cell.colSpan = 2;
-        label.append(field);
-        if (hasNext) {
-          waitLabel.append(wait);
-          editor.append(waitLabel, make("p", "Continue when the following step is ready, up to this limit.", "muted"));
-        }
-        editor.append(label, help);
-        cell.append(editor);
         row.append(cell);
-        buttons.append(toggle, assist);
-        wrapper.append(buttons, waitBadge, badge, note);
-        show();
-        update();
-        return { wrapper, row };
+        const timing = manualTiming(step, number, {
+          hasNext,
+          changed: () => { clearVerification(); updateControls(); },
+          mount(panel, open) {
+            if (panel.parentNode !== cell) cell.append(panel);
+            if (!open) row.remove();
+            else if (stepRow.isConnected) {
+              row.hidden = stepRow.hidden;
+              stepRow.after(row);
+            }
+          },
+        });
+        return { ...timing, row };
       }
 
       function newControlsOnPage() {
@@ -10592,7 +10736,10 @@ const elementImageDialog = $("element-image-preview");
         discoverySave.hidden = discoverySelectedCount.hidden = $("manual-element-observation-review").hidden = !result.scanId;
         const relevant = result.elements.filter(element => !element.savedAs || element.changes.length || element.canRefreshOptions);
         discoveryHeading.textContent = `Elements observed after step ${selection.number}`;
-        const catalog = selection.destination?.catalog ?? loaded;
+        const from = selection.destination?.catalog ?? loaded;
+        const moved = result.url !== from.url;
+        const catalog = moved ? { elements: result.elements.filter(item => item.savedAs).map(item => ({ name: item.savedAs })) } : from;
+        selection.reached = moved ? { url: result.url, revision: result.reachedRevision } : undefined;
         discoveryContext(result, relevant.length);
         const rows = new Map(relevant.map(element => {
           const row = make("tr"), selectCell = make("td"), nameCell = make("td");
@@ -10664,13 +10811,17 @@ const elementImageDialog = $("element-image-preview");
 
       function discoveryContext(result, shown) {
         const context = $("manual-element-observation-context");
-        context.textContent = result.url + " · Observed at " + new Date(result.observedAt).toLocaleTimeString();
+        context.textContent = (result.observedUrl ?? result.url) + " · Observed at " + new Date(result.observedAt).toLocaleTimeString();
         const label = result.status === "partial" ? "Partial observation. " : "";
         const observedSeconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(result.observedForMs / 1000);
         discoveryStatus.textContent = label + `Observed for ${observedSeconds} s (${result.windowMs / 1000} s window). ` +
           (result.stable ? "The final samples agreed. " : "") + `${result.elements.length} controls observed. ` +
           (shown ? `${shown} to review. Unchanged saved controls are hidden. ` : "No new or changed controls to review. ") +
           (result.scanId ? "Select and name controls, then click Save selected elements." : "");
+        if (result.sourceUrl && result.sourceUrl !== result.url)
+          discoveryStatus.textContent += " Save selected controls to " + result.url + " to continue on the reached page.";
+        if (result.observedUrl && result.observedUrl !== result.url)
+          discoveryStatus.textContent += " To save controls under the exact results URL, add that URL to the source page’s URL Group and repeat Rescan here.";
         if (result.previewStatus) discoveryStatus.textContent += " " + previewStatusText(result, result.elements.length) + ".";
         if (result.limitations.length) discoveryStatus.textContent += " " + result.limitations.join(" ");
       }
@@ -10772,7 +10923,7 @@ const elementImageDialog = $("element-image-preview");
             previewReviewId: selection.previewReviewId, collectPageSuggestions:!!selection.groupId }, controller.signal);
           if (elementObservation !== selection || !currentDiscovery(selection)) return;
           if (result.status === "failed") discoveryStatus.textContent = result.error;
-          else if (result.url === pageUrl && result.stepId === selection.payload.stepId) {
+          else if ((result.sourceUrl ?? result.url) === pageUrl && result.stepId === selection.payload.stepId) {
             if (result.suggestedPages && selection.groupId) document.dispatchEvent(new CustomEvent("suite-step-links",{
               detail:{groupId:selection.groupId,url:pageUrl,step:selection.number,links:result.suggestedPages}
             }));
@@ -10810,8 +10961,11 @@ const elementImageDialog = $("element-image-preview");
           ({ id, name: name.value.trim(), ...(reviewChanged && { reviewChanged: true }),
             ...(reviewPosition && { reviewPosition: true }), ...(refreshOptions && { refreshOptions: true }) }));
         void change(async () => {
+          const canContinue = !!selection.reached && selection.number === authoredSteps().length &&
+            entryCanSwitch(selection.destination) && (!journey?.suspended || destinations().every(visit => !visit.steps.length));
           let result;
-          try { result = await (selection.destination ? postJourney : post)("saveDiscovered", { observation: selection.payload, scanId: selection.scanId, selected, confirmNew: true }); }
+          try { result = await (selection.destination ? postJourney : post)("saveDiscovered", { observation: selection.payload,
+            scanId: selection.scanId, selected, confirmNew: true, ...selection.reached && { reachedRevision: selection.reached.revision } }); }
           catch (error) {
             if (elementObservation !== selection || !currentDiscovery(selection)) return;
             if (selection.destination && error.category === "discovery-entry-stale") journey.entryStale = true;
@@ -10820,7 +10974,22 @@ const elementImageDialog = $("element-image-preview");
             return;
           }
           if (elementObservation !== selection || !currentDiscovery(selection)) return;
-          if (selection.destination) {
+          if (selection.reached) {
+            if (result.url !== selection.reached.url) return;
+            const catalog = selection.destination ? result : await post("recall", { url: result.url });
+            alternateCatalogs.set(result.url, catalog);
+            if (canContinue) {
+              const page = { id: crypto.randomUUID(), destination: result.url, steps: [], windowMs: 1000,
+                catalog, savedElementRevision: catalog.elementRevision };
+              if (activeJourney()) journey.following.push(page);
+              else if (journey?.revision) {
+                Object.assign(journey, { ...page, id: journey.id, following: [], suspended: false, savedState: undefined });
+              } else journey = { ...page, revision: 0, following: [] };
+              const reachedPage = lastDestination();
+              if (draft.id && !sourceDirty()) reachedPage.reviewedKey = reviewKey(reachedPage);
+              disclosureState.set("switch-" + reachedPage.id, true);
+            }
+          } else if (selection.destination) {
             useSavedDestinationCatalog(selection.destination, result, result.savedElementRevision);
             journey.savedState = undefined;
           } else {
@@ -10839,6 +11008,10 @@ const elementImageDialog = $("element-image-preview");
         refinementReview = undefined;
         if (refinementImageURL) URL.revokeObjectURL(refinementImageURL);
         refinementImageURL = undefined;
+        if (refinementStepId) {
+          const initial = $("manual-flow-scan-choices-" + refinementStepId);
+          if (initial) initial.hidden = false;
+        }
         refinementStepId = undefined;
         refinementPanel.hidden = true;
         if (refinementPanel.parentElement !== refinementHome) refinementHome.append(refinementPanel);
@@ -10960,23 +11133,54 @@ const elementImageDialog = $("element-image-preview");
         }
         if (refinementPanel.querySelector('input[type="radio"]')) refinementAreas.append(apply);
       }
-      async function refineAssertion(step, index, destination = false, capture = false) {
+      function suggestionChoices(step, candidates, provenance) {
+        const box = make("div", null, "manual-flow-replay");
+        if (!candidates.length) { box.append(make("span", "No eligible text suggestions.", "muted")); return box; }
+        const picker = make("select");
+        picker.setAttribute("aria-label","Verification suggestion");
+        for (const item of candidates) picker.append(new Option((item.changed ? "Changed · " : "") + item.text, item.text));
+        const location = make("small", null, "muted");
+        const selected = () => candidates[picker.selectedIndex];
+        picker.onchange = () => { location.textContent = selected()?.location ?? ""; };
+        picker.onchange();
+        box.append(picker, observationButton("Use suggestion", () => {
+          const item = selected();
+          if (item) applyRefinement(step, {text:item.text, area:item.area});
+        }), location, make("small", provenance));
+        return box;
+      }
+      async function refineAssertion(step, index, destination = false, capture = false, suggestions = false) {
         if (refinementRequest || busy || verifying || currentAddress() !== loaded?.url) return;
         if (destination && !canReplayDestination(destination)) {
           saveStatus.textContent = "Save the flow and load the destination controls before finding " + pageLabel(destination) + " text.";
           saveStatus.focus();
           return;
         }
-        if (destination && !window.confirm("Replay the preceding pages and steps to find text? Authored actions may repeat their side effects.")) return;
+        if (destination || suggestions && index) {
+          const pages = destination ? [false, ...previousDestinations(destination), destination] : [false];
+          const lines = ["Replay these steps to find text? Authored actions may repeat their side effects."];
+          let number = 0;
+          for (const page of pages) {
+            const url = new URL(executionUrl(page));
+            lines.push((page ? "Switch to " : "Open ") + url.origin + url.pathname);
+            const steps = page ? page.steps : draft.steps;
+            const prefix = page === destination ? steps.slice(0, index) : steps;
+            for (const item of prefix) lines.push(++number + ". " + replayStepLabel(item, page ? page.catalog.elements : loaded.elements));
+          }
+          if (!window.confirm(lines.join("\n"))) return;
+        }
         clearElementDiscovery();
         clearRefinement();
         const controller = new AbortController();
         refinementRequest = controller;
         refinementStepId = step.id;
+        const initial = $("manual-flow-scan-choices-" + step.id);
+        if (suggestions && initial) initial.hidden = true;
         const source = { url: loaded.url, id: draft.id, expectedRevision: loaded.revision, expectedElementRevision: loaded.elementRevision };
         const payload = destination
           ? { ...journeyInput(destination), stepId: step.id, steps: destination.steps.slice(0, index + 1), confirmed: true }
           : { ...source, stepId: step.id, steps: draft.steps.slice(0, index + 1) };
+        if (suggestions) payload.steps = payload.steps.map(item => item.id === step.id ? {...item,value:""} : item);
         rowDisclosures.get(step.id)?.open(true);
         $("manual-flow-assertion-observation-" + step.id).append(refinementPanel);
         refinementPanel.hidden = false;
@@ -10998,7 +11202,23 @@ const elementImageDialog = $("element-image-preview");
             refinementStatus.textContent = result.setupError || (failed >= 0 ? `Step ${failed + 1}: ${result.steps[failed].reason}` : "Text observation could not be completed.");
             return;
           }
-          showRefinement(step, result.textObservation);
+          if (suggestions) {
+            const observed = result.textObservation;
+            const candidates = (observed.suggestions ?? []).flatMap(item => {
+              const entry = observed.entries.find(entry => entry.text === item.text);
+              if (step.region && !entry?.areas?.some(area =>
+                JSON.stringify(area.region.locator) === JSON.stringify(step.region.locator))) return [];
+              const area = step.region ?? (!step.target && !observed.truncated && !observed.areasTruncated && entry?.count === 1
+                ? entry.areas?.find(match => match.count === 1)?.region : undefined);
+              const location = area ? "Search scope · " + area.alias + " · " + areaKindLabels[area.locator.kind]
+                : step.target === "heading" ? "Search scope · Visible heading"
+                : "Whole page · No uniquely identified search area";
+              return [{...item, area, location}];
+            });
+            refinementStatus.textContent = "Observed on " + executionUrl(destination) + " before step " + (segmentOffset(destination) + index + 1) +
+              " at " + new Date().toLocaleTimeString() + " · sampled for " + (observed.sampleWindowMs / 1000).toFixed(1) + " s" + (observed.truncated ? " · partial observation" : "");
+            refinementMatches.append(suggestionChoices(step, candidates, "Current prefix observation"));
+          } else showRefinement(step, result.textObservation);
         } catch (error) {
           if (!controller.signal.aborted) {
             if (destination && error.category === "discovery-entry-stale") showJourneyError(error);
@@ -11099,10 +11319,27 @@ const elementImageDialog = $("element-image-preview");
         history.value = currentAddress();
         if (!history.value) history.value = "";
       }
+      function showPendingReviews() {
+        const targets = new Map();
+        for (const catalog of [loaded,...destinations().map(page=>page.catalog),...alternateCatalogs.values()]) {
+          for (const item of catalog?.elements || []) if (item.navigationReview) targets.set(item.id,item);
+        }
+        $("manual-flow-navigation-reviews").replaceChildren(...Array.from(targets.values(),item =>
+          submitReviewControl(item.name,item.navigationReview,refreshReviewedButton)));
+      }
+      function visibleSuiteFlows() {
+        return (loaded?.suiteFlows ?? []).filter(f => !activeSuiteId ||
+          (f.suiteId ?? suiteCatalogue.groupAssignments?.find(link => link.groupId === f.groupId)?.suiteId) === activeSuiteId);
+      }
       function renderFlowChoices() {
+        showPendingReviews();
         const prompt = new Option("Choose a saved flow", "");
         prompt.disabled = true;
-        selection.replaceChildren(prompt, ...(loaded?.flows ?? []).map(item => new Option(item.name, item.id)));
+        const suiteFlows = visibleSuiteFlows();
+        selection.replaceChildren(prompt, ...(loaded?.flows ?? []).map(item =>
+          new Option(loaded.componentBindings?.find(f => f.sourceId === item.id)?.name ?? item.name, item.id)),
+          ...(loaded?.pageCompositions ?? []).map(f => new Option(f.name + " (page composition)", f.id)),
+          ...suiteFlows.map(f => new Option(f.name, f.id)));
         selection.value = draft?.id ?? "";
       }
       function adopt(flow, keepJourney = false) {
@@ -11130,7 +11367,7 @@ const elementImageDialog = $("element-image-preview");
         const twoPages = activeJourney();
         const currentPage = twoPages && lastDestination();
         rowDisclosures.clear();
-        $("manual-flow-add-options").replaceChildren(add, switchPage,
+        $("manual-flow-add-options").replaceChildren(add, $("manual-flow-insert-flow"), $("manual-flow-extract"), switchPage,
           ...(currentPage ? currentPage.steps.length ? [rescanControls(currentPage.steps.length, currentPage)] : [] :
             !draft.account && draft.steps.length ? [rescanControls(draft.steps.length)] : []));
         const last = (currentPage ? currentPage.steps : draft.steps).at(-1);
@@ -11138,7 +11375,7 @@ const elementImageDialog = $("element-image-preview");
         if (!journey?.suspended && last && entryCanSwitch(currentPage) && activeGroup) {
           const source = executionUrl(currentPage), target = elementForStep(last);
           const controls = destinationShortcuts({catalogue:authoringGroupCatalogue,groupId:activeGroup,source,
-            fingerprint:target?.linkDestinationFingerprint, hasControls:address => !!knownCatalog(address)?.elements.length,
+            fingerprint:target?.linkDestinationFingerprint ?? target?.nativeGetActionFingerprint, hasControls:address => !!knownCatalog(address)?.elements.length,
             onUpdate:next => { authoringGroupCatalogue = next; document.dispatchEvent(new Event("restore-suite-pages")); },
             onContinue:async address => {
               if (busy || verifying || !entryCanSwitch(currentPage)) return;
@@ -11319,6 +11556,19 @@ const elementImageDialog = $("element-image-preview");
               };
               const replay = make("div", null, "manual-flow-replay");
               replay.append(refine, captureLabel, replayHelp);
+              const address = executionUrl(destination);
+              const scan = reviewedPageText.get(address);
+              const earlier = segment.slice(0,index);
+              const navigationPending = earlier.some(item => item.action === "click" && elementForStep(item)?.linkDestinationFingerprint);
+              if (scan && !navigationPending && !step.region && !step.target && Date.now() - Date.parse(scan.at) < 15 * 60_000 && scan.texts.length) {
+                const initial = suggestionChoices(step, scan.texts.map(text => ({text})),
+                  "Discovery scan · " + address + " · " + new Date(scan.at).toLocaleTimeString());
+                initial.id = "manual-flow-scan-choices-" + step.id;
+                assertionActions.append(initial);
+              }
+              const refresh = observationButton("Scan for updated suggestions", () => void refineAssertion(step,index,destination,false,true));
+              refresh.setAttribute("aria-describedby", replayHelp.id);
+              replay.prepend(refresh);
               assertionActions.append(summary, replay);
             }
           }
@@ -11516,7 +11766,10 @@ const elementImageDialog = $("element-image-preview");
           const { urls } = await requestJSON("/api/discovery-elements/history", {
             method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
           });
-          history.replaceChildren(new Option("Choose a scanned page", ""), ...urls.map(address => new Option(address, address)));
+          const members = (suiteCatalogue.pageGroups ?? []).filter(group => !activeSuiteId ||
+            suiteCatalogue.groupAssignments?.some(link => link.groupId === group.id && link.suiteId === activeSuiteId));
+          const addresses = new Set([...urls, ...members.flatMap(group => group.urls)]);
+          history.replaceChildren(new Option("Choose a page", ""), ...Array.from(addresses, address => new Option(address, address)));
           syncHistory();
         } catch {
           $("manual-flow-history").title = "Previously scanned pages could not be read. Enter the page URL directly.";
@@ -11531,12 +11784,14 @@ const elementImageDialog = $("element-image-preview");
       }
       async function canReplaceDraft() {
         if (!dirty()) return true;
+        unsaved.querySelector('[value="copy"]').hidden = !draft?.id || !!draft.account;
+        unsaved.querySelector('[value="save"]').textContent = draft?.id ? "Replace original" : "Save changes";
         const choice = await new Promise(resolve => {
           unsaved.returnValue = "cancel";
           unsaved.addEventListener("close", () => resolve(unsaved.returnValue), { once: true });
           unsaved.showModal();
         });
-        if (choice === "save") return saveDraft();
+        if (choice === "save" || choice === "copy") return saveDraft(choice === "copy");
         if (choice === "cancel") status.textContent = "";
         return choice === "discard";
       }
@@ -11564,7 +11819,7 @@ const elementImageDialog = $("element-image-preview");
           url.value = result.url;
           syncHistory();
           adopt();
-          status.textContent = loaded.flows.length ? "Choose a saved flow or start a new flow." : "No saved flows for this page.";
+          status.textContent = selection.options.length > 1 ? "Choose a saved flow or start a new flow." : "No saved flows for this page.";
           return true;
         } catch (error) {
           if (epoch === recallEpoch) status.textContent = error.message || "Saved flows could not be loaded.";
@@ -11599,6 +11854,14 @@ const elementImageDialog = $("element-image-preview");
         void refreshFlowControls();
       };
       $("manual-flow-retry-controls").onclick = () => void refreshFlowControls();
+      async function refreshReviewedButton(message) {
+        await refreshFlowControls();
+        if (!controlsNeedRefresh) {
+          clearVerification();
+          status.textContent = message;
+          verify.focus();
+        }
+      }
       async function refreshFlowControls() {
         if (!loaded || currentAddress() !== loaded.url || verifying) return;
         controlsNeedRefresh = true;
@@ -11618,6 +11881,7 @@ const elementImageDialog = $("element-image-preview");
             const fresh = catalogs.get(source.url);
             source.elements = fresh.elements;
             source.elementRevision = fresh.elementRevision;
+            source.pageCompositions = fresh.pageCompositions;
             if (journey && source.revision !== fresh.revision) journey.entryStale = true;
             for (const page of pages) {
               const catalog = catalogs.get(page.catalog.url);
@@ -11627,7 +11891,10 @@ const elementImageDialog = $("element-image-preview");
             }
             for (const address of alternateCatalogs.keys()) alternateCatalogs.set(address, catalogs.get(address));
             controlsNeedRefresh = false;
-            status.textContent = draft ? "" : source.flows.length ? "Choose a saved flow or start a new flow." : "No saved flows for this page.";
+            showPendingReviews();
+            if (!draft) renderFlowChoices();
+            status.textContent = draft ? "" : source.flows.length || source.pageCompositions?.length
+              ? "Choose a saved flow or start a new flow." : "No saved flows for this page.";
             if (draft) await loadFlowAccounts();
           } catch (error) {
             throw new Error("Could not refresh saved controls. Choose Refresh saved controls to retry. " + error.message);
@@ -11690,13 +11957,40 @@ const elementImageDialog = $("element-image-preview");
         event.preventDefault();
         void loadPage(url.value.trim());
       };
+      document.addEventListener("refresh-page-flow-library", async () => {
+        const source = loaded;
+        if (!source) return;
+        try {
+          const refreshed = await post("recall", {url:source.url});
+          if (loaded !== source) return;
+          source.componentBindings = refreshed.componentBindings ?? [];
+          source.pageCompositions = refreshed.pageCompositions ?? [];
+          source.suiteFlows = refreshed.suiteFlows ?? [];
+          renderFlowChoices();
+          updateControls();
+        } catch {
+          if (loaded === source) status.textContent = "Could not refresh the saved flow list. Choose Create/Edit Flows to reload it.";
+        }
+      });
+      document.addEventListener("open-library-page-flow", async ({detail}) => {
+        if (await loadPage(detail.url)) {
+          selection.value = detail.id;
+          selection.dispatchEvent(new Event("change"));
+        }
+      });
       selection.onchange = () => {
         if (selection.disabled) return;
         const requested = loaded.flows.find(item => item.id === selection.value);
+        const composition = loaded.pageCompositions?.find(item => item.id === selection.value) ?? loaded.suiteFlows?.find(item => item.id === selection.value);
         selection.value = draft?.id ?? "";
-        if (!requested) return;
+        if (!requested && !composition) return;
         void change(async () => {
           if (!await canReplaceDraft()) return;
+          if (composition) {
+            adopt();
+            document.dispatchEvent(new CustomEvent("edit-group-flow",{detail:composition}));
+            return;
+          }
           const binding=loaded.componentBindings?.find(f=>f.sourceId===requested.id);
           if(binding) {
             document.dispatchEvent(new CustomEvent("edit-group-flow",{detail:binding}));
@@ -11725,6 +12019,35 @@ const elementImageDialog = $("element-image-preview");
         clearVerification();
         updateControls();
       };
+      document.addEventListener("page-flow-bound", ({detail}) => {
+        if (loaded?.url === detail.url && draft && draft.id === detail.sourceId) {
+          if (detail.sourceId) loaded.componentBindings = [...(loaded.componentBindings || []).filter(b => b.sourceId !== detail.sourceId), detail];
+          adopt();
+        }
+      });
+      document.addEventListener("page-composition-saved", ({detail}) => {
+        if (loaded?.url !== detail.anchorUrl) return;
+        loaded.pageCompositions = [...(loaded.pageCompositions ?? []).filter(item => item.id !== detail.id), detail];
+        if (detail.replacesDraft) adopt();
+        else renderFlowChoices();
+      });
+      function composeDraft(action) {
+        if (!draft || draft.account || !loaded || busy || verifying) return;
+        if (draft.id && dirty()) {
+          saveStatus.textContent = "Save the current changes before reusing this flow.";
+          saveStatus.focus();
+          return;
+        }
+        const pages = [{address: loaded.url, steps: draft.steps}, ...(activeJourney() ? destinations().map(page => ({
+          address:page.destination, steps:page.steps
+        })) : [])];
+        document.dispatchEvent(new CustomEvent("compose-page-flow", {detail:{
+          action, id:draft.id, title:name.value, pages:structuredClone(pages), suiteFlows:visibleSuiteFlows(),
+          revision:loaded.revision, journeyRevision:journey?.revision ?? 0, status:saveStatus
+        }}));
+      }
+      $("manual-flow-insert-flow").onclick = () => composeDraft("insert");
+      $("manual-flow-extract").onclick = () => composeDraft("extract");
       add.onclick = () => openStepComposer();
       function openStepComposer(sourceUrl) {
         if (add.disabled) return;
@@ -11807,9 +12130,11 @@ const elementImageDialog = $("element-image-preview");
         options.append(composer);
         picker.focus();
       }
-      save.onclick = async () => {
+      save.onclick = () => persistDraft(false);
+      $("manual-flow-copy").onclick = () => persistDraft(true);
+      async function persistDraft(copy) {
         saveStatus.textContent = "";
-        const saved = await change(saveDraft);
+        const saved = await change(() => saveDraft(copy));
         saveStatus.classList.toggle("error", !saved);
         saveStatus.classList.toggle("manual-flow-verification-issue", !saved);
         if (saved) {
@@ -11825,21 +12150,31 @@ const elementImageDialog = $("element-image-preview");
           saveStatus.textContent = "Could not save flow. " + (saveStatus.textContent || status.textContent);
           saveStatus.focus();
         }
-      };
-      async function saveDraft() {
-        if (!journey) return saveSourceDraft();
+      }
+      async function saveDraft(copy = false) {
+        if (!journey) return saveSourceDraft(status, copy);
         saveStatus.textContent = "";
         status.textContent = "";
         try {
           saveStatus.classList.add("error", "manual-flow-verification-issue");
-          if ((sourceDirty() || !draft.id) && !await saveSourceDraft(saveStatus)) return false;
+          if ((sourceDirty() || !draft.id || copy) && !await saveSourceDraft(saveStatus, copy)) return false;
+          if (copy) {
+            journey.revision = 0;
+            journey.savedState = undefined;
+          }
           const finalPage = lastDestination();
-          if (!finalPage.destination.trim()) {
-            if (journey.suspended && !finalPage.steps.length) {
-              journey = undefined;
-              render();
-              return true;
+          if (journey.suspended && destinations().some(page => destinationProblem(page))) {
+            if (journey.revision) {
+              await postJourney("removeDraft", { ...entrySelection(), expectedDraftRevision: journey.revision });
+              journey.revision = 0;
             }
+            journey.savedState = journeyState();
+            saveStatus.classList.remove("error", "manual-flow-verification-issue");
+            saveStatus.textContent = "Flow saved. Restore Switch page to edit the inactive destination.";
+            render();
+            return true;
+          }
+          if (!finalPage.destination.trim()) {
             saveStatus.textContent = "Page A is saved. Enter the expected destination to save the Switch page step.";
             return false;
           }
@@ -11861,7 +12196,7 @@ const elementImageDialog = $("element-image-preview");
           return false;
         }
       }
-      async function saveSourceDraft(feedback = status) {
+      async function saveSourceDraft(feedback = status, copy = false) {
         const missingSourceTarget = () => {
           const index = draft.steps.findIndex(step => step.elementId && !findElement(step.elementId));
           if (index < 0) return;
@@ -11888,10 +12223,10 @@ const elementImageDialog = $("element-image-preview");
           feedback.textContent = "Give the flow a name and at least one complete step. Enter text requires a value. Select option requires its exact label. Enter number requires a number. Legacy text checks require expected text.";
           return false;
         }
-        const editing = draft.id;
+        const editing = copy ? undefined : draft.id;
         let result;
         try {
-          result = await post("save", { url: loaded.url, expectedRevision: loaded.revision, ...draft });
+          result = await post("save", { url: loaded.url, expectedRevision: loaded.revision, ...draft, id: editing });
         } catch (error) {
           if (error.category !== "discovery-target-missing") throw error;
           const fresh = await post("recall", { url: loaded.url });
@@ -11957,6 +12292,7 @@ const elementImageDialog = $("element-image-preview");
           if (step.pageUrl) evidence.append(make("p", "Page · " + step.pageUrl, "muted"));
           if (step.transition) appendJourneyTransition(evidence, step.transition);
           if (step.reason) evidence.append(make("p", step.reason));
+          if (step.navigationReview) evidence.append(submitReviewControl(step.element,step.navigationReview,refreshReviewedButton));
           if (step.flowText) {
             const recordedScope = (definition?.region ? "Saved area · " : "") + step.flowText.scope;
             evidence.append(make("p", "Search scope · " + recordedScope, "manual-flow-search-scope manual-flow-result-scope"));

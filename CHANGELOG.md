@@ -2,6 +2,17 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.9] — Reusable flows and text verification
+
+Discovery → Flows can insert multiple saved flows beside ordinary steps, show their exact page and pinned revision, expand each subset independently and extract consecutive steps as a reusable flow. Copy and replacement are explicit. The experimental verification suggestions use reviewed page text. Accepting a suggestion sets the expected text.
+
+**Local POC use only.** Use trusted applications, fixtures, workspace imports and synthetic data. Keep the reviewer on loopback. Sensitive production data, untrusted imports, public hosting and security-critical testing are outside the supported use of this release.
+
+- The password-label caption correction was independently verified. Ordinary heading observation can still display text explicitly marked private.
+- Verify and approved runs can time out or fail intermittently. Search navigation and progressive Rescan can miss a destination or return partial observations with controls that cannot be saved. Capture or execution of longer flows, including the 50-step case, remains unreliable.
+- The locked runtime dependency Zod 3.25.76 has a high-severity availability advisory. The maintainer temporarily accepts this risk only within the local, trusted-input restrictions. [GitHub advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+- Before the scoped correction, 532 of 571 browser cases passed on first attempt. Of the 39 failures, 28 passed on recheck and 11 failed again. After the correction, typecheck, build and all 438 unit tests passed. The impact regression recorded 15 passes and 13 failures across 28 executions of 26 distinct browser cases. The representative modular journey passed Verify and approved execution. The maintainer accepted the recorded limitations and waived repeating the full suite for the reviewed change.
+
 ## [0.3.8] — Flow authoring and compatibility
 
 - Refine exact Find text assertions by reviewed area, with optional masked previews from the same observation.
