@@ -2,6 +2,8 @@
 
 Run `npm ci`, `npx playwright install chromium` and `npm run start:demo` using Node 22 in a clean checkout. Open http://127.0.0.1:3100/. Use the bundled practice site only.
 
+For the connection, transition and grouping workflow, see [Connect and group draft steps](visual-connections.md).
+
 ## Arrange a new test without saved assets
 
 1. Open **Discovery → Elements → New suite**. Name it `Project setup`, enter `http://127.0.0.1:3203/` and choose **Create suite**. No scan is needed.

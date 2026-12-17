@@ -332,6 +332,8 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
       const targets = pickerElements(url, ordinary).map((item, index) => ({
         id: item.id, name: item.name, type: item.type, actions: item.actions,
         targetIdentity: item.targetIdentity, availabilityNote: item.availabilityNote,
+        canTriggerTransition: !!item.canReuseAcrossPages && !item.crossOriginLink &&
+          ["button", "link"].includes(item.type) && item.actions.some(action => action.id === "click"),
         selectOptions: item.selectOptions, selector: ordinary[index].locator.selector,
       }));
       return { url, elementRevision: saved.revision, elements: targets };

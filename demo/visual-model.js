@@ -170,11 +170,12 @@ export function draftProblem(block, catalogue, previous, hasNext = false) {
 export function projectPath(blocks, expanded, startPage, catalogues = new Map()) {
   const nodes = [{ id: "start", kind: "Start", title: "Begin test", page: startPage }];
   let previous = startPage, number = 0;
-  for (const [index, block] of blocks.entries()) {
+  for (const block of blocks) {
     if (!block.view) {
       if (!palette.includes(block.kind)) throw Error("Unsupported draft node.");
       const { key: id, kind, page } = block;
-      const problem = draftProblem(block, catalogues.get(page), blocks[index - 1], index + 1 < blocks.length);
+      // An isolated preview has no draft adjacency. Live drafts use the graph.
+      const problem = draftProblem(block, catalogues.get(page));
       nodes.push({ id, kind, block, page, title: draftTitle(block),
         detail: problem || draftDetail(block), number: ++number, incomplete: !!problem });
       previous = kind === "Page transition" || kind === "Reusable flow" ? undefined : page;
@@ -252,11 +253,11 @@ export function autoLayout(nodes, insertionControls = false) {
   }));
 }
 
-export function connector(a, b) {
+export function connector(a, b, padding = 0) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const horizontal = Math.abs(dx) / cardWidth > Math.abs(dy) / cardHeight;
-  const x = horizontal ? Math.sign(dx) * cardWidth / 2 : 0;
-  const y = horizontal ? 0 : Math.sign(dy) * cardHeight / 2;
+  const x = horizontal ? Math.sign(dx) * (cardWidth / 2 + padding) : 0;
+  const y = horizontal ? 0 : Math.sign(dy) * (cardHeight / 2 + padding);
   const sx = a.x + cardWidth / 2 + x, sy = a.y + cardHeight / 2 + y;
   const ex = b.x + cardWidth / 2 - x, ey = b.y + cardHeight / 2 - y;
   const u = horizontal ? (ex - sx) / 2 : 0, v = horizontal ? 0 : (ey - sy) / 2;

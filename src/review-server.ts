@@ -294,12 +294,13 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const experimentalMemoryEnabled = false;", "const experimentalMemoryEnabled = " + experimentalMemory + ";")
     .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";")
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
-  const [builder, projection, properties, canvas] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-properties.js", "visual-builder.js"]
+  const [builder, ...modules] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-graph.js",
+    "visual-connections.js", "visual-properties.js", "visual-builder.js"]
     .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
   const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
     .replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript)
     .replace("<!-- visual-builder -->", () => builder)
-    .replace("/* visual-module */", () => [projection, properties, canvas].join("\n"));
+    .replace("/* visual-module */", () => modules.join("\n"));
   const savedDir = resolve(outputDir);
   const testSuites = createTestSuiteStore(savedDir, () => listApproved(true));
   const discoveryElements = createDiscoveryElementStore(savedDir);
@@ -1723,7 +1724,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               const source = insertionCopies.get(flow.id);
               return !source || !represented.has(source);
             });
-            json(res, 200, { flows: [...pageFlows, ...componentsToShow],
+            const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(), suiteId);
+            json(res, 200, { pages: membership.pages.map(page => page.url), flows: [...pageFlows, ...componentsToShow],
               credentialFlowsExcluded: choices.some(page => page.credentialFlowsExcluded) });
           } else if (flowTestAction === "choices" || flowTestAction === "draft" || flowTestAction === "inspect") {
             json(res, 200, await savedFlowTests[flowTestAction](body));

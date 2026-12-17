@@ -18,6 +18,11 @@ function loadTargets(page) {
     targetLoads.delete(page);
     for (const block of blocks) if (block.page === page && !block.view) updateCard(block);
     vb("target")?.populate();
+    if (draft && !graph.complete && !busy) {
+      refreshCandidates();
+      showCandidates();
+      drawPorts();
+    }
   });
 }
 
@@ -28,10 +33,10 @@ function updateCard(block) {
   card.querySelector("strong").textContent = title;
   card.title = title;
   if (block.view) return;
-  const i = blocks.indexOf(block);
-  const problem = draftProblem(block, catalogues.get(block.page), blocks[i - 1], i + 1 < blocks.length);
+  const problem = localProblem(block);
+  const issue = nodes.find(node => node.id === block.key)?.issue;
   card.dataset.incomplete = String(!!problem);
-  if (!breaks.has(block.key)) card.querySelector("small").textContent = problem || draftDetail(block);
+  if (card.getAttribute("aria-invalid") !== "true") card.querySelector("small").textContent = issue || problem || draftDetail(block);
   if (block.key === selected && vb("problem")) {
     vb("problem").textContent = problem;
     vb("problem").hidden = !problem;
@@ -47,10 +52,14 @@ function bindInput(field, key, property) {
     changed = true;
     blocks = replaceFields(blocks, key, { [property]: field.value });
     updateCard(currentBlock(key));
+    if (property === "description") {
+      showCandidates();
+      paintEdges();
+    }
   };
 }
 
-function configuration(node, panel, index) {
+function configuration(node, panel) {
   const { block, id } = node;
   const append = (title, control) => {
     const label = make("label", title);
@@ -100,7 +109,7 @@ function configuration(node, panel, index) {
     return;
   }
   const resetTarget = { target: undefined, action: undefined, value: undefined, timeoutMs: undefined, waitForNextMs: undefined };
-  const page = append("Associated page", make("select"));
+  const page = append(node.kind === "Page transition" ? "Source page" : "Associated page", make("select"));
   pageOptions(page, draft.suiteId, block.page);
   page.onchange = () => {
     const current = currentBlock(id);
@@ -169,8 +178,8 @@ function configuration(node, panel, index) {
       if (option) {
         const step = { ...block, id };
         const mount = make("div");
-        const hasNext = index + 1 < blocks.length;
-        const timing = createFlowStepTiming("vb")(step, node.number, {
+        const hasNext = hasFollowingStep(id);
+        const timing = createFlowStepTiming("vb")(step, node.number ?? "in fragment", {
           hasNext, canWait: hasNext || block.waitForNextMs !== undefined,
           changed() {
             remember();
@@ -220,14 +229,38 @@ function configuration(node, panel, index) {
     }
     if (kind === "find-text") choose("Scope", "scope", { "": "Choose scope", page: "Whole page", heading: "Visible heading" });
     if (kind === "assert-new-text") {
-      const prior = blocks[index - 1];
+      const prior = predecessor(id);
       const options = { "": "Choose preceding action" };
       if (prior?.kind === "Action" && prior.page === block.page) options[prior.key] = draftTitle(prior);
       choose("After action", "afterKey", options);
     }
     if (["assert-text", "find-text", "assert-new-text"].includes(kind) && !block.empty) input("Expected text", "expected", true);
   }
-  const problem = make("p", draftProblem(block, catalogues.get(block.page), blocks[index - 1], index + 1 < blocks.length), "vb-warning");
+  if (node.kind === "Page transition") {
+    choose("Transition type", "mode", { "": "Choose navigation", navigate: "Explicit navigation",
+      interaction: "After interaction" }, { trigger: undefined, windowMs: undefined });
+    const destination = append("Expected destination", make("select"));
+    pageOptions(destination, draft.suiteId, block.destination);
+    destination.onchange = () => editBlock(id, { destination: destination.value || undefined });
+    if (block.mode === "interaction") {
+      const previous = predecessor(id), pin = triggerPin(previous);
+      const choices = { "": "Choose preceding click" };
+      if (pin && previous.page === block.page) choices[pin] = draftTitle(previous) + " · " + previous.key;
+      if (block.trigger && block.trigger !== pin) choices[block.trigger] = "Unavailable · previous click changed";
+      const trigger = choose("Trigger action", "trigger", choices);
+      if (block.trigger && block.trigger !== pin) trigger.selectedOptions[0].disabled = true;
+      const window = append("Discovery observation window", make("select"));
+      window.add(new Option("Default", ""));
+      for (let n = 1; n <= 15; n++) window.add(new Option(n + (n === 1 ? " second" : " seconds"), String(1000 * n)));
+      window.value = block.windowMs ?? "";
+      window.onchange = () => editBlock(id, { windowMs: window.value ? Number(window.value) : undefined });
+      note("Review only. The preceding click must reach this exact destination. No extra navigation or runtime delay is added.");
+    } else if (block.mode === "navigate") {
+      note("Open the selected same-origin page directly. This draft does not visit the page.");
+    }
+    return;
+  }
+  const problem = make("p", localProblem(block), "vb-warning");
   problem.id = "vb-problem";
   problem.setAttribute("role", "status");
   problem.hidden = !problem.textContent;

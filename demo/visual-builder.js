@@ -12,7 +12,7 @@ const newKey = () => "item-" + ++serial;
 const canDiscard = () => !draft || confirm("Discard the unsaved graphical test? This cannot be undone.");
 
 function snapshot() {
-  return { draft, blocks, selected, expanded: new Set(expanded), breaks: new Set(breaks), moved: new Map(moved) };
+  return { draft, blocks, links, selected, grouping, closedVisits: new Set(closedVisits), reconnect: new Map(reconnect), expanded: new Set(expanded), breaks: new Set(breaks), moved: new Map(moved) };
 }
 
 function updateTools() {
@@ -21,7 +21,7 @@ function updateTools() {
   vb("paste").disabled = !clipboard;
   vb("cancel-insert").hidden = !insertBefore;
   vb("insertion").textContent = insertBefore ? insertBefore === "end" ? "Insert before End" :
-    "Insert before node " + (blocks.findIndex(b => b.key === insertBefore) + 1) : "Add at end";
+    "Insert before " + nameFor(insertBefore) : placement() ? "Add at end" : "Add unconnected";
 }
 
 function remember(before = snapshot()) {
@@ -33,7 +33,8 @@ function remember(before = snapshot()) {
 function restore(direction) {
   if (!draft || !(direction === "undo" ? history.canUndo : history.canRedo)) return;
   const state = history[direction](snapshot());
-  ({ draft, blocks, selected } = state);
+  ({ draft, blocks, selected, links, grouping, closedVisits, reconnect } = state);
+  vb("group").checked = grouping;
   expanded.clear();
   breaks.clear();
   moved.clear();
@@ -47,7 +48,7 @@ function restore(direction) {
 }
 
 function pageOptions(control, suiteId, current) {
-  const urls = suiteId ? projectedPages(suiteId).map(p => p.url) : [];
+  const urls = draft && draft.suiteId === suiteId ? [...draftPages()] : suiteId ? projectedPages(suiteId).map(p => p.url) : [];
   control.replaceChildren(new Option("Choose a page", ""), ...urls.map(url => new Option(url, url)));
   if (current && !urls.includes(current)) control.append(new Option("Unavailable · " + current, current));
   control.value = current ?? "";
@@ -91,6 +92,7 @@ vb("form").onsubmit = event => {
     clear();
     if (activeSuiteId !== suiteId) applyWorkspaceSuite(suiteId);
     selected = "start";
+    links = [{ from: "start", to: "end" }];
   }
   draft = next;
   settings.close();
@@ -98,12 +100,13 @@ vb("form").onsubmit = event => {
   draw(true);
 };
 
-function insertBlock(block, before = insertBefore) {
-  const index = before && before !== "end" ? blocks.findIndex(item => item.key === before) : blocks.length;
-  if (!draft || index < 0) return;
+function insertBlock(block, before = placement()) {
+  if (!draft) return;
+  if (before && !graph.prior.has(before)) return status("Choose an existing arrow or add unconnected.", true);
   remember();
   status("");
-  blocks = [...blocks.slice(0, index), block, ...blocks.slice(index)];
+  links = splitEdge(links, before, block.key);
+  blocks = [...blocks, block];
   selected = block.key;
   insertBefore = undefined;
   draw(true);
@@ -111,9 +114,8 @@ function insertBlock(block, before = insertBefore) {
 
 for (const kind of palette) {
   const add = button("+ " + kind, () => {
-    const index = insertBefore ? nodes.findIndex(n => n.id === insertBefore) : nodes.length - 1;
-    const previous = nodes[index - 1];
-    const page = previous?.destination ?? (previous?.kind === "Page transition" ? undefined : previous?.page);
+    const previous = items.get(graph.prior.get(placement()));
+    const page = pagesOf(previous).exit;
     insertBlock(draftSlot(kind, newKey(), kind === "Reusable flow" ? undefined : page));
   });
   add.setAttribute("aria-label", "Add " + kind.toLowerCase());
@@ -135,10 +137,9 @@ function editBlock(key, changes) {
 
 function manage(operation) {
   if (!draft) return;
-  const index = blocks.findIndex(b => b.key === selected);
-  const block = blocks[index];
+  const block = currentBlock(selected);
   if (operation === "paste" && clipboard) {
-    const before = insertBefore ?? (index >= 0 ? blocks[index + 1]?.key : selected === "start" ? blocks[0]?.key : undefined);
+    const before = insertBefore ?? (vb("detached").checked ? null : graph.next.get(selected) ?? placement());
     insertBlock({ ...clipboard, key: newKey() }, before);
   } else if (block) {
     if (operation === "copy") {
@@ -146,26 +147,32 @@ function manage(operation) {
       updateTools();
       status("Node copied within this draft.");
     } else if (operation === "duplicate") {
-      insertBlock({ ...block, key: newKey() }, blocks[index + 1]?.key ?? "end");
+      insertBlock({ ...block, key: newKey() }, graph.next.get(selected) ?? null);
     } else if (operation === "delete") {
       if (!confirm("Delete this node from the draft? Saved sources stay unchanged.")) return;
       remember();
       blocks = blocks.filter(item => item !== block);
-      expanded.delete(block.key);
-      breaks.delete(block.key);
-      selected = blocks[index]?.key ?? blocks.at(-1)?.key ?? "start";
+      links = removeVertex(links, selected);
+      expanded.delete(selected);
+      reconnect.delete(selected);
+      selected = graph.next.get(selected) ?? graph.prior.get(selected) ?? "start";
       insertBefore = undefined;
       draw(true);
     } else {
-      const next = reorder(blocks, selected, operation === "earlier" ? -1 : 1);
-      if (next === blocks) return;
+      const next = swapNeighbour(graph, links, selected, operation === "earlier");
+      if (next === links) return;
       remember();
-      blocks = next;
+      links = next;
       insertBefore = undefined;
       draw(true);
     }
   }
 }
+
+vb("detached").onchange = () => pickInsertion();
+vb("suggest").onchange = () => draw();
+vb("group").onchange = () => { grouping = vb("group").checked; draw(true); };
+vb("cancel-link").onclick = cancelConnection;
 
 vb("undo").onclick = () => restore("undo");
 vb("redo").onclick = () => restore("redo");
@@ -176,7 +183,9 @@ document.addEventListener("keydown", event => {
       event.isComposing || event.target.isContentEditable || event.target.closest("input,textarea,select,dialog") ||
       window.getSelection()?.toString()) return;
   const ctrl = event.ctrlKey || event.metaKey, key = event.key.toLowerCase();
-  if (ctrl && key === "z") restore(event.shiftKey ? "redo" : "undo");
+  if (key === "escape" && connecting) cancelConnection();
+  else if (key === "delete" && chosenEdge) cutLink(chosenEdge);
+  else if (ctrl && key === "z") restore(event.shiftKey ? "redo" : "undo");
   else if (ctrl && !event.shiftKey && key === "c") manage("copy");
   else if (ctrl && !event.shiftKey && key === "v") manage("paste");
   else if (!ctrl && key === "delete") manage("delete");
@@ -288,6 +297,7 @@ async function refresh() {
   try {
     const result = await postSavedFlowTest("suite-choices", { suiteId: suite });
     if (token !== generation) return;
+    pageSet = new Set(result.pages);
     const tests = suiteCatalogue.suites.find(s => s.id === suite)?.tests ?? [];
     library = [
       ...result.flows.map(flow => ({ type: "Saved flows", flow, label: flow.name, url: flow.url })),
@@ -301,7 +311,7 @@ async function refresh() {
     vb("prompt").textContent = "Suite library unavailable. Refresh the library to retry.";
     status(error.message, true);
   } finally {
-    if (token === generation) { busy = false; renderLibrary(); }
+    if (token === generation) { busy = false; renderLibrary(); if (draft) draw(); }
   }
 }
 
@@ -318,7 +328,7 @@ async function inspect(flow) {
 async function openItem({ test, flow }, targetKey) {
   if (busy || suite !== activeSuiteId) return;
   const currentDraft = draft, currentBlocks = blocks;
-  const before = insertBefore;
+  const before = draft ? placement() : undefined, currentLinks = links;
   const replace = test || blocks[0]?.approved;
   if (replace && !draft && blocks.length && !confirm("Replace this canvas? Saved tests and flows stay unchanged.")) return;
   const token = ++generation;
@@ -328,7 +338,7 @@ async function openItem({ test, flow }, targetKey) {
   try {
     const view = flow ? await inspect(flow) : await requestJSON("/api/tests/" + encodeURIComponent(test.id));
     if (token !== generation || suite !== activeSuiteId) return;
-    if (currentDraft !== draft || currentBlocks !== blocks) {
+    if (currentDraft !== draft || currentBlocks !== blocks || currentLinks !== links) {
       status("The canvas changed during loading. Choose the item again.", true);
       return;
     }
@@ -367,6 +377,7 @@ async function openItem({ test, flow }, targetKey) {
 }
 
 function clear() {
+  clearGraph();
   catalogues.clear();
   targetLoads.clear();
   if (busy) ++generation;
@@ -394,12 +405,11 @@ const help = {
 
 function editingControls(node, panel) {
   const { block } = node;
-  const index = blocks.indexOf(block);
-  configuration(node, panel, index);
+  configuration(node, panel);
   const tools = make("div", null, "vb-tools");
   for (const [id, text] of [["earlier", "Move earlier"], ["later", "Move later"], ["copy", "Copy"], ["duplicate", "Duplicate"], ["delete", "Delete node"]]) {
     const control = button(text, () => manage(id));
-    control.disabled = id === "earlier" && index === 0 || id === "later" && index === blocks.length - 1;
+    control.disabled = id === "earlier" && !predecessor(node.id) || id === "later" && !currentBlock(graph.next.get(node.id));
     if (id === "delete") control.classList.add("vb-delete");
     tools.append(control);
   }
@@ -413,6 +423,17 @@ function properties(node) {
   panel.replaceChildren(make("h3", "Properties"));
   if (!node) {
     panel.append(make("p", "Select a node to inspect its configuration. Arrows show the saved order.", "muted"));
+    return;
+  }
+  if (node.issue) panel.append(make("p", node.issue, "vb-warning"));
+  if (node.visit) {
+    panel.append(make("h4", node.label.slice(2)), make("p", node.title), make("p", node.detail),
+      make("p", "Visit boundaries are display only. Turn off grouping to edit connections.", "muted"));
+    if (node.visit.rows.length) panel.append(button(node.closed ? "Expand visit" : "Collapse visit", () => {
+        if (node.closed) closedVisits.delete(node.id);
+        else closedVisits.add(node.id);
+        draw(true);
+      }));
     return;
   }
   const { step, source, block } = node;
@@ -481,7 +502,13 @@ function properties(node) {
       draw(true);
     }));
   }
-  if (node.kind === "End" || ((editable || node.kind === "Reusable flow") && !node.issue)) {
+  if (draft && items.has(node.id)) {
+    const from = graph.prior.get(node.id), to = graph.next.get(node.id);
+    if (from) panel.append(button("Disconnect incoming arrow", () => cutLink({ from, to: node.id })));
+    else if (reconnect.has(node.id) && !linkError(reconnect.get(node.id)))
+      panel.append(button("Reconnect", () => commitLink(reconnect.get(node.id))));
+    if (to) panel.append(button("Select outgoing arrow", () => inspectEdge({ from: node.id, to })));
+  } else if (!draft && (node.kind === "End" || (node.kind === "Reusable flow" && !node.issue))) {
     panel.append(button(breaks.has(node.id) ? "Reconnect" : "Disconnect incoming arrow", () => {
       remember();
       insertBefore = undefined;
@@ -493,6 +520,8 @@ function properties(node) {
 }
 
 function select(id) {
+  chosenEdge = undefined;
+  for (const path of vb("edges").children) path.removeAttribute("aria-pressed");
   selected = id;
   for (const card of cards.children) card.setAttribute("aria-pressed", String(card.dataset.id === id));
   const node = nodes.find(node => node.id === id);
@@ -502,23 +531,40 @@ function select(id) {
 
 function paintEdges() {
   vb("inserts").replaceChildren();
-  vb("edges").replaceChildren(...edges.map(({ from, to }) => {
-    if (draft && (to === "end" || blocks.some(b => b.key === to))) {
+  vb("edges").replaceChildren(...edges.map(({ from, to, edge }) => {
+    if (edge && !grouping) {
       const a = positions.get(from), b = positions.get(to);
-      const plus = button("+", () => pickInsertion(insertBefore === to ? undefined : to));
+      const plus = button("+", () => pickInsertion(insertBefore === edge.to ? undefined : edge.to));
       plus.className = "vb-insert";
-      plus.dataset.before = to;
-      plus.setAttribute("aria-label", to === "end" ? "Insert before End" :
-        "Insert before node " + (blocks.findIndex(item => item.key === to) + 1));
-      plus.setAttribute("aria-pressed", String(insertBefore === to));
-      plus.style.left = (a.x + b.x + cardWidth) / 2 + "px";
-      plus.style.top = (a.y + b.y + cardHeight) / 2 + "px";
+      plus.dataset.before = edge.to;
+      plus.setAttribute("aria-label", edge.to === "end" ? "Insert before End" :
+        graph.complete ? "Insert before node " + slotNumber(edge.to) : "Insert before " + nameFor(edge.to));
+      plus.setAttribute("aria-pressed", String(insertBefore === edge.to));
+      const horizontal = Math.abs(b.x - a.x) / cardWidth > Math.abs(b.y - a.y) / cardHeight;
+      plus.style.left = (a.x + b.x + cardWidth) / 2 + (horizontal ? 0 : 28) + "px";
+      plus.style.top = (a.y + b.y + cardHeight) / 2 + (horizontal ? 28 : 0) + "px";
       vb("inserts").append(plus);
     }
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", connector(positions.get(from), positions.get(to)));
+    path.setAttribute("d", connector(positions.get(from), positions.get(to), edge && !grouping ? 11 : 0));
+    if (edge) {
+      path.dataset.from = edge.from;
+      path.dataset.to = edge.to;
+      path.setAttribute("role", "button");
+      path.setAttribute("tabindex", "0");
+      path.setAttribute("aria-label", "Connection " + edgeName(edge));
+      path.onclick = () => inspectEdge(edge);
+      path.onkeydown = event => {
+        if (["Enter", " ", "Delete"].includes(event.key)) {
+          event.preventDefault();
+          if (event.key === "Delete") cutLink(edge);
+          else inspectEdge(edge);
+        }
+      };
+    } else if (draft) path.dataset.preview = "true";
     return path;
   }));
+  drawPorts();
 }
 
 function place(card) {
@@ -527,14 +573,23 @@ function place(card) {
 }
 
 function draw(layout = false) {
-  drag = undefined;
-  nodes = draft || blocks.length ? projectPath(blocks, expanded, draft?.page, catalogues) : [];
-  edges = connections(nodes, breaks);
-  const problem = nodes.length && pathProblem(nodes, edges);
+  drag = chosenEdge = connecting = linkDrag = undefined;
+  vb("wire").removeAttribute("d");
+  let problem;
+  if (draft) {
+    ({ shown: nodes, arrows: edges, problem } = visibleDraft());
+    showCandidates();
+  } else {
+    nodes = blocks.length ? projectPath(blocks, expanded) : [];
+    edges = connections(nodes, breaks);
+    problem = nodes.length && pathProblem(nodes, edges);
+    vb("candidates").replaceChildren();
+  }
+  vb("connect").hidden = !draft;
   vb("empty").hidden = !!nodes.length;
   vb("path").dataset.error = String(!!problem);
   vb("path").textContent = !nodes.length ? "" : problem || (draft ?
-    "Draft only · " + blocks.length + " nodes · No save or execution" : "Connected preview · No save or execution");
+    "Draft only · " + blocks.length + (blocks.length === 1 ? " node" : " nodes") + " · No save or execution" : "Connected preview · No save or execution");
   vb("title").textContent = draft?.name ?? (blocks.length === 1 ? blocks[0].view.definition.title : "Test canvas");
   vb("details").hidden = vb("author").hidden = vb("summary").hidden = !draft;
   if (draft) {
@@ -544,7 +599,7 @@ function draw(layout = false) {
   for (const key of ["layout", "fit", "clear", "in", "out"]) vb(key).disabled = !nodes.length;
   if (layout) {
     positions = autoLayout(nodes, !!draft);
-    for (const node of nodes) if (moved.has(node.id)) positions.set(node.id, moved.get(node.id));
+    if (!grouping) for (const node of nodes) if (moved.has(node.id)) positions.set(node.id, moved.get(node.id));
   }
   cards.replaceChildren(...nodes.map(node => {
     const card = button("", () => select(node.id));
@@ -554,12 +609,16 @@ function draw(layout = false) {
     card.dataset.incomplete = String(!!node.incomplete);
     card.style.width = cardWidth + "px";
     card.style.height = cardHeight + "px";
-    const broken = node.issue || breaks.has(node.id);
+    const broken = draft ? !grouping && items.has(node.id) &&
+      ((node.id !== "start" && !graph.prior.has(node.id)) || (node.id !== "end" && !graph.next.has(node.id))) :
+      node.issue || breaks.has(node.id);
+    if (node.visitLabel) card.dataset.visit = node.visitLabel;
+    if (node.issue) card.dataset.alert = "true";
     card.setAttribute("aria-invalid", String(!!broken));
-    const label = node.kind + (node.number ? " · " + node.number : "");
-    const hint = node.kind === "Reusable flow" && node.block.view ? (expanded.has(node.id) ? "− " : "+ ") : "";
+    const label = node.label ?? ((node.visitLabel ? node.visitLabel + " · " : "") + node.kind + (node.number ? " · " + node.number : ""));
+    const hint = node.kind === "Reusable flow" && node.block?.view ? (expanded.has(node.id) ? "− " : "+ ") : "";
     let caption = node.title, detail = node.detail ?? node.page ?? "Preview";
-    if (node.kind === "Page transition" && node.destination) {
+    if (node.kind === "Page transition" && node.destination && node.block?.view) {
       try {
         const url = new URL(node.destination);
         caption = url.pathname + url.search + url.hash;
@@ -569,8 +628,8 @@ function draw(layout = false) {
       caption = node.source.action + " · " + node.source.element;
     }
     card.append(make("span", hint + label), make("strong", caption),
-      make("small", broken ? "Disconnected" : detail));
-    card.title = [label, node.title, node.detail].filter(Boolean).join(" · ");
+      make("small", broken ? "Disconnected" : node.visit ? detail : node.issue || detail));
+    card.title = [label, node.title, node.detail, node.issue].filter(Boolean).join(" · ");
     card.onfocus = () => select(node.id);
     if (hint) card.ondblclick = () => vb("properties").querySelector(".vb-expand").click();
     place(card);
@@ -592,7 +651,8 @@ function fit() {
   const xs = nodes.map(n => positions.get(n.id).x), ys = nodes.map(n => positions.get(n.id).y);
   const left = Math.min(...xs), top = Math.min(...ys);
   const width = Math.max(...xs) + cardWidth - left, height = Math.max(...ys) + cardHeight - top;
-  scale = Math.min(1, Math.max(1, canvas.clientWidth - 48) / width, Math.max(1, canvas.clientHeight - 48) / height);
+  const gutter = draft ? 76 : 48;
+  scale = Math.min(1, Math.max(1, canvas.clientWidth - gutter) / width, Math.max(1, canvas.clientHeight - gutter) / height);
   pan = { x: (canvas.clientWidth - width * scale) / 2 - left * scale,
     y: (canvas.clientHeight - height * scale) / 2 - top * scale };
   transform();
@@ -608,7 +668,7 @@ function zoom(factor, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
 function move(card, origin, dx, dy) {
   if (card) {
     positions.set(card.dataset.id, { x: origin.x + dx / scale, y: origin.y + dy / scale });
-    moved.set(card.dataset.id, positions.get(card.dataset.id));
+    if (!grouping) moved.set(card.dataset.id, positions.get(card.dataset.id));
     place(card);
     paintEdges();
   } else {
@@ -618,7 +678,7 @@ function move(card, origin, dx, dy) {
 }
 
 canvas.onpointerdown = event => {
-  if (event.button || !event.isPrimary || !nodes.length || event.target.closest(".vb-insert")) return;
+  if (event.button || !event.isPrimary || !nodes.length || event.target.closest(".vb-insert,.vb-port,path[role=button]")) return;
   const card = event.target.closest(".vb-node");
   (card ?? canvas).setPointerCapture(event.pointerId);
   if (card) select(card.dataset.id);
@@ -657,7 +717,7 @@ vb("toggle").onclick = () => {
   fit();
 };
 vb("fit").onclick = fit;
-vb("layout").onclick = () => { if (moved.size) remember(); moved.clear(); draw(true); };
+vb("layout").onclick = () => { if (!grouping && moved.size) { remember(); moved.clear(); } draw(true); };
 vb("in").onclick = () => zoom(1.2);
 vb("out").onclick = () => zoom(1 / 1.2);
 vb("clear").onclick = () => {

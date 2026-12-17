@@ -78,6 +78,25 @@
       #vb-properties { border-top:1px solid var(--ui-border); }
       #vb-canvas { height:420px; }
     }
+    #vb-connect:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:6px 12px; font-size:13px; border-bottom:1px solid var(--ui-border); }
+    #vb-connect label { display:flex; align-items:center; gap:6px; margin:0; font-size:13px; }
+    #vb-connect input { margin:0; }
+    #vb-instruction { flex:1; min-width:14rem; color:var(--ui-muted); }
+    #vb-edges path[role=button] { cursor:pointer; pointer-events:stroke; }
+    #vb-edges path[role=button]:is(:focus-visible,:hover,[aria-pressed=true]) { stroke-width:4; stroke:var(--ui-success); outline:none; }
+    #vb-edges path[data-preview=true] { stroke:var(--ui-muted); }
+    #vb-proposals { color:var(--ui-warning); pointer-events:none; }
+    #visual-builder .vb-port { position:absolute; display:grid; place-items:center; min-height:22px; width:22px; height:22px; border-radius:50%; padding:0; border:2px solid var(--ui-primary); background:var(--ui-surface); color:var(--ui-primary); z-index:3; font-size:14px; line-height:1; }
+    #visual-builder .vb-port[data-side=out] { background:var(--ui-primary); color:var(--ui-on-primary); }
+    #visual-builder .vb-port[data-active=true] { outline:3px solid var(--ui-success); outline-offset:2px; }
+    #visual-builder .vb-port[data-incompatible=true] { outline-color:var(--ui-warning); }
+    #visual-builder .vb-node[data-kind="Page visit"] { --tone:var(--ui-primary); border:2px solid var(--tone); background:var(--ui-accent-surface); }
+    #visual-builder .vb-node[data-visit] { border-left-color:var(--ui-primary); }
+    #vb-candidates section { border:1px dashed var(--ui-warning); border-radius:8px; padding:9px; margin:10px 0; }
+    #vb-candidates section p { margin:4px 0; }
+    #vb-candidates:empty { display:none; }
+    #vb-candidates button { margin:4px 5px 0 0; }
+    #visual-builder .vb-node[data-alert=true] { border-top:2px solid var(--ui-warning); }
   </style>
   <div class="vb-bar">
     <button id="vb-new" type="button">New Test</button>
@@ -115,9 +134,17 @@
     <button class="secondary" id="vb-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
     <button class="secondary" id="vb-paste" title="Paste node (Ctrl+V)">Paste</button>
   </div>
+  <div id="vb-connect" hidden>
+    <label><input type="checkbox" id="vb-detached">Add unconnected</label>
+    <label><input type="checkbox" id="vb-suggest" checked>Suggest connections</label>
+    <label><input type="checkbox" id="vb-group">Group by page</label>
+    <span id="vb-instruction" role="status"></span>
+    <button class="secondary" id="vb-cancel-link" hidden>Cancel connection</button>
+  </div>
   <div class="vb-grid">
     <aside id="vb-library" aria-label="Suite library">
       <div id="vb-summary" hidden></div>
+      <div id="vb-candidates"></div>
       <h3>Suite library</h3>
       <input type="search" id="vb-search" aria-label="Search suite library" placeholder="Search by name or URL">
       <button id="vb-refresh" class="secondary">Refresh library</button>
@@ -126,14 +153,17 @@
     <div id="vb-canvas" tabindex="0" role="region" aria-label="Test canvas" aria-describedby="vb-help">
       <div id="vb-empty"><h3>Build a path</h3><p class="muted" id="vb-prompt"></p></div>
       <div id="vb-world">
-        <svg width="1" height="1" aria-hidden="true">
-          <defs><marker id="vb-arrow" markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto">
+        <svg width="1" height="1" aria-label="Canvas connections">
+          <defs><marker id="vb-arrow" markerWidth="5" markerHeight="5" refX="7" refY="3.5" viewBox="0 0 7 7" orient="auto">
             <path d="M0 0 L7 3.5 L0 7 Z" fill="currentColor"/>
           </marker></defs>
-          <g id="vb-edges" fill="none" stroke="currentColor" stroke-width="2" marker-end="url(#vb-arrow)"></g>
+          <g id="vb-proposals" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#vb-arrow)"></g>
+          <path id="vb-wire" stroke="currentColor" stroke-width="3" pointer-events="none" fill="none"/>
+          <g id="vb-edges" fill="none" stroke="currentColor" stroke-width="3" marker-end="url(#vb-arrow)"></g>
         </svg>
         <div id="vb-cards"></div>
         <div id="vb-inserts"></div>
+        <div id="vb-ports"></div>
       </div>
     </div>
     <aside id="vb-properties" aria-label="Node properties"></aside>

@@ -4,7 +4,9 @@
 
 On the development branch, open **Discovery → Visual Test Builder (Experimental)**. Choose **New Test** inside the builder to arrange a temporary draft, or inspect existing flows and approved tests from a named suite. Drag cards to change the layout. Use **Move earlier** and **Move later** to change draft order. The draft stays in this tab and cannot be saved or run yet. Use the regular Flows and New Test screens for executable tests. [Try the builder](docs/manual-testing/visual-builder.md)
 
-Use **Properties** to choose a saved control and interaction, set maximum waits, enter an explicit assertion or inspect and replace a pinned flow. Count zero requires no matches. An empty text expectation needs explicit selection. Use **Elements** to review temporary images before leaving the scan. Credential-backed flows and transition authoring remain outside this preview.
+Use **Properties** to choose a saved control and interaction, set maximum waits, enter an explicit assertion or inspect and replace a pinned flow. Count zero requires no matches. An empty text expectation needs explicit selection. Use **Elements** to review temporary images before leaving the scan. Credential-backed flows remain excluded.
+
+Connect draft cards by dragging from an output to an input or selecting both ports with the keyboard. Solid arrows determine the path. Dashed suggestions require acceptance. Choose **Group by page** to inspect repeated visits. A page transition can describe direct navigation or the destination expected from a preceding click. Review actual click outcomes separately in Flows. [Try connections and page visits](docs/manual-testing/visual-connections.md)
 
 I started TestLattice as an experiment in AI-assisted software testing. As it developed, I became more interested in the parts that could work reliably without AI: discovering controls, building reusable flows and checking explicit expectations against a real browser.
 
