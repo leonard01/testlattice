@@ -13,7 +13,7 @@ export function fingerprint() {
   const paths = ["package.json","package-lock.json","playwright.config.ts","scripts/qa-run-batch.mjs",
     "scripts/qa-cases.mjs","scripts/qa-progress-reporter.mjs","scripts/qa-inventory.mjs","scripts/qa-readiness.mjs",
     "scripts/qa-browser-guard.mjs","scripts/qa-smoke.mjs","scripts/run-regression.mjs","scripts/test-profile.mjs",
-    "scripts/regression-history.mjs",".github/workflows/public-release-regression.yml"];
+    "scripts/regression-history.mjs","scripts/qa-reconciliation.mjs",".github/workflows/public-release-regression.yml"];
   return Object.fromEntries(paths.map(path=>[path,digest(readFileSync(path.startsWith(".github/") && !existsSync(path) ? "release/public/public-release-regression.yml" : path))]));
 }
 export function checkoutPin(inventory,profile) {
@@ -26,7 +26,7 @@ export function checkoutPin(inventory,profile) {
 }
 const sha = value => typeof value==="string" && /^[a-f0-9]{40}$/.test(value) && !/^0+$/.test(value);
 const evidence = value => typeof value==="string" && /^https:\/\/github\.com\/leonard01\/testlattice(?:-development)?\/(?:issues|actions\/runs|blob|commit|pull)\/[^\s]+$/.test(value);
-export function checkRecord(record, pin, hosted=false) {
+export function checkRecord(record, pin, hosted=false, operation="initial") {
   if (record?.schemaVersion!==1 || !sha(record.privateSha) || !sha(record.publicSha) || !sha(record.publicTree))
     throw Error("Missing candidate and public export pins");
   if (hosted ? record.publicSha!==pin.commit || record.publicTree!==pin.tree : record.privateSha!==pin.commit)
@@ -39,7 +39,7 @@ export function checkRecord(record, pin, hosted=false) {
     if (item?.status!=="accepted" || !evidence(item.evidence)) throw Error("Incomplete release gate "+gate);
   }
   const approval=record.approval;
-  if (approval?.fullRegression!==true || approval.maintainer!=="leonard01" ||
+  if (!(operation==="reconcile" ? approval?.reconciliation===true && approval.fullRegression===false : approval?.fullRegression===true && approval.reconciliation!==true) || approval.maintainer!=="leonard01" ||
       approval.commit!==pin.commit || !evidence(approval.evidence))
     throw Error("Explicit candidate-bound maintainer approval required");
   return true;
