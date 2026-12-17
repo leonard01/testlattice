@@ -9,7 +9,7 @@ let library = [], suite, generation = 0, serial = 0, busy = false;
 let draft, history = editHistory(), clipboard, insertBefore, editingDetails = false;
 const settings = vb("settings");
 const newKey = () => "item-" + ++serial;
-const canDiscard = () => !draft || confirm("Discard the unsaved graphical test? This cannot be undone.");
+const canDiscard = () => !dirty || confirm("Discard the unsaved graphical test? This cannot be undone.");
 
 function snapshot() {
   return { draft, blocks, links, selected, grouping, closedVisits: new Set(closedVisits), reconnect: new Map(reconnect), expanded: new Set(expanded), breaks: new Set(breaks), moved: new Map(moved) };
@@ -171,7 +171,7 @@ function manage(operation) {
 
 vb("detached").onchange = () => pickInsertion();
 vb("suggest").onchange = () => draw();
-vb("group").onchange = () => { grouping = vb("group").checked; draw(true); };
+vb("group").onchange = () => { remember(); grouping = vb("group").checked; draw(true); };
 vb("cancel-link").onclick = cancelConnection;
 
 vb("undo").onclick = () => restore("undo");
@@ -179,7 +179,7 @@ vb("redo").onclick = () => restore("redo");
 vb("paste").onclick = () => manage("paste");
 vb("cancel-insert").onclick = () => pickInsertion();
 document.addEventListener("keydown", event => {
-  if (!draft || !vb("author").getClientRects().length || event.defaultPrevented || event.altKey ||
+  if (pendingVisual || !draft || !vb("author").getClientRects().length || event.defaultPrevented || event.altKey ||
       event.isComposing || event.target.isContentEditable || event.target.closest("input,textarea,select,dialog") ||
       window.getSelection()?.toString()) return;
   const ctrl = event.ctrlKey || event.metaKey, key = event.key.toLowerCase();
@@ -194,7 +194,7 @@ document.addEventListener("keydown", event => {
 });
 
 window.addEventListener("beforeunload", event => {
-  if (draft) { event.preventDefault(); event.returnValue = ""; }
+  if (dirty) { event.preventDefault(); event.returnValue = ""; }
 });
 
 // Keep drafts bound to their original suite. A workspace change elsewhere
@@ -241,11 +241,13 @@ function populateFlowPicker(picker) {
 }
 
 function renderLibrary() {
+  showRecords();
   if (vb("source")) populateFlowPicker(vb("source"));
   const options = vb("options");
   options.replaceChildren();
   const search = vb("search").value.trim().toLowerCase();
   for (const type of ["Saved flows", "Approved tests"]) {
+    if (vb("filter").value && (type !== "Approved tests" || vb("filter").value !== "Approved")) continue;
     const entries = library.filter(item => item.type === type &&
       (item.label + " " + item.url).toLowerCase().includes(search));
     if (!entries.length) continue;
@@ -253,6 +255,7 @@ function renderLibrary() {
     for (const item of entries) {
       const control = button((item.flow ? "+ " : "Open · ") + item.label, () => openItem(item));
       control.title = item.url;
+      if (item.test) control.append(make("small", "Read-only · edit in the standard editor"));
       control.disabled = busy;
       control.append(make("small", item.url));
       options.append(control);
@@ -298,6 +301,7 @@ async function refresh() {
     const result = await postSavedFlowTest("suite-choices", { suiteId: suite });
     if (token !== generation) return;
     pageSet = new Set(result.pages);
+    records = result.visual ?? [];
     const tests = suiteCatalogue.suites.find(s => s.id === suite)?.tests ?? [];
     library = [
       ...result.flows.map(flow => ({ type: "Saved flows", flow, label: flow.name, url: flow.url })),
@@ -367,7 +371,7 @@ async function openItem({ test, flow }, targetKey) {
     blocks = next;
     if (test && view.flowSource) expanded.add(block.key);
     selected = block.key;
-    status("");
+    status(test ? "Read-only inspection. Standard definitions cannot be edited graphically." : "");
     draw(true);
   } catch (error) {
     if (token === generation) status(error.message + " Refresh the library or review the source.", true);
@@ -377,6 +381,7 @@ async function openItem({ test, flow }, targetKey) {
 }
 
 function clear() {
+  resetWorking();
   clearGraph();
   catalogues.clear();
   targetLoads.clear();
@@ -430,6 +435,7 @@ function properties(node) {
     panel.append(make("h4", node.label.slice(2)), make("p", node.title), make("p", node.detail),
       make("p", "Visit boundaries are display only. Turn off grouping to edit connections.", "muted"));
     if (node.visit.rows.length) panel.append(button(node.closed ? "Expand visit" : "Collapse visit", () => {
+        remember();
         if (node.closed) closedVisits.delete(node.id);
         else closedVisits.add(node.id);
         draw(true);
@@ -440,6 +446,7 @@ function properties(node) {
   const action = step?.action, flow = block?.view?.flowSource;
   const editable = draft && node.id === block?.key;
   if (editable) editingControls(node, panel);
+  if (editable && block.reference) dependencyPanel(block, panel);
   const list = make("dl");
   function field(label, value) {
     if (value !== undefined && value !== null) list.append(make("dt", label), make("dd", value));
@@ -589,7 +596,8 @@ function draw(layout = false) {
   vb("empty").hidden = !!nodes.length;
   vb("path").dataset.error = String(!!problem);
   vb("path").textContent = !nodes.length ? "" : problem || (draft ?
-    "Draft only · " + blocks.length + (blocks.length === 1 ? " node" : " nodes") + " · No save or execution" : "Connected preview · No save or execution");
+    "Draft only · " + blocks.length + (blocks.length === 1 ? " node" : " nodes") + " · No execution" : "Connected preview · No execution");
+  syncWorking();
   vb("title").textContent = draft?.name ?? (blocks.length === 1 ? blocks[0].view.definition.title : "Test canvas");
   vb("details").hidden = vb("author").hidden = vb("summary").hidden = !draft;
   if (draft) {
@@ -669,6 +677,7 @@ function move(card, origin, dx, dy) {
   if (card) {
     positions.set(card.dataset.id, { x: origin.x + dx / scale, y: origin.y + dy / scale });
     if (!grouping) moved.set(card.dataset.id, positions.get(card.dataset.id));
+    syncWorking();
     place(card);
     paintEdges();
   } else {
@@ -727,6 +736,7 @@ vb("clear").onclick = () => {
 };
 vb("refresh").onclick = refresh;
 vb("search").oninput = renderLibrary;
+initPersistence();
 document.addEventListener("open-visual-builder", refresh);
 document.addEventListener("flow-suite-context", () => {
   if (suite !== activeSuiteId && !document.getElementById("visual-builder").hidden) refresh();

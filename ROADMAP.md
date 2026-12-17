@@ -10,7 +10,7 @@ Multi-domain suites, reusable flows, reviewed shared controls and page transitio
 
 ## Next — v0.4.0 graphical builder
 
-The development preview supports temporary drafts with page-specific saved controls, explicit verification settings, maximum waits and pinned reusable flows. The canvas now supports manual connections, optional suggestions, page transition configuration and collapsible page visits. Edits stay in the tab. Saving, approval and execution from the canvas remain ahead.
+The development preview supports graphical drafts with page-specific controls, explicit verification settings, maximum waits and pinned flows. Authors can connect cards, group visits, save unfinished work, recover browser edits and review individual dependency updates. Separate validation and approval create inspection-only revisions. Standalone click destinations still need review in Flows. Broader validation guidance, cross-editor editing and graphical execution remain ahead. [Try the persistence checklist](docs/manual-testing/visual-persistence.md)
 
 A free-form canvas with automatic layout, individual steps and expandable reusable flows, and a properties panel. Both editors should use the same underlying definitions and execution engine. Basic conditional branching is planned as a proof of concept. Verify should show lightweight transient results; formal approved runs should retain detailed results and history.
 

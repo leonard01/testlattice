@@ -145,6 +145,12 @@ export function createSavedFlowTests(root: string, flows: ReturnType<typeof crea
   }
 
   return {
+    async visualSource(input: unknown) {
+      const { snapshot, observationWindows } = await readSelection(input);
+      const pages = [snapshot.flow, ...journeyPages(snapshot.journey)];
+      requireExternalBoundaries(pages);
+      return { pages, observationWindows };
+    },
     async inspect(input: unknown) {
       const { title, snapshot, observationWindows, journeyRevision } = await readSelection(input);
       requireExternalBoundaries([snapshot.flow, ...journeyPages(snapshot.journey)]);

@@ -61,6 +61,15 @@
     #vb-author { padding:8px 12px; border-bottom:1px solid var(--ui-border); background:var(--ui-background); }
     #vb-insertion { font-size:12px; color:var(--ui-muted); margin-right:4px; }
     #vb-dirty { margin-left:auto; font-size:12px; color:var(--ui-warning); }
+    #vb-lifecycle:not([hidden]) { display:flex; gap:6px; flex-wrap:wrap; padding:8px 12px; align-items:center; border-bottom:1px solid var(--ui-border); }
+    #vb-result, #vb-recovery-error { font-size:13px; overflow-wrap:anywhere; }
+    #vb-recovery-error:not(:empty) { padding:8px 12px; color:var(--ui-warning); }
+    .vb-record { border-top:1px solid var(--ui-border); margin-top:10px; padding:10px 0; overflow-wrap:anywhere; }
+    .vb-record small { display:block; color:var(--ui-muted); margin:4px 0; }
+    .vb-record button { margin:2px; font-size:12px; }
+    #vb-filter { width:100%; margin:6px 0; }
+    #vb-inspection, #vb-review-update { width:min(740px,90vw); background:var(--ui-background); color:inherit; }
+    #vb-definition, #vb-comparison { white-space:pre-wrap; overflow-wrap:anywhere; max-height:55vh; overflow:auto; }
     #visual-builder .vb-insert { position:absolute; z-index:2; min-height:26px; width:26px; height:26px; padding:0; font-size:18px; line-height:1; border-radius:50%; transform:translate(-50%,-50%); }
     #visual-builder .vb-insert[aria-pressed=true] { color:var(--ui-on-primary); background:var(--ui-primary); }
     #vb-properties .vb-tools { display:flex; gap:4px; flex-wrap:wrap; padding:8px 0; border-top:1px solid var(--ui-border); }
@@ -110,6 +119,15 @@
     <button class="secondary" id="vb-in" aria-label="Zoom in">+</button>
     <button class="secondary" id="vb-clear">Clear canvas</button>
   </div>
+  <dialog id="vb-inspection" aria-label="Approved revision">
+    <h3>Approved revision · read only</h3><pre id="vb-definition"></pre>
+    <form method="dialog"><button>Close inspection</button></form>
+  </dialog>
+  <dialog id="vb-review-update" aria-label="Review flow update">
+    <h3>Review flow update</h3><pre id="vb-comparison"></pre>
+    <button type="button" id="vb-accept-update">Update this instance</button>
+    <form method="dialog"><button class="secondary">Keep original</button></form>
+  </dialog>
   <dialog id="vb-settings" aria-labelledby="vb-settings-title">
     <form id="vb-form">
       <h3 id="vb-settings-title">New graphical test</h3>
@@ -117,7 +135,7 @@
       <label>Description<textarea id="vb-description" rows="2" maxlength="2000"></textarea></label>
       <label>Test suite<select id="vb-suite" required></select></label>
       <label>Starting page<select id="vb-start"></select></label>
-      <p class="muted">This draft stays in the current tab. Use synthetic data only.</p>
+      <p class="muted">Unsaved changes can be recovered in this browser. Use synthetic data only. Never enter secrets.</p>
       <p id="vb-settings-error" role="alert"></p>
       <div class="actions">
         <button type="button" class="secondary" id="vb-cancel">Cancel</button>
@@ -134,6 +152,15 @@
     <button class="secondary" id="vb-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
     <button class="secondary" id="vb-paste" title="Paste node (Ctrl+V)">Paste</button>
   </div>
+  <div id="vb-lifecycle" hidden>
+    <button id="vb-save">Save draft</button>
+    <button id="vb-copy" class="secondary">Save as new</button>
+    <button id="vb-discard" class="secondary">Discard changes</button>
+    <button id="vb-validate" class="secondary">Validate</button>
+    <button id="vb-approve" disabled>Approve</button>
+    <span id="vb-result" role="status"></span>
+  </div>
+  <div id="vb-recovery-error" role="alert"></div>
   <div id="vb-connect" hidden>
     <label><input type="checkbox" id="vb-detached">Add unconnected</label>
     <label><input type="checkbox" id="vb-suggest" checked>Suggest connections</label>
@@ -147,7 +174,12 @@
       <div id="vb-candidates"></div>
       <h3>Suite library</h3>
       <input type="search" id="vb-search" aria-label="Search suite library" placeholder="Search by name or URL">
+      <select id="vb-filter" aria-label="Library status">
+        <option value="">All statuses</option><option>Incomplete</option><option>Saved draft</option><option>Approved</option>
+      </select>
       <button id="vb-refresh" class="secondary">Refresh library</button>
+      <div id="vb-recoveries"></div>
+      <div id="vb-records"></div>
       <div id="vb-options"></div>
     </aside>
     <div id="vb-canvas" tabindex="0" role="region" aria-label="Test canvas" aria-describedby="vb-help">

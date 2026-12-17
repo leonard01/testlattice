@@ -1,0 +1,145 @@
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { draftProblem } from "../demo/visual-model.js";
+import { transitionProblem } from "../demo/visual-graph.js";
+import { authoredStepSchema, resolveOrdinarySteps, type createManualDiscoveryFlowStore, type ResolvedManualFlow } from "./manual-discovery-flow-store.js";
+import type { createDiscoveryElementStore } from "./discovery-element-store.js";
+import { mapManualFlow } from "./manual-discovery-flow-verification.js";
+import { assertCredentialsReviewed, requireHumanCredentialValues } from "./credential-guard.js";
+import { assertInstructionCoverageReviewed } from "./requirement-preservation.js";
+import { ensureAllowedNavigation } from "./inspect.js";
+import { testDefinitionSchema, testStepSchema } from "./schema.js";
+import { check, orderedBlocks, type Block, type Graph, type Pin } from "./visual-graph.js";
+
+export type Sources = {
+  pages:string[];
+  foreignPages?:Set<string>;
+  flows:unknown[];
+  targets:ReturnType<typeof createManualDiscoveryFlowStore>["draftTargets"];
+  recall:ReturnType<typeof createDiscoveryElementStore>["recall"];
+  source:(reference: Pin) => Promise<{ pages:ResolvedManualFlow[]; observationWindows?:(number | undefined)[] }>;
+};
+
+// Stable per-instance UUID for the existing manual-step schema.
+function stepId(key:string) {
+  const hash = createHash("sha256").update(key).digest("hex");
+  return [hash.slice(0,8),hash.slice(8,12),"4"+hash.slice(13,16),"8"+hash.slice(17,20),hash.slice(20,32)].join("-");
+}
+
+function assertion(b:Block, selector?:string) {
+  const kind = b.assertion, provenance = "human-confirmed", expected = b.expected;
+  if (kind === "assert-url") return {kind, expected, provenance};
+  const target = b.by === "saved" ? {by:"css", value:selector} :
+    b.by === "role" ? {by:b.by, role:b.role, ...(b.locator && {name:b.locator})} : {by:b.by, value:b.locator};
+  if (kind === "assert-visible") return {kind, target, provenance};
+  if (kind === "assert-count") return {kind, target, expected:Number(expected), provenance};
+  check(kind === "assert-text" && (!b.empty || expected === ""), "Review the expected text.");
+  return {kind, target, expected, match:b.match, ...(b.scope === "search-results" && {scope:b.scope}), provenance};
+}
+
+function fields(b: Block, allowed:string[]) {
+  check(Object.keys(b).every(k => ["key","kind","description","page",...allowed].includes(k)),
+    "Remove incompatible fields on " + b.key + ".");
+}
+
+export async function compileVisual(graph:Graph, sources: Sources, id:string, version:number) {
+  const order = orderedBlocks(graph);
+  check(order?.length, "Connect Start through every node to End.");
+  check(graph.page && sources.pages.includes(graph.page), "Choose a current starting page in this suite.");
+  check(graph.name.trim() === graph.name && graph.name.length <= 200 && !/[\u0000-\u001f]/.test(graph.name),
+    "Review the test name (up to 200 characters).");
+  let page = graph.page;
+  const base = new URL(page), identity = { id, title:graph.name, version };
+  const steps = [testStepSchema.parse({id:"start",description:"Open starting page",action:{kind:"navigate",url:page}})];
+  const bindings:unknown[] = [];
+  for (const [index,b] of order.entries()) {
+    const previous = order[index-1], next = order[index+1], prefix = b.key + " · ";
+    if (b.kind === "Reusable flow") {
+      fields(b, ["reference"]);
+      const ref = b.reference;
+      check(ref && ref.url === page && (!b.page || b.page === page) &&
+        sources.flows.some(current => isDeepStrictEqual(JSON.parse(JSON.stringify(current)), ref)),
+        prefix + "Check the entry page and review the latest flow, element and journey revisions.");
+      const resolved = await sources.source(ref).catch(() => null);
+      check(resolved?.pages.length && resolved.pages[0].url === page, prefix + "Review this source in Flows.");
+      for (const visit of resolved.pages) {
+        check(sources.pages.includes(visit.url) && new URL(visit.url).origin === base.origin,
+          prefix + "All flow visits must be on reviewed suite pages on this origin.");
+        check(visit.steps.every(s => "element" in s ? !!(s.element.identityFingerprint || s.element.positionTarget) :
+          !!s.step.value.trim()), prefix + "Review missing control identities and expectations in Flows.");
+        page = visit.url;
+      }
+      const [first,...rest] = resolved.pages;
+      const mapped = mapManualFlow(first,identity,rest);
+      const children = mapped.definition.steps.slice(1);
+      check(children.length > 0 && children.length === ref.stepCount, prefix + "Review the flow step count.");
+      steps.push(...children.map(step => ({...step,id:b.key+"/"+step.id})));
+      // Preserve source IDs (including predecessor links), timings and restricted
+      // target semantics alongside the canonical, instance-qualified step IDs.
+      bindings.push({key:b.key, observationWindows:resolved.observationWindows,
+        visits:resolved.pages.map(({url,flowId,flowRevision,elementRevision,steps}) => ({
+          url,flowId,flowRevision,elementRevision,steps:steps.map(({step,componentPath}) => ({
+            step,componentPath, target:mapped.targets.get(step.id),
+          })),
+        }))});
+      continue;
+    }
+    check(b.page === page, prefix + "Match the preceding page or add an explicit transition.");
+    const description = b.description?.trim() || b.assertion || b.action || b.kind;
+    if (b.kind === "Page transition") {
+      fields(b,["mode","destination","windowMs","trigger"]);
+      const problem = transitionProblem(b,previous);
+      check(!problem && b.mode === "navigate" && !b.trigger && b.windowMs === undefined,
+        prefix + (problem || "Review click destinations in Flows before approval."));
+      check(b.destination && sources.pages.includes(b.destination), prefix + "Choose a current suite destination.");
+      page = b.destination;
+      steps.push(testStepSchema.parse({id:b.key,description,action:{kind:"navigate",url:page}}));
+      continue;
+    }
+    const catalogue = b.target ? await sources.targets(page) : undefined;
+    const target = catalogue?.elements.find(t => t.id === b.target?.id);
+    if (b.target) check(target && target.name === b.target.name && target.type === b.target.type,
+      prefix + "Reselect the saved element.");
+    const issue = draftProblem({...b,target:target && {...target,...b.target}},catalogue,previous,!!next && next.kind !== "Page transition");
+    check(!issue, prefix + issue);
+    const action = b.kind === "Action";
+    if (action || b.assertion === "find-text" || b.assertion === "assert-new-text") {
+      fields(b,action ? ["target","action","value","timeoutMs","waitForNextMs"] :
+        ["assertion","expected",b.assertion === "find-text" ? "scope" : "afterKey"]);
+      const parsed = authoredStepSchema.safeParse({id:stepId(b.key), ...(action ?
+        {elementId:target?.id,action:b.action,value:b.value,timeoutMs:b.timeoutMs,waitForNextMs:b.waitForNextMs} :
+        {action:b.assertion,value:b.expected,...(b.scope === "heading" && {target:"heading"}),
+          ...(b.afterKey && {afterStepId:stepId(b.afterKey)})})});
+      check(parsed.success, prefix + "Check the interaction, timing and expected value.");
+      const saved = target ? await sources.recall({url:page}) : undefined;
+      check(!saved || saved.revision === catalogue?.elementRevision, prefix + "Element revision changed.");
+      const resolved = resolveOrdinarySteps([parsed.data],saved?.elements ?? []);
+      const item = resolved[0];
+      check(!("element" in item) || item.element.identityFingerprint || item.element.positionTarget,
+        prefix + "Review the saved target identity in Elements.");
+      const mapped = mapManualFlow({url:page,flowId:parsed.data.id,title:description,flowRevision:1,
+        elementRevision:catalogue?.elementRevision ?? 0,steps:resolved},identity);
+      steps.push({...mapped.definition.steps[1],description});
+      bindings.push({key:b.key,step:parsed.data,target:mapped.targets.get(parsed.data.id)});
+    } else {
+      const locator = b.assertion === "assert-url" ? [] : ["by",...(b.by === "saved" ? ["target"] :
+        b.by === "role" ? ["role","locator"] : ["locator"])];
+      fields(b,["assertion",...locator,...(b.assertion === "assert-visible" ? [] : ["expected"]),
+        ...(b.assertion === "assert-text" ? ["match","scope","empty"] : [])]);
+      const step = testStepSchema.safeParse({id:b.key,description,action:assertion(b,target?.selector)});
+      check(step.success, prefix + "Review the assertion, target and expectation.");
+      steps.push(step.data);
+    }
+  }
+  const parsed = testDefinitionSchema.safeParse({schemaVersion:1,...identity,sourceUrl:graph.page,steps});
+  check(parsed.success,"Include an assertion and at most 100 canonical steps including Start. Check all labels and values.");
+  const definition = parsed.data;
+  for (const {action} of steps) {
+    if (action.kind === "navigate") ensureAllowedNavigation(action.url,base);
+    if (action.kind === "assert-url") ensureAllowedNavigation(action.expected,base);
+  }
+  check(!requireHumanCredentialValues(structuredClone(definition)), "Credential inputs are excluded.");
+  assertCredentialsReviewed(definition);
+  assertInstructionCoverageReviewed(definition);
+  return {definition,bindings};
+}

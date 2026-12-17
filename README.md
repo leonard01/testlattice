@@ -2,7 +2,7 @@
 
 [Version 0.3.10 release candidate and validation guide](docs/releases/v0.3.10.md)
 
-On the development branch, open **Discovery → Visual Test Builder (Experimental)**. Choose **New Test** inside the builder to arrange a temporary draft, or inspect existing flows and approved tests from a named suite. Drag cards to change the layout. Use **Move earlier** and **Move later** to change draft order. The draft stays in this tab and cannot be saved or run yet. Use the regular Flows and New Test screens for executable tests. [Try the builder](docs/manual-testing/visual-builder.md)
+On the development branch, open **Discovery → Visual Test Builder (Experimental)**. Choose a named suite and **New Test**. Connect cards in the intended order, save unfinished drafts and recover edits in the same browser. **Validate** checks the path and pinned dependencies. **Approve** creates a separate revision for inspection. Use the regular Flows and New Test screens for executable tests. Use only synthetic, non-sensitive data. [Try the builder](docs/manual-testing/visual-builder.md) · [Save and review revisions](docs/manual-testing/visual-persistence.md)
 
 Use **Properties** to choose a saved control and interaction, set maximum waits, enter an explicit assertion or inspect and replace a pinned flow. Count zero requires no matches. An empty text expectation needs explicit selection. Use **Elements** to review temporary images before leaving the scan. Credential-backed flows remain excluded.
 

@@ -1,0 +1,153 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, readdir, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { z } from "zod";
+import { replaceDiscoveryJSON } from "./discovery-local-json.js";
+import { listSavedFiles, SAVED_NAME, websiteDirectory } from "./site-storage.js";
+import { testDefinitionSchema } from "./schema.js";
+import { check, orderedBlocks, visualGraph, VisualIssue, type Graph } from "./visual-graph.js";
+
+const addresses = (graph:Graph) => [graph.page,...graph.blocks.flatMap(b =>
+  [b.page,b.destination,b.reference?.url,b.reference?.destinationUrl,b.target?.page])];
+import { compileVisual, type Sources } from "./visual-compiler.js";
+
+const id = z.string().uuid(), file = z.string().regex(SAVED_NAME);
+const header = z.object({schemaVersion:z.literal(1), testId:id, base:file.optional(), graph:visualGraph,
+  updated:z.number().int().positive()});
+const draft = header.extend({kind:z.literal("visual-draft"),stamp:id,incomplete:z.boolean()}).strict();
+const approved = header.extend({kind:z.literal("visual-approved"),fileId:file,definition:testDefinitionSchema,
+  bindings:z.array(z.unknown())}).strict();
+const address = z.object({suiteId:id,testId:id, fileId:file.optional(), stamp:id.optional()}).strict();
+const changes = z.object({suiteId:id,testId:id.optional(),stamp:id.optional(),base:file.optional(),graph:visualGraph}).strict();
+type RecordEntry = z.infer<typeof draft> | z.infer<typeof approved>;
+const digest = (data:unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+const conflict = "This copy is stale. Reopen the latest revision or use Save as new.";
+const invalid = "Invalid or sensitive draft. Check the suite, fields, size and connections.";
+
+function summary(item:RecordEntry) {
+  const {graph, testId, base, updated} = item;
+  return {testId,base,updated,name:graph.name,page:graph.page,suiteId:graph.suiteId,
+    ...(item.kind === "visual-approved" ? {fileId:item.fileId,version:item.definition.version,status:"Approved"} :
+      {stamp:item.stamp,status:item.incomplete ? "Incomplete" : "Saved draft"})};
+}
+
+export function createVisualStorage(root:string, getSources:(suiteId:string)=>Promise<Sources>,
+    checkName:(name:string,url:string)=>Promise<void>) {
+  const directory = join(root,"drafts","visual");
+  const pending = new Map<string,{hash:string; expires:number; id:string}>();
+  const path = (testId:string) => join(directory,id.parse(testId)+".json");
+
+  // Called under the review server persistence lock. No second mutable index:
+  // publishing the reviewed file advances the head and consumes its draft.
+  async function records() {
+    const entries:RecordEntry[] = [];
+    for (const entry of await listSavedFiles(root)) {
+      const raw = await readFile(entry.path,"utf8");
+      if (!raw.includes('"visual-approved"')) continue;
+      const input = JSON.parse(raw);
+      if (input.kind !== "visual-approved") continue;
+      const item = approved.parse(input);
+      check(item.fileId === entry.id && item.testId === item.definition.id && item.graph.page &&
+        item.graph.page === item.definition.sourceUrl && dirname(entry.path) === websiteDirectory(root,item.graph.page),
+        "Check the stored graphical revision.");
+      entries.push(item);
+    }
+    entries.sort((a,b) => ("definition" in b ? b.definition.version : 0) - ("definition" in a ? a.definition.version : 0));
+    const heads = new Map<string,z.infer<typeof approved>>();
+    for (const item of entries) if (item.kind === "visual-approved" && !heads.has(item.testId)) heads.set(item.testId,item);
+    const files = await readdir(directory,{withFileTypes:true}).catch(e => {
+      if (e.code === "ENOENT") return [];
+      throw e;
+    });
+    for (const entry of files) {
+      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      const item = draft.parse(JSON.parse(await readFile(join(directory,entry.name),"utf8")));
+      check(entry.name === item.testId+".json","Check the stored draft identity.");
+      if (item.base === heads.get(item.testId)?.fileId) entries.push(item);
+    }
+    return {entries,heads};
+  }
+
+  async function list(suiteId:string) {
+    const {entries} = await records();
+    return entries.filter(r => r.graph.suiteId === suiteId).map(summary).sort((a,b) => b.updated-a.updated);
+  }
+
+  async function handle(operation:string, input:unknown) {
+    if (operation === "restore") {
+      const parsed = z.object({suiteId:id,graph:visualGraph}).strict().safeParse(input);
+      check(parsed.success && parsed.data.graph.suiteId === parsed.data.suiteId,invalid);
+      orderedBlocks(parsed.data.graph);
+      return {graph:parsed.data.graph};
+    }
+    const {entries,heads} = await records();
+    if (operation === "open" || operation === "delete") {
+      const parsed = address.safeParse(input);
+      check(parsed.success,invalid);
+      const a = parsed.data;
+      const item = entries.find(r => r.testId === a.testId && r.graph.suiteId === a.suiteId &&
+        (r.kind === "visual-approved" ? r.fileId === a.fileId && !a.stamp : !a.fileId && r.stamp === a.stamp));
+      check(item,conflict);
+      if (operation === "open") return {graph:item.graph,record:summary(item),
+        ...(item.kind === "visual-approved" && {definition:item.definition})};
+      check(item.kind === "visual-draft","Only drafts may be deleted.");
+      await unlink(path(item.testId));
+      return {deleted:true};
+    }
+    const approval = operation === "approve";
+    const parsed = (approval ? changes.extend({ticket:id}) : changes).safeParse(input);
+    check(parsed.success,invalid);
+    const {suiteId,testId,base,stamp,graph} = parsed.data;
+    check(graph.suiteId === suiteId,invalid);
+    orderedBlocks(graph);
+    const head = testId && heads.get(testId);
+    const current = entries.find(r => r.kind === "visual-draft" && r.testId === testId);
+    check(!testId || current || head,conflict);
+    check(!current || current.graph.suiteId === suiteId,conflict);
+    check(!head || head.graph.suiteId === suiteId,conflict);
+    check((head ? head.fileId : undefined) === base && (current && "stamp" in current ? current.stamp : undefined) === stamp,conflict);
+    const ticket = "ticket" in parsed.data ? String(parsed.data.ticket) : "";
+    const prior = pending.get(ticket);
+    if (approval) {
+      pending.delete(ticket);
+      check(prior && prior.expires > Date.now(),"Validate again before approval.");
+    }
+    const logicalId = testId || prior?.id || randomUUID();
+    const sources = await getSources(suiteId);
+    // A removed source may stay in its original draft. Disallow introducing
+    // references to pages belonging exclusively to a different suite.
+    const retained = new Set(current ? addresses(current.graph) : head ? addresses(head.graph) : []);
+    check(addresses(graph).every(url => !url || retained.has(url) || !sources.foreignPages?.has(url)),
+      "Choose pages in the current suite.");
+    check(graph.blocks.every(b => !b.reference?.component?.suiteId || b.reference.component.suiteId === suiteId),invalid);
+    const metadata = {schemaVersion:1 as const,testId:logicalId,base,graph,updated:Date.now()};
+    async function validate() {
+      const result = await compileVisual(graph,sources,logicalId,head ? head.definition.version+1 : 1);
+      await checkName(graph.name,graph.page!).catch(() => { throw new VisualIssue("Check the name against existing tests."); });
+      check(!entries.some(r => r.testId !== logicalId && r.graph.suiteId === suiteId &&
+        (r.kind === "visual-draft" || heads.get(r.testId) === r) && r.graph.name.trim().toLowerCase() === graph.name.toLowerCase()),
+        "Choose a unique test name in this suite.");
+      return result;
+    }
+    if (operation === "save") {
+      const incomplete = !await validate().catch(() => null);
+      const item = draft.parse({...metadata,kind:"visual-draft",stamp:randomUUID(),incomplete});
+      await replaceDiscoveryJSON(path(logicalId),JSON.stringify(item),true);
+      return {record:summary(item)};
+    }
+    const result = await validate();
+    const hash = digest({suiteId,testId,stamp,base,graph,result});
+    if (!approval) {
+      const next = randomUUID();
+      if (pending.size >= 100) pending.delete(pending.keys().next().value!);
+      pending.set(next,{id:logicalId,hash,expires:Date.now()+600000});
+      return {ticket:next,definition:result.definition};
+    }
+    check(prior?.hash === hash,"Graph or sources changed. Validate again.");
+    const fileId = "reviewed-"+Date.now()+"-"+randomUUID().slice(0,8)+".json";
+    const item = approved.parse({...metadata,...result,kind:"visual-approved",fileId});
+    await replaceDiscoveryJSON(join(websiteDirectory(root,graph.page!),fileId),JSON.stringify(item),true);
+    return {record:summary(item),definition:item.definition};
+  }
+  return {list,handle};
+}

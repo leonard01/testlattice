@@ -191,7 +191,7 @@ function resolveSteps<T extends { id: string; elementId: string; action: Action 
   });
 }
 
-function resolveOrdinarySteps(steps: OrdinaryStep[], elements: SavedDiscoveryElement[],
+export function resolveOrdinarySteps(steps: OrdinaryStep[], elements: SavedDiscoveryElement[],
   sourceCatalogs: ReadonlyMap<string, SavedDiscoveryElement[]> = new Map()): ResolvedManualFlow["steps"] {
   return steps.map(step => {
     if (step.action === "find-text") return { step, actionLabel: findTextLabel };

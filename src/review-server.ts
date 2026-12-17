@@ -5,7 +5,9 @@ import { mkdir, readFile, readdir, rm, unlink, writeFile, rmdir } from "node:fs/
 import { loadEnvFile } from "node:process";
 import { join, resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
+import { createVisualStorage } from "./visual-storage.js";
+import { VisualIssue } from "./visual-graph.js";
 import { generateDraft, GeneratedDraftValidationError, InspectionAccessError, type ModelProvider } from "./generation.js";
 import { assertInstructionCoverageReviewed } from "./requirement-preservation.js";
 import { draftQualityWarnings } from "./draft-diagnostics.js";
@@ -295,12 +297,13 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";")
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
   const [builder, ...modules] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-graph.js",
-    "visual-connections.js", "visual-properties.js", "visual-builder.js"]
+    "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-builder.js"]
     .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
   const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
     .replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript)
     .replace("<!-- visual-builder -->", () => builder)
-    .replace("/* visual-module */", () => modules.join("\n"));
+    .replace("/* visual-module */", () => "const visualWorkspace = " +
+      JSON.stringify(createHash("sha256").update(resolve(outputDir)).digest("hex")) + ";\n" + modules.join("\n"));
   const savedDir = resolve(outputDir);
   const testSuites = createTestSuiteStore(savedDir, () => listApproved(true));
   const discoveryElements = createDiscoveryElementStore(savedDir);
@@ -833,6 +836,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
 
   async function readApprovedFile(file: string, id: string) {
     const input = JSON.parse(await readFile(file, "utf8")) as unknown;
+    if ((input as {kind?:unknown})?.kind === "visual-approved")
+      throw Error("Graphical revisions are inspection-only until execution support is available.");
     if (!isSavedFlowTest(input)) return { definition: parseTestDefinition(input), flowSource: undefined, flowTest: null };
     const flowTest = await savedFlowTests.read(input, id);
     if (dirname(file) !== websiteDirectory(savedDir, flowTest.flow.url))
@@ -946,6 +951,39 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     const listing = await listDraftsWithDiagnostics(savedDir, true);
     if (listing.drafts.some(item => item.id !== draftId && item.siteUrl === site && nameKey(item.title) === key)) throw conflict();
   }
+
+  async function visualChoices(suiteId:string) {
+    const catalogue = await testSuites.list([]);
+    if (typeof suiteId !== "string" || !catalogue.suites.some(s => s.kind === "named" && s.id === suiteId))
+      throw new DiscoveryElementStoreError(400, "Choose an existing test suite.");
+    const { urls, flows, boundSources, insertionCopies } = await components.suiteChoices(suiteId, catalogue.groupAssignments ?? []);
+    const choices = await Promise.all(urls.map(url => savedFlowTests.choices({ url })));
+    const pageFlows = choices.flatMap(page => page.flows
+      .filter(flow => !boundSources.has(JSON.stringify([page.url, flow.id])))
+      .map(flow => ({ ...flow, url: page.url, revision: page.revision, elementRevision: page.elementRevision })));
+    // An unedited insertion copy pins a parent. Prefer the current
+    // source when present, but keep independent edits and orphaned copies.
+    const represented = new Set([...boundSources, ...pageFlows.map(f => JSON.stringify([f.url, f.id]))]);
+    const componentsToShow = flows.filter(flow => {
+      const source = insertionCopies.get(flow.id);
+      return !source || !represented.has(source);
+    });
+    const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(), suiteId);
+    return {pages:membership.pages.map(page => page.url),flows:[...pageFlows,...componentsToShow],
+      credentialFlowsExcluded:choices.some(page => page.credentialFlowsExcluded)};
+  }
+
+  const visual = createVisualStorage(savedDir, async suiteId => ({
+    ...await visualChoices(suiteId), targets:manualFlows.draftTargets, recall:discoveryElements.recall,
+    foreignPages:new Set((await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(),null)).pages
+      .filter(page => page.sources.every(source => source.suiteId !== suiteId)).map(page => page.url)),
+    async source(ref) {
+      if (!ref.component) return savedFlowTests.visualSource({url:ref.url,id:ref.id,testName:ref.name,
+        expectedRevision:ref.revision,expectedElementRevision:ref.elementRevision,expectedJourneyRevision:ref.journeyRevision});
+      const {flow, continuation} = await components.resolve(ref.component,true);
+      return {pages:[flow,...continuation]};
+    },
+  }), assertUniqueName);
 
   async function writeNewApproved(sourceUrl: string | undefined, record: (id: string) => unknown) {
     const id = "reviewed-" + Date.now() + "-" + randomUUID().slice(0, 8) + ".json";
@@ -1396,7 +1434,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve|inspect)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft|removeDraft)$/.exec(path)?.[1];
-      if (req.method !== "POST" || (!transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
+      const visualAction = /^\/api\/visual-drafts\/(save|open|restore|delete|validate|approve)$/.exec(path)?.[1];
+      if (req.method !== "POST" || (!visualAction && !transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
       }
@@ -1411,15 +1450,31 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       let body: unknown;
       try {
-        body = await readJSON(req,transferAction==="preview" || transferAction==="select" || transferAction==="import" ? 16*1024*1024 : MAX_BODY_BYTES);
+        body = await readJSON(req,visualAction ? 2*1024*1024 : transferAction==="preview" || transferAction==="select" || transferAction==="import" ? 16*1024*1024 : MAX_BODY_BYTES);
       } catch (error) {
         json(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+      if (visualAction) {
+        try {
+          const response = await serializePersistence(async () => {
+            if (activeDeletion) throw new VisualIssue("Finish deletion first.");
+            return visual.handle(visualAction,body);
+          });
+          json(res,200,response);
+        } catch (error) {
+          json(res,error instanceof VisualIssue ? 409 : 400,{error:error instanceof VisualIssue ? error.message :
+            "Unable to complete the operation. Check suite membership, saved sources and workspace storage."});
+        }
         return;
       }
       if (path === "/api/test-suites" || path === "/api/test-suites/lifecycle") {
         try {
           const snapshot = await serializePersistence(async () => {
             if (activeDeletion) throw new TestSuiteStoreError(409, "Finish the active deletion before changing suite membership.");
+            if (body && typeof body === "object" && "action" in body && body.action === "delete" &&
+                "suiteId" in body && typeof body.suiteId === "string" && (await visual.list(body.suiteId)).length)
+              throw new TestSuiteStoreError(409,"This suite contains graphical drafts or revisions. Keep the suite to retain access.");
             if (path.endsWith("/lifecycle")) return suiteLifecycle(body);
             if (body && typeof body === "object" && "action" in body && body.action === "delete" && "suiteId" in body &&
                 (await components.library()).some(f => f.suiteId === body.suiteId))
@@ -1709,24 +1764,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         try {
           if (flowTestAction === "suite-choices") {
             const suiteId = body && typeof body === "object" && "suiteId" in body && body.suiteId;
-            const catalogue = await testSuites.list([]);
-            if (typeof suiteId !== "string" || !catalogue.suites.some(s => s.kind === "named" && s.id === suiteId))
-              throw new DiscoveryElementStoreError(400, "Choose an existing test suite.");
-            const { urls, flows, boundSources, insertionCopies } = await components.suiteChoices(suiteId, catalogue.groupAssignments ?? []);
-            const choices = await Promise.all(urls.map(url => savedFlowTests.choices({ url })));
-            const pageFlows = choices.flatMap(page => page.flows
-              .filter(flow => !boundSources.has(JSON.stringify([page.url, flow.id])))
-              .map(flow => ({ ...flow, url: page.url, revision: page.revision, elementRevision: page.elementRevision })));
-            // An unedited insertion copy pins a parent. Prefer the current
-            // source when present, but keep independent edits and orphaned copies.
-            const represented = new Set([...boundSources, ...pageFlows.map(f => JSON.stringify([f.url, f.id]))]);
-            const componentsToShow = flows.filter(flow => {
-              const source = insertionCopies.get(flow.id);
-              return !source || !represented.has(source);
-            });
-            const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(), suiteId);
-            json(res, 200, { pages: membership.pages.map(page => page.url), flows: [...pageFlows, ...componentsToShow],
-              credentialFlowsExcluded: choices.some(page => page.credentialFlowsExcluded) });
+            if (typeof suiteId !== "string") throw new DiscoveryElementStoreError(400,"Choose a suite.");
+            json(res,200,{...await visualChoices(suiteId),visual:await visual.list(suiteId)});
           } else if (flowTestAction === "choices" || flowTestAction === "draft" || flowTestAction === "inspect") {
             json(res, 200, await savedFlowTests[flowTestAction](body));
           } else {
@@ -2066,6 +2105,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               throw new Error("Invalid test script ID");
             }
             const file = await findSavedFile(savedDir, input.id);
+            if (JSON.parse(await readFile(file,"utf8"))?.kind === "visual-approved") throw Error("Graphical revisions are immutable.");
             await unlink(file);
             if (dirname(file) !== savedDir) await rmdir(dirname(file)).catch(() => {});
             json(res, 200, {

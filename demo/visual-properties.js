@@ -27,6 +27,7 @@ function loadTargets(page) {
 }
 
 function updateCard(block) {
+  syncWorking();
   const card = [...cards.children].find(card => card.dataset.id === block.key);
   if (!card) return;
   const title = draftTitle(block);

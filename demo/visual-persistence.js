@@ -1,0 +1,321 @@
+// Only authored fields cross this boundary. Never serialize inspection views,
+// live locators, option lists, images, undo history or connection proposals.
+let records = [], binding, baseline, lastGraph, dirty = false, validation, recoveryKey, pendingVisual = false;
+const recoveryRoot = "testlattice:visual:v1:" + visualWorkspace + ":";
+const fingerprint = data => JSON.stringify(data, (_, value) => value && typeof value === "object" && !Array.isArray(value) ?
+  Object.fromEntries(Object.entries(value).sort(([a],[b]) => a.localeCompare(b))) : value);
+
+function authoredGraph() {
+  const {name, description, suiteId, page} = draft;
+  return {schemaVersion:1,name,description,suiteId,page,links,grouping,expanded:[...expanded],
+    closedVisits:[...closedVisits],moved:[...moved],blocks:blocks.map(({view, approved, target, ...item}) => {
+      if (!target) return item;
+      const {id,page,name,type,revision,targetIdentity} = target;
+      return {...item,target:{id,page,name,type,revision,targetIdentity}};
+    })};
+}
+
+function recoveryError(message = "") {
+  vb("recovery-error").textContent = message;
+}
+
+function removeRecovery(key) {
+  try { if (key) localStorage.removeItem(key); }
+  catch { recoveryError("Browser recovery unavailable. Saved work is separate."); }
+}
+
+function resetWorking() {
+  removeRecovery(recoveryKey);
+  recoveryKey = binding = baseline = lastGraph = validation = undefined;
+  dirty = false;
+  vb("result").textContent = "";
+}
+
+function resultText(message, error = false) {
+  vb("result").textContent = message;
+  vb("result").classList.toggle("vb-warning",error);
+}
+
+function syncWorking() {
+  vb("lifecycle").hidden = !draft;
+  if (!draft) return;
+  const data = authoredGraph(), text = fingerprint(data);
+  if (lastGraph === text) return;
+  lastGraph = text;
+  validation = undefined;
+  vb("approve").disabled = true;
+  resultText("");
+  dirty = baseline !== text;
+  vb("dirty").textContent = (dirty ? "Unsaved draft" : binding?.fileId ? "Approved v" + binding.version + " · working copy" :
+    binding?.status || "Saved draft") + (binding?.base ? " · based on " + binding.base : "");
+  vb("discard").disabled = !dirty;
+  recoveryError();
+  if (!dirty) return removeRecovery(recoveryKey);
+  try {
+    if (sensitiveDraft(data)) {
+      removeRecovery(recoveryKey);
+      recoveryError("Possible credential data. Recovery disabled. Remove sensitive input.");
+      return;
+    }
+    recoveryKey ??= recoveryRoot + draft.suiteId + ":" + crypto.randomUUID();
+    const copy = JSON.stringify({version:1,record:binding,graph:data,updated:Date.now()});
+    if (copy.length > 512000 || !localStorage.getItem(recoveryKey) &&
+        Object.keys(localStorage).filter(k => k.startsWith(recoveryRoot)).length >= 12) throw Error();
+    localStorage.setItem(recoveryKey,copy);
+  } catch {
+    recoveryError("Latest edits could not be recovered automatically. Save draft now or free browser storage.");
+  }
+}
+
+const visualPost = (operation, data) => requestJSON("/api/visual-drafts/" + operation, {
+  method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),
+});
+function addressOf({suiteId,testId,stamp,fileId}) { return {suiteId,testId,stamp,fileId}; }
+
+async function duringOperation(task) {
+  if (pendingVisual || busy || !suite || suite !== activeSuiteId) return;
+  pendingVisual = true;
+  const builder = document.getElementById("visual-builder");
+  builder.inert = true;
+  const selector = document.getElementById("workspace-suite");
+  const disabled = selector.disabled;
+  selector.disabled = true;
+  try { await task(); }
+  catch (error) {
+    if (draft) resultText(error.message,true);
+    else status(error.message,true);
+  } finally {
+    pendingVisual = false;
+    builder.inert = false;
+    selector.disabled = disabled;
+  }
+}
+
+function setSaved(record) {
+  binding = record;
+  lastGraph = undefined;
+  baseline = fingerprint(authoredGraph());
+  records = [record,...records.filter(r => r.testId !== record.testId || r.fileId)];
+  syncWorking();
+  showRecords();
+}
+
+function persist(operation) {
+  return duringOperation(async () => {
+    const graph = authoredGraph();
+    if (sensitiveDraft(graph)) throw Error("Remove sensitive data before continuing.");
+    if (operation === "copy") {
+      const name = prompt("Name for the new independent draft", graph.name + " copy")?.trim();
+      if (!name) return;
+      graph.name = name;
+    }
+    const data = {graph,suiteId:suite};
+    if (binding && operation !== "copy") Object.assign(data,{testId:binding.testId,
+      base:binding.fileId || binding.base,stamp:binding.stamp});
+    if (operation === "approve") {
+      if (!validation || !confirm("Approve this exact revision? Previous revisions will be retained. This will not run the test.")) return;
+      data.ticket = validation.ticket;
+      vb("approve").disabled = true;
+      validation = undefined;
+    }
+    const response = await visualPost(operation === "copy" ? "save" : operation,data);
+    if (operation === "validate") {
+      validation = response;
+      vb("approve").disabled = false;
+      resultText("Validated · " + response.definition.steps.length + " steps · not executed");
+      return;
+    }
+    if (operation === "copy") {
+      draft = {...draft,name:graph.name};
+      history = editHistory();
+    }
+    setSaved(response.record);
+    draw();
+    resultText(operation === "approve" ? "Approved v" + response.record.version + " · inspection only" :
+      response.record.status === "Incomplete" ? "Saved · incomplete. Validate to review." : "Draft saved");
+  });
+}
+
+// Reconstruct only exact pins. The original reference remains editable when a
+// source has disappeared. Never fill a stale pin from today's catalogue.
+async function restoreGraph(data, record, saved) {
+  const targets = new Map();
+  const restored = [];
+  for (const b of data.blocks) {
+    const block = {...b};
+    if (b.target) {
+      if (!targets.has(b.page)) {
+        const params = new URLSearchParams({suiteId:suite,url:b.page});
+        targets.set(b.page,await requestJSON("/api/test-suites/targets?"+params).catch(() => null));
+      }
+      const catalogue = targets.get(b.page);
+      const current = catalogue?.elements.find(t => t.id === b.target.id);
+      block.target = {actions:[],selector:"",...b.target};
+      if (!targetProblem(block,catalogue)) block.target = {...current,...b.target};
+    }
+    if (b.reference && library.some(item => item.flow && samePin(b.reference,item.flow)))
+      block.view = await inspect(b.reference).catch(() => undefined);
+    restored.push(block);
+  }
+  if (data.suiteId !== suite || suite !== activeSuiteId) throw Error("Return to the original suite.");
+  clear();
+  binding = record;
+  baseline = saved && fingerprint(saved);
+  const {name,description,suiteId,page} = data;
+  draft = {name,description,suiteId,page,suiteName:suiteCatalogue.suites.find(s => s.id === suite)?.name};
+  blocks = restored;
+  serial = Math.max(serial,...blocks.map(b => Number(b.key.slice(5))));
+  links = data.links;
+  grouping = vb("group").checked = data.grouping;
+  closedVisits = new Set(data.closedVisits);
+  for (const key of data.expanded) expanded.add(key);
+  for (const [id,point] of data.moved) moved.set(id,point);
+  for (const [url,value] of targets) if (value) catalogues.set(url,value);
+  draw(true);
+  status("");
+}
+
+function openRecord(item, duplicate = false) {
+  return duringOperation(async () => {
+    if (!canDiscard()) return;
+    const {graph} = await visualPost("open",addressOf(item));
+    if (duplicate) {
+      const name = prompt("Duplicate as an independent saved draft",graph.name + " copy")?.trim();
+      if (!name) return;
+      graph.name = name;
+      const response = await visualPost("save",{suiteId:suite,graph});
+      records.unshift(response.record);
+      item = response.record;
+    }
+    await restoreGraph(graph,item,graph);
+  });
+}
+
+function removeRecord(item) {
+  return duringOperation(async () => {
+    const current = binding?.stamp === item.stamp;
+    if (!confirm("Delete draft “" + item.name + "”" + (current && dirty ? " and discard unsaved edits" : "") +
+      "? Approved revisions, history and flows stay unchanged.")) return;
+    await visualPost("delete",addressOf(item));
+    records = records.filter(r => r.stamp !== item.stamp);
+    if (current) clear();
+    showRecords();
+  });
+}
+
+function showRecoveries() {
+  const panel = vb("recoveries");
+  panel.replaceChildren();
+  if (!suite || busy) return;
+  const prefix = recoveryRoot + suite + ":";
+  try {
+    for (const key of Object.keys(localStorage).filter(k => k.startsWith(prefix) && k !== recoveryKey)) {
+      const row = make("div", "", "vb-record");
+      panel.append(row);
+      const raw = localStorage.getItem(key);
+      try {
+        const {version,record,graph,updated} = JSON.parse(raw);
+        if (version !== 1 || graph.schemaVersion !== 1 || graph.suiteId !== suite || !Number.isFinite(updated) ||
+          !Array.isArray(graph.blocks) || sensitiveDraft(graph)) throw Error();
+        const latest = record && records.find(r => r.testId === record.testId);
+        const conflict = record && (!latest || (record.stamp || record.fileId) !== (latest.stamp || latest.fileId));
+        row.append(make("strong", "Recovery · " + graph.name),
+          make("small",new Date(updated).toLocaleString() + " · " +
+            (record ? (record.fileId || record.base || record.name) + " · " +
+              (latest && updated > latest.updated ? "newer edits" : "check saved version") : "never saved")));
+        row.append(button(conflict ? "Recover as new" : "Recover", () => duringOperation(async () => {
+          if (!canDiscard()) return;
+          const response = await visualPost("restore",{suiteId:suite,graph});
+          let saved;
+          if (record && !conflict) saved = (await visualPost("open",addressOf(record))).graph;
+          await restoreGraph(response.graph,conflict ? undefined : record,saved);
+          if (!vb("recovery-error").textContent && localStorage.getItem(key) === raw) removeRecovery(key);
+          showRecoveries();
+          resultText(conflict ? "Recovered separately · save as new" : "Recovered · unsaved");
+        })));
+      } catch { row.append(make("p","Corrupt or unsupported recovery. Saved work is separate.","vb-warning")); }
+      row.append(button("Discard recovery", () => {
+        if (!confirm("Discard only this browser recovery?")) return;
+        if (localStorage.getItem(key) === raw) removeRecovery(key);
+        showRecoveries();
+      }));
+    }
+  } catch { recoveryError("Browser recovery unavailable. Use Save draft."); }
+}
+
+function showRecords() {
+  showRecoveries();
+  const panel = vb("records");
+  panel.replaceChildren();
+  const filter = vb("filter").value, query = vb("search").value.trim().toLowerCase();
+  if (busy) return;
+  for (const item of records.filter(r => r.suiteId === suite && (!filter || r.status === filter) &&
+      (r.name+" "+(r.page || "")).toLowerCase().includes(query))) {
+    const row = make("div","","vb-record");
+    row.append(make("strong",item.name),make("small",item.status + (item.version ? " v" + item.version : "") +
+      " · " + new Date(item.updated).toLocaleString()));
+    if (item.fileId) {
+      row.append(button("Inspect",() => duringOperation(async () => {
+        const {definition} = await visualPost("open",addressOf(item));
+        vb("definition").textContent = JSON.stringify(definition,null,2);
+        vb("inspection").showModal();
+      })));
+      if (records.find(r => r.testId === item.testId) === item)
+        row.append(button("Edit as draft",() => openRecord(item)));
+    } else {
+      row.append(button("Open draft",() => openRecord(item)),button("Delete draft",() => removeRecord(item)));
+    }
+    row.append(button("Duplicate",() => openRecord(item,true)));
+    panel.append(row);
+  }
+}
+
+function pinLabel(ref) {
+  return ref.name + " · " + ref.stepCount + (ref.stepCount === 1 ? " step" : " steps") +
+    " · " + ref.pageCount + (ref.pageCount === 1 ? " page · " : " pages · ") +
+    (ref.component ? "component catalogue " + ref.component.expectedRevision :
+      "flow " + ref.revision + " · elements " + ref.elementRevision + " · journey " + ref.journeyRevision);
+}
+
+function dependencyPanel(block,panel) {
+  const pin = block.reference;
+  const latest = library.find(({flow}) => flow && flow.id === pin.id && flow.url === pin.url &&
+    flow.component?.groupId === pin.component?.groupId && flow.component?.suiteId === pin.component?.suiteId)?.flow;
+  panel.append(make("p","Pinned · " + pinLabel(pin)),make("p","Latest · " +
+    (latest && !latest.journeyUnavailable ? pinLabel(latest) : "unavailable. Review in Flows.")));
+  if (!latest || latest.journeyUnavailable || samePin(pin,latest) && block.view) return;
+  panel.append(button("Review update",() => duringOperation(async () => {
+    const view = await inspect(latest);
+    const summary = value => value ? value.definition.steps.slice(1).map((s,i) => {
+      const source = value.flowSource.steps[i];
+      return [(i+1) + ". " + s.description, source.element,
+        "expected" in s.action && "Expected " + JSON.stringify(s.action.expected),
+        "value" in s.action && "Input " + JSON.stringify(s.action.value),
+        source.timeoutMs && "Timeout " + source.timeoutMs + " ms",
+        source.waitForNextMs && "Wait up to " + source.waitForNextMs + " ms",
+        source.destinationUrl,source.elementId && "Target " + source.elementId].filter(Boolean).join(" · ");
+    }).join("\n") : "Exact source unavailable. Only the authored reference remains.";
+    const content = vb("comparison");
+    content.textContent = "Pinned · "+pinLabel(pin)+"\n"+summary(block.view)+"\n\nLatest · "+pinLabel(latest)+"\n"+summary(view);
+    const review = vb("review-update");
+    vb("accept-update").onclick = () => {
+      review.close();
+      if (currentBlock(block.key) !== block) return;
+      remember();
+      blocks = replaceFields(blocks,block.key,{reference:latest,view});
+      draw(true);
+      resultText("Instance updated. Review connections and validate again.");
+    };
+    review.showModal();
+  })));
+}
+
+function initPersistence() {
+  for (const id of ["save","copy","validate","approve"]) vb(id).onclick = () => persist(id);
+  vb("filter").onchange = renderLibrary;
+  vb("discard").onclick = () => {
+    if (binding) return openRecord(binding);
+    if (canDiscard()) clear();
+  };
+  window.addEventListener("storage",event => { if (event.key?.startsWith(recoveryRoot)) showRecoveries(); });
+}
