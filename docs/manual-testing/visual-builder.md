@@ -2,6 +2,16 @@
 
 Run `npm ci`, `npx playwright install chromium` and `npm run start:demo` using Node 22 in a clean checkout. Open http://127.0.0.1:3100/. Use the bundled practice site only.
 
+## Arrange a new test without saved assets
+
+1. Open **Discovery → Elements → New suite**. Name it `Project setup`, enter `http://127.0.0.1:3203/` and choose **Create suite**. No scan is needed.
+2. Choose **Visual Test Builder (Experimental)**. Select **New Test** on the canvas toolbar. Enter `Browse packages`, description `Review project settings`, suite `Project setup` and the exact starting page from step 1. Choose **Create test**. Expect Start and End with a single arrow.
+3. Select **+ Action** and enter `Enter project name` in **Node name**. Select **+ Verification** and name it `Check heading`. Select the **+** on the arrow between them, then **+ Reusable flow**. Name it `Choose environment`. Add **+ Page transition** and name it `Open catalog`. Expect four draft nodes and five arrows. No target or expectation has been configured.
+4. Select **Move earlier** to put Open catalog before Check heading. Drag it away and use **Auto layout**. The order should stay unchanged. Select **Duplicate**, rename the copy, then use **Undo** twice to remove the rename and duplicate. Use **Redo** to restore the copy.
+5. Focus a card and press **Ctrl+C**, **Ctrl+V**, **Delete** and confirm deletion. Try **Ctrl+Z** and **Ctrl+Shift+Z**. With the cursor inside Node name, these shortcuts should edit text. Start and End cannot be deleted or copied.
+6. Select a draft node and **Disconnect incoming arrow**. Check the warning. Undo the disconnection and confirm that the arrow returns. Open **Test details**, change the description, apply and undo it.
+7. Cancel **Clear canvas** and check that the draft survives. Clear again and confirm. The draft and its undo history should be gone. No test was saved, approved or executed. Report the affected node, order, shortcut, viewport and actual result if any step differs.
+
 ## Create a two-page source
 
 1. Open **Discovery → Visual Test Builder (Experimental)**. With no suite selected, expect guidance to choose one.

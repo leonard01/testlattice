@@ -2,7 +2,7 @@
 
 [Version 0.3.10 release candidate and validation guide](docs/releases/v0.3.10.md)
 
-On the development branch, open **Discovery → Visual Test Builder (Experimental)** and choose a named suite. Add saved flows to a temporary canvas or inspect an approved test. Expand a flow to see its ordered actions, page switches, assertions and timing. Moving cards only changes the layout. Use Flows and New Test for editing, approval and execution through the existing workflow. [Try the two-page example](docs/manual-testing/visual-builder.md)
+On the development branch, open **Discovery → Visual Test Builder (Experimental)**. Choose **New Test** inside the builder to arrange a temporary draft, or inspect existing flows and approved tests from a named suite. Drag cards to change the layout. Use **Move earlier** and **Move later** to change draft order. The draft stays in this tab and cannot be saved or run yet. Use the regular Flows and New Test screens for executable tests. [Try the builder](docs/manual-testing/visual-builder.md)
 
 I started TestLattice as an experiment in AI-assisted software testing. As it developed, I became more interested in the parts that could work reliably without AI: discovering controls, building reusable flows and checking explicit expectations against a real browser.
 
