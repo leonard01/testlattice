@@ -15,6 +15,42 @@ const sorted = values => [...values].sort();
 const unique = values => Array.isArray(values) && values.every(v=>typeof v==="string" && v.length>0) && new Set(values).size===values.length;
 const identity = ({id,file,project,titles,expectedStatus}) => ({id,file,project,titles,expectedStatus});
 
+// Each actual start must have exactly one matching result in the same run.
+function checkLifecycle(cases,events,commit) {
+  const planned=new Map(cases.map(c=>[c.id,c.expectedStatus]));
+  const started=new Map(), finished=new Set();
+  const once=name=>{
+    const rows=events.filter(e=>e.event===name);
+    if (rows.length!==1) fail("missing or duplicate "+name);
+    return rows[0];
+  };
+  const start=once("process-start"), begin=once("playwright-begin");
+  const end=once("playwright-end"), exit=once("process-end");
+  once("history");
+  if (events[0]!==start || events.at(-1)!==exit || start.commit!==commit ||
+      start.cases!==cases.length || planned.size!==cases.length ||
+      ![0,1].includes(exit.code) || exit.signal ||
+      end.status!==(exit.code===0?"passed":"failed")) fail("inconsistent execution lifecycle");
+  let active=false;
+  for (const e of events) {
+    if (e===begin) active=true;
+    if (e===end) active=false;
+    if (e.event!=="case-begin" && e.event!=="case-end") continue;
+    if (!active || !planned.has(e.id) || !Number.isInteger(e.worker) || e.worker<0 || e.retry!==0)
+      fail("unexpected case or retry");
+    if (e.event==="case-begin") {
+      if (started.has(e.id)) fail("duplicate case start");
+      started.set(e.id,e.worker);
+    } else {
+      if (started.get(e.id)!==e.worker || finished.has(e.id) || e.expectedStatus!==planned.get(e.id))
+        fail("unmatched or inconsistent case result");
+      finished.add(e.id);
+    }
+  }
+  if (active || finished.size!==cases.length) fail("incomplete execution");
+  return exit;
+}
+
 export function validateSelection(record, current, originalPin, plan, events, changedPaths) {
   const spec=record.reconciliation;
   if (!spec || !sha(spec.baseline?.commit) || !sha(spec.baseline?.tree) ||
@@ -37,20 +73,13 @@ export function validateSelection(record, current, originalPin, plan, events, ch
   const old=new Map(plan.selected.map(c=>[c.id,identity(c)]));
   if (old.size!==current.length || current.some(c=>!equal(old.get(c.id),identity(c))))
     fail("case identities or expected outcomes changed; full validation required");
-  const start=events.filter(e=>e.event==="process-start");
-  const begin=events.filter(e=>e.event==="playwright-begin");
-  const end=events.filter(e=>e.event==="playwright-end");
-  const exit=events.filter(e=>e.event==="process-end");
-  if (start.length!==1 || start[0].commit!==base.commit || start[0].cases!==current.length ||
-      begin.length!==1 || end.length!==1 || exit.length!==1 ||
-      ![0,1].includes(exit[0].code) || exit[0].signal || !events.some(e=>e.event==="history"))
-    fail("original execution lifecycle is incomplete");
+  const exit=checkLifecycle(plan.selected,events,base.commit);
   const ledger=reconcile(plan.selected,events);
   if (ledger.exceptions.length || ledger.cases.some(c=>!["passed","failed","timedOut"].includes(c.status) ||
       c.attempts.filter(a=>a.worker>=0).length!==1 || c.attempts.some(a=>a.retry!==0)))
     fail("original execution has incomplete, skipped, ambiguous or retried cases");
   const failed=ledger.cases.filter(c=>c.status!=="passed").map(c=>c.id);
-  if (!failed.length && exit[0].code!==0 || failed.length && exit[0].code!==1)
+  if (exit.code!==(failed.length ? 1 : 0))
     fail("original outcome inconsistent with exit code");
   const ids=new Set([...failed,...spec.impactIds]);
   const selected=current.filter(c=>ids.has(c.id));
@@ -126,6 +155,7 @@ async function main() {
   if (result.code!==0 || result.signal || summary.exceptions.length || summary.firstFailures.length ||
       summary.cases.some(c=>c.status!=="passed" || c.attempts.filter(a=>a.worker>=0).length!==1 || c.attempts.some(a=>a.retry!==0)))
     fail("corrective execution did not pass completely");
+  checkLifecycle(selected,currentEvents,pin.commit);
   const disposition={status:"accepted-reconciliation",candidate:pin,baseline:base,originalCounts,correctivePassed:selected.length,
     originalFailures:failed.length,carriedForward:current.length-selected.length,
     note:"Accepted original regression plus candidate-specific corrective coverage. Not a new full-regression pass."};

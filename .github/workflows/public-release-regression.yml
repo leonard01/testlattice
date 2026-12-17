@@ -109,12 +109,22 @@ jobs:
       - run: node scripts/qa-inventory.mjs qa-audit/release --pin
       - name: Restore exact previous batch for recovery
         if: env.QA_OPERATION == 'continue' || env.QA_OPERATION == 'recheck'
-        uses: actions/download-artifact@v4
-        with:
-          name: release-${{ github.sha }}-${{ env.QA_PRIOR_RUN }}-${{ env.QA_PRIOR_ATTEMPT }}
-          path: qa-audit/prior
-          run-id: ${{ env.QA_PRIOR_RUN }}
-          github-token: ${{ github.token }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name="release-$GITHUB_SHA-$QA_PRIOR_RUN-$QA_PRIOR_ATTEMPT"
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QA_PRIOR_RUN/artifacts?name=$name" |
+            jq -er --arg name "$name" --arg run "$QA_PRIOR_RUN" '
+              [.artifacts[] | select(.name == $name and .expired == false and .workflow_run.id == ($run | tonumber))] |
+              select(length == 1) | .[0] | [.id, .digest] | @tsv')
+          read -r id digest <<< "$artifact"
+          [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          archive="$RUNNER_TEMP/qa-prior.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$archive"
+          echo "${digest#sha256:}  $archive" | sha256sum -c -
+          mkdir -p qa-audit/prior
+          unzip -q "$archive" -d qa-audit/prior
       - name: Independent six-case smoke
         run: node scripts/qa-run-batch.mjs core qa-audit/release
       - name: Mandatory deterministic inventory
