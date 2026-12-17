@@ -44,7 +44,16 @@
     #vb-settings { width:min(30rem,94vw); padding:22px; color:var(--ui-text); background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:12px; }
     #vb-settings::backdrop { background:#07112099; }
     #vb-settings label, #vb-properties label { display:block; font-size:13px; margin:10px 0; }
-    #vb-settings :is(input,select,textarea), #vb-properties :is(input,select) { display:block; width:100%; margin:5px 0; min-width:0; font-size:14px; }
+    #vb-settings :is(input,select,textarea), #vb-properties :is(input:not([type=checkbox]),select,textarea) { display:block; width:100%; margin:5px 0; min-width:0; font-size:14px; }
+    #vb-properties textarea { min-height:60px; resize:vertical; }
+    #vb-properties input[type=checkbox] { margin-left:8px; }
+    #vb-properties .manual-flow-timing { position:static; inline-size:auto; padding:4px 10px; }
+    #vb-properties .manual-flow-timing select { max-width:100%; }
+    #vb-properties .vb-warning { border-left:3px solid var(--ui-warning); background:var(--ui-background); padding:8px; }
+    #vb-properties .vb-warning:empty { display:none; }
+    #vb-properties p { font-size:13px; line-height:1.45; margin:8px 0; }
+    #vb-properties summary { cursor:pointer; color:var(--ui-link); }
+    #vb-properties .vb-tools { margin-top:12px; }
     #vb-settings textarea { min-height:70px; resize:vertical; }
     #vb-settings .actions { justify-content:flex-end; }
     #vb-settings-error { color:var(--ui-danger); }

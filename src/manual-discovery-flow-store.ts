@@ -322,6 +322,21 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
   }
 
   return {
+    // Use the same compatibility and navigation checks as the flow picker.
+    // Only return fields needed for local drafts, even with credentials enabled.
+    async draftTargets(address: string) {
+      const url = pageURL(address);
+      const saved = await elements.recall({ url });
+      const ordinary = saved.elements.filter(item => !item.credentialField &&
+        (!item.flowFieldEvidence || item.flowFieldEvidence === "text"));
+      const targets = pickerElements(url, ordinary).map((item, index) => ({
+        id: item.id, name: item.name, type: item.type, actions: item.actions,
+        targetIdentity: item.targetIdentity, availabilityNote: item.availabilityNote,
+        selectOptions: item.selectOptions, selector: ordinary[index].locator.selector,
+      }));
+      return { url, elementRevision: saved.revision, elements: targets };
+    },
+
     async recall(input: unknown) {
       const { url: address } = recallInput.safeParse(input).data ?? { url: "" };
       const url = pageURL(address);

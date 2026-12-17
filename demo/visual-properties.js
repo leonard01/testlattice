@@ -1,0 +1,235 @@
+// Keep the catalogue separate from undoable drafts. A refresh may invalidate
+// a pin, but it can never rewrite that pin or its interaction.
+const catalogues = new Map(), targetLoads = new Map();
+const currentBlock = key => blocks.find(item => item.key === key);
+
+function loadTargets(page) {
+  if (!page || !draft || targetLoads.has(page)) return;
+  const params = new URLSearchParams({ suiteId: draft.suiteId, url: page });
+  const pending = requestJSON("/api/test-suites/targets?" + params);
+  targetLoads.set(page, pending);
+  pending.then(result => {
+    if (targetLoads.get(page) !== pending || result.url !== page) return;
+    catalogues.set(page, result);
+  }).catch(() => {
+    if (targetLoads.get(page) === pending) catalogues.set(page, { url: page, elements: [], failed: true });
+  }).finally(() => {
+    if (targetLoads.get(page) !== pending) return;
+    targetLoads.delete(page);
+    for (const block of blocks) if (block.page === page && !block.view) updateCard(block);
+    vb("target")?.populate();
+  });
+}
+
+function updateCard(block) {
+  const card = [...cards.children].find(card => card.dataset.id === block.key);
+  if (!card) return;
+  const title = draftTitle(block);
+  card.querySelector("strong").textContent = title;
+  card.title = title;
+  if (block.view) return;
+  const i = blocks.indexOf(block);
+  const problem = draftProblem(block, catalogues.get(block.page), blocks[i - 1], i + 1 < blocks.length);
+  card.dataset.incomplete = String(!!problem);
+  if (!breaks.has(block.key)) card.querySelector("small").textContent = problem || draftDetail(block);
+  if (block.key === selected && vb("problem")) {
+    vb("problem").textContent = problem;
+    vb("problem").hidden = !problem;
+  }
+}
+
+// Preserve native text selection and coalesce an edit into one history entry.
+function bindInput(field, key, property) {
+  let changed = false;
+  field.onfocus = () => { changed = false; };
+  field.oninput = () => {
+    if (!changed) remember();
+    changed = true;
+    blocks = replaceFields(blocks, key, { [property]: field.value });
+    updateCard(currentBlock(key));
+  };
+}
+
+function configuration(node, panel, index) {
+  const { block, id } = node;
+  const append = (title, control) => {
+    const label = make("label", title);
+    control.setAttribute("aria-label", title);
+    label.append(control);
+    panel.append(label);
+    return control;
+  };
+  const note = text => panel.append(make("p", text, "muted"));
+  function choose(label, property, options, reset = {}) {
+    const select = append(label, make("select"));
+    for (const [value, text] of Object.entries(options)) select.add(new Option(text, value));
+    select.value = block[property] ?? "";
+    select.onchange = () => {
+      const current = currentBlock(id);
+      if (Object.keys(reset).some(key => current[key] !== undefined && current[key] !== "") &&
+          !confirm("Changing " + label.toLowerCase() + " clears dependent fields. Continue? You can undo this change.")) {
+        select.value = current[property] ?? "";
+        return;
+      }
+      editBlock(id, { ...reset, [property]: select.value || undefined });
+    };
+    return select;
+  }
+  function input(label, property, multiline = false) {
+    const field = append(label, make(multiline ? "textarea" : "input"));
+    if (!multiline) field.type = "text";
+    field.autocomplete = "off";
+    field.spellcheck = false;
+    field.value = block[property] ?? "";
+    bindInput(field, id, property);
+    return field;
+  }
+
+  const name = input("Node name", "description");
+  name.maxLength = 200;
+  name.placeholder = draftTitle({ ...block, description: "" });
+  if (node.kind === "Reusable flow") {
+    const picker = append(block.view ? "Replace saved flow" : "Saved flow", make("select"));
+    picker.id = "vb-source";
+    picker.dataset.key = id;
+    const warning = make("p", null, "vb-warning");
+    warning.id = "vb-pin";
+    panel.append(warning);
+    populateFlowPicker(picker);
+    note("Credential-backed flows are excluded.");
+    return;
+  }
+  const resetTarget = { target: undefined, action: undefined, value: undefined, timeoutMs: undefined, waitForNextMs: undefined };
+  const page = append("Associated page", make("select"));
+  pageOptions(page, draft.suiteId, block.page);
+  page.onchange = () => {
+    const current = currentBlock(id);
+    if ((current.target || current.assertion) &&
+        !confirm("Change page? This clears the saved target, interaction, timing and linked action. Review any retained assertion on the new page.")) {
+      page.value = current.page ?? "";
+      return;
+    }
+    editBlock(id, { page: page.value || undefined, ...resetTarget, afterKey: undefined });
+  };
+
+  function savedTarget() {
+    const picker = append("Saved element", make("select"));
+    picker.id = "vb-target";
+    picker.populate = () => {
+      const catalogue = catalogues.get(block.page);
+      const options = catalogue?.elements ?? [];
+      const stale = block.target && targetProblem(block, catalogue);
+      const prompt = !block.page ? "Choose a page first" : !catalogue ? "Loading targets…" :
+        catalogue.failed ? "Unavailable · refresh library" : stale ? "Review and reselect target" :
+        options.length ? "Choose a saved element" : "Save elements in Discovery";
+      picker.replaceChildren(new Option(prompt, ""), ...options.map(item =>
+        new Option(item.name + " (" + (discoveryElementTypes[item.type] ?? item.type) + ")", item.id)));
+      picker.disabled = !options.length && !block.target;
+      picker.value = stale ? "" : block.target?.id ?? "";
+    };
+    picker.onchange = () => {
+      if (block.target && !confirm("Replace the saved target and clear its interaction, input and timing?")) {
+        picker.populate();
+        return;
+      }
+      const catalogue = catalogues.get(block.page);
+      const item = catalogue?.elements.find(item => item.id === picker.value);
+      const target = item && { ...item, page: block.page, revision: catalogue.elementRevision };
+      editBlock(id, { ...resetTarget, target });
+    };
+    if (!catalogues.has(block.page)) loadTargets(block.page);
+    picker.populate();
+    if (block.target) {
+      const details = make("details");
+      details.append(make("summary", block.target.name + " · rev " + block.target.revision),
+        make("p", "Element ID · " + block.target.id), make("p", block.target.page));
+      panel.append(details);
+      note("Preview unavailable. Images expire when you leave Elements. Rescan there to review.");
+      if (block.target.availabilityNote) note(block.target.availabilityNote);
+    }
+  }
+
+  if (node.kind === "Action") {
+    savedTarget();
+    if (block.target) {
+      const actions = Object.fromEntries(block.target.actions.map(item => [item.id, item.label]));
+      choose("Interaction", "action", { "": "Choose interaction", ...actions }, { value: undefined }).disabled = !block.target.actions.length;
+      const option = interaction(block);
+      if (option?.needsValue) {
+        const field = input("Input value", "value", block.action === "fill");
+        field.placeholder = ({ "select-option": "Exact option label", "enter-number": "Number", "set-slider": "Slider value",
+          "set-date": "YYYY-MM-DD", "set-time": "HH:mm", "set-color": "#336699" })[block.action] ?? "Non-sensitive text";
+        if (block.action === "select-option" && block.target.selectOptions)
+          panel.append(discoveryOptions(block.target.selectOptions, text => {
+            field.focus();
+            field.value = text;
+            field.dispatchEvent(new Event("input"));
+          }));
+      }
+      if (option) {
+        const step = { ...block, id };
+        const mount = make("div");
+        const hasNext = index + 1 < blocks.length;
+        const timing = createFlowStepTiming("vb")(step, node.number, {
+          hasNext, canWait: hasNext || block.waitForNextMs !== undefined,
+          changed() {
+            remember();
+            blocks = replaceFields(blocks, id, { timeoutMs: step.timeoutMs, waitForNextMs: step.waitForNextMs });
+            updateCard(currentBlock(id));
+          },
+          mount(editor, open) { mount.replaceChildren(...(open ? [editor] : [])); },
+        });
+        panel.append(timing.wrapper, mount);
+        note("Waits are maximums. Discovery observation windows apply only during review. There is no fixed delay.");
+      }
+    }
+  } else if (node.kind === "Verification") {
+    const clearLocator = { role: undefined, locator: undefined, target: undefined };
+    choose("Assertion", "assertion", { "": "Choose assertion", ...checks }, {
+      ...clearLocator, by: undefined, match: undefined, scope: undefined, expected: undefined, empty: undefined, afterKey: undefined,
+    });
+    const kind = block.assertion;
+    if (["assert-text", "assert-count", "assert-visible"].includes(kind)) {
+      choose("Target by", "by", { "": "Choose target", ...locatorLabels }, clearLocator);
+      if (block.by === "saved") savedTarget();
+      else if (block.by === "role") {
+        choose("Role", "role", { "": "Choose role", ...Object.fromEntries(roles.map(role => [role, role])) });
+        input("Accessible name (optional)", "locator");
+      } else if (block.by) input("Target value", "locator");
+    }
+    if (kind === "assert-visible") note("The target must be visible.");
+    if (kind === "assert-url") input("Expected URL", "expected").placeholder = "Path or same-origin URL";
+    if (kind === "assert-count") {
+      input("Expected count", "expected").inputMode = "numeric";
+      note("Use 0 to require no matches. Hidden matches still count.");
+    }
+    if (kind === "assert-text") {
+      choose("Matching", "match", { "": "Choose matching", exact: "Exact", contains: "Contains" });
+      choose("Scope", "scope", { "": "Choose scope", target: "Target", "search-results": "Search result records" });
+      const empty = make("input");
+      empty.type = "checkbox";
+      empty.checked = !!block.empty;
+      empty.onchange = () => {
+        if (empty.checked && currentBlock(id).expected && !confirm("Replace the expected text with an empty string?")) {
+          empty.checked = false;
+          return;
+        }
+        editBlock(id, { empty: empty.checked, expected: empty.checked ? "" : undefined });
+      };
+      append("Expect empty string", empty);
+    }
+    if (kind === "find-text") choose("Scope", "scope", { "": "Choose scope", page: "Whole page", heading: "Visible heading" });
+    if (kind === "assert-new-text") {
+      const prior = blocks[index - 1];
+      const options = { "": "Choose preceding action" };
+      if (prior?.kind === "Action" && prior.page === block.page) options[prior.key] = draftTitle(prior);
+      choose("After action", "afterKey", options);
+    }
+    if (["assert-text", "find-text", "assert-new-text"].includes(kind) && !block.empty) input("Expected text", "expected", true);
+  }
+  const problem = make("p", draftProblem(block, catalogues.get(block.page), blocks[index - 1], index + 1 < blocks.length), "vb-warning");
+  problem.id = "vb-problem";
+  problem.setAttribute("role", "status");
+  problem.hidden = !problem.textContent;
+  panel.append(problem);
+}

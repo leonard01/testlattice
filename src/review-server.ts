@@ -294,12 +294,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const experimentalMemoryEnabled = false;", "const experimentalMemoryEnabled = " + experimentalMemory + ";")
     .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";")
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
-  const [builder, projection, canvas] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-builder.js"]
+  const [builder, projection, properties, canvas] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-properties.js", "visual-builder.js"]
     .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
   const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
     .replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript)
     .replace("<!-- visual-builder -->", () => builder)
-    .replace("/* visual-module */", () => projection + "\n" + canvas);
+    .replace("/* visual-module */", () => [projection, properties, canvas].join("\n"));
   const savedDir = resolve(outputDir);
   const testSuites = createTestSuiteStore(savedDir, () => listApproved(true));
   const discoveryElements = createDiscoveryElementStore(savedDir);
@@ -1193,6 +1193,27 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             draft: await readDraft(savedDir, workingDraftPath[1]) });
         } catch {
           json(res, 404, { error: "Working draft not found or invalid" });
+        }
+        return;
+      }
+      if (req.method === "GET" && path === "/api/test-suites/targets") {
+        const params = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
+        const suiteId = params.get("suiteId"), url = params.get("url");
+        if (!suiteId || !url || params.size !== 2) {
+          json(res, 400, { error: "Choose a named suite and page." });
+          return;
+        }
+        try {
+          const result = await serializePersistence(async () => {
+            const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(), suiteId);
+            if (!membership.pages.some(page => page.url === url))
+              throw new DiscoveryElementStoreError(400, "Choose a page in this suite.");
+            return manualFlows.draftTargets(url);
+          });
+          json(res, 200, result);
+        } catch (error) {
+          const known = error instanceof TestSuiteStoreError || error instanceof DiscoveryElementStoreError;
+          json(res, known ? error.status : 500, { error: "Could not load the saved targets. Check the suite and page." });
         }
         return;
       }

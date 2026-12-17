@@ -22,6 +22,17 @@ Run `npm ci`, `npx playwright install chromium` and `npm run start:demo` using N
 6. Select **Save flow**, **Review destination**, then **Run and review**. Check the exact reached URL. Add **Visible heading** with expected text `Package catalog` and save the flow.
 7. In **New Test**, select the suite and saved flow, enter `Package approval`, generate the draft, review it, approve all steps and save the test. Keep the saved-flow provider selected.
 
+## Configure draft nodes
+
+1. Use the suite and saved items from **Create a two-page source** above. Under **Discovery → Visual Test Builder (Experimental)** choose **New Test**, enter `Review project settings`, set **Starting page** to `http://127.0.0.1:3203/` and choose **Create test**.
+2. Select **+ Action**. Choose **Project name (Text field)** in **Saved element**. Check the suggested name and preview availability message. Only **Enter text** and **Clear text** should be available. Choose **Enter text** and type `  Sandbox project  ` with two spaces at each end. Enter `Type name` in **Node name**.
+3. Change **Associated page** to the catalog. Cancel, then repeat and confirm. Expect the old target and value to clear. Undo and check the original spaces and custom name. Try changing to **Clear text**, confirm and undo. Check **Duplicate** and edit the copy independently.
+4. Select **+ Verification**. Choose **Text**, **Target by → Role**, **Role → heading**, **Matching → Exact** and **Scope → Target**. Leave the expectation blank and check the warning. Select **Expect empty string**, undo, then enter `Project setup`. Switch cards and check the retained text.
+5. Add another verification. Choose **Count (including zero)**, **Role → button** with accessible name `Delete project`. Enter `-1` and then `0` in **Expected count**. Only the negative number should show a warning. Add a URL check with `/catalog`. An unrelated origin must show a warning.
+6. Select the first action and **Wait for next step**. Set **Target timeout for this step** to 15 seconds and **Maximum wait for the next step** to 1 second. Move a card and use **Auto layout**, undo and redo. Reopen timing and check both limits. Neither sets a delay or a destination observation window.
+7. Add **+ Reusable flow**, choose **Browse packages**, expand it and inspect the destination observation window. Collapse and duplicate. Replace one instance through **Replace saved flow**, undo and inspect the original revision. Verify the saved flow under **Flows** still uses the original input and timings. Clear the draft before continuing.
+8. Report any mismatch with the control, expected and observed result, instance, revision, theme and viewport. Use synthetic values only. This preview checks form completeness and never approves or runs the draft.
+
 ## Inspect and rearrange
 
 1. Return to **Discovery → Visual Test Builder (Experimental)**. Select the active suite if needed. Add **Browse packages**. Check its revision, three steps and two pages.

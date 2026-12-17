@@ -129,7 +129,7 @@ function pickInsertion(key) {
 
 function editBlock(key, changes) {
   remember();
-  blocks = blocks.map(b => b.key === key ? { ...b, ...changes } : b);
+  blocks = replaceFields(blocks, key, changes);
   draw(true);
 }
 
@@ -212,11 +212,22 @@ function status(message, error = false) {
 
 function populateFlowPicker(picker) {
   const choices = library.filter(item => item.flow);
+  const pin = currentBlock(picker.dataset.key)?.reference;
+  const warning = vb("pin");
+  if (warning) {
+    const matches = pin && choices.some(({flow}) => samePin(pin, flow));
+    warning.textContent = !busy && pin && !matches ? "Pinned source changed or unavailable. The draft keeps the inspected version." : "";
+  }
   picker.replaceChildren(new Option(busy ? "Loading flows…" : choices.length ? "Choose a flow" : "No saved flows", ""),
-    ...choices.map((item, i) => new Option(item.label + " · " + item.url, String(i))));
+    ...choices.map((item, i) => new Option(item.label + " · " + item.url +
+      (item.flow.journeyUnavailable ? " · unavailable" : ""), String(i))));
   picker.disabled = busy || !choices.length;
   picker.onchange = () => {
-    if (picker.value) void openItem(choices[Number(picker.value)], picker.dataset.key);
+    if (!picker.value) return;
+    const choice = choices[Number(picker.value)];
+    picker.value = "";
+    if (!pin || confirm("Replace this instance with " + choice.label + "? You can undo this change."))
+      void openItem(choice, picker.dataset.key);
   };
 }
 
@@ -261,6 +272,13 @@ async function refresh() {
     clear();
   }
   const token = ++generation;
+  catalogues.clear();
+  targetLoads.clear();
+  for (const block of blocks) if (block.target) loadTargets(block.page);
+  if (vb("target")) {
+    loadTargets(currentBlock(selected)?.page);
+    vb("target").populate();
+  }
   library = [];
   busy = true;
   renderLibrary();
@@ -320,8 +338,14 @@ async function openItem({ test, flow }, targetKey) {
       const reference = { ...flow };
       if (targetKey) {
         const target = blocks.find(b => b.key === targetKey);
-        if (!target || target.view) throw Error("The chosen draft node has changed.");
-        editBlock(targetKey, { view, reference });
+        if (target?.kind !== "Reusable flow") throw Error("The chosen draft node has changed.");
+        remember();
+        if (target.view) {
+          expanded.delete(targetKey);
+          for (const key of moved.keys()) if (key.startsWith(targetKey + "/")) moved.delete(key);
+        }
+        blocks = replaceFields(blocks, targetKey, { view, reference });
+        draw(true);
       } else insertBlock({ ...block, kind: "Reusable flow", reference }, before);
       status("");
       return;
@@ -343,6 +367,8 @@ async function openItem({ test, flow }, targetKey) {
 }
 
 function clear() {
+  catalogues.clear();
+  targetLoads.clear();
   if (busy) ++generation;
   busy = false;
   draft = clipboard = insertBefore = undefined;
@@ -369,42 +395,7 @@ const help = {
 function editingControls(node, panel) {
   const { block } = node;
   const index = blocks.indexOf(block);
-  const name = make("input");
-  name.type = "text";
-  name.autocomplete = "off";
-  name.value = block.description ?? "";
-  name.maxLength = 200;
-  name.placeholder = node.title;
-  const label = make("label", "Node name");
-  label.append(name);
-  panel.append(label);
-  // One history entry per text edit. Keep the native text undo stack while
-  // the field has focus and update only the card caption during typing.
-  let changed = false;
-  name.onfocus = () => { changed = false; };
-  name.oninput = () => {
-    if (!changed) remember();
-    changed = true;
-    blocks = blocks.map(b => b.key === node.id ? { ...b, description: name.value } : b);
-    const title = name.value || block.view?.flowSource.name || "New " + node.kind.toLowerCase();
-    const card = [...cards.children].find(card => card.dataset.id === node.id);
-    card.querySelector("strong").textContent = title;
-    card.title = title;
-  };
-  if (node.kind !== "Reusable flow") {
-    const page = make("select"), pageLabel = make("label", "Associated page");
-    pageOptions(page, draft.suiteId, block.page);
-    page.onchange = () => editBlock(node.id, { page: page.value || undefined });
-    pageLabel.append(page);
-    panel.append(pageLabel);
-  } else if (!block.view) {
-    const picker = make("select"), flowLabel = make("label", "Saved flow");
-    picker.id = "vb-source";
-    picker.dataset.key = node.id;
-    populateFlowPicker(picker);
-    flowLabel.append(picker);
-    panel.append(flowLabel);
-  }
+  configuration(node, panel, index);
   const tools = make("div", null, "vb-tools");
   for (const [id, text] of [["earlier", "Move earlier"], ["later", "Move later"], ["copy", "Copy"], ["duplicate", "Duplicate"], ["delete", "Delete node"]]) {
     const control = button(text, () => manage(id));
@@ -417,6 +408,8 @@ function editingControls(node, panel) {
 
 function properties(node) {
   const panel = vb("properties");
+  if (panel.dataset.selected !== node?.id) panel.scrollTop = 0;
+  panel.dataset.selected = node?.id ?? "";
   panel.replaceChildren(make("h3", "Properties"));
   if (!node) {
     panel.append(make("p", "Select a node to inspect its configuration. Arrows show the saved order.", "muted"));
@@ -439,6 +432,14 @@ function properties(node) {
   if (flow) {
     field("Flow", flow.name + " · rev " + flow.revision);
     field("Flow ID", flow.id);
+    if (node.kind === "Reusable flow") {
+      field("Contents", node.detail);
+      field("Instance", block.key);
+      field("Component catalogue revision", block.reference?.component?.expectedRevision);
+      const paths = flow.steps.flatMap(step => step.componentPath ? [step.componentPath.join(" → ")] : []);
+      field("Dependencies", [...new Set(paths)].join("\n") || "No nested components listed");
+      field("Exit element revision", flow.destinationElementRevision);
+    }
     if (block.view.journeyRevision) field("Journey revision", block.view.journeyRevision);
     field("Entry element revision", flow.elementRevision);
     field("Component path", source?.componentPath?.join(" → "));
@@ -459,7 +460,8 @@ function properties(node) {
       field("Next step", source.waitForNextMs === undefined ? "Default" : nextStepWaitLabel(source.waitForNextMs));
     }
   }
-  panel.append(list, make("p", node.incomplete ? "Draft node only. Full step configuration is unavailable in this preview." :
+  if (list.childElementCount) panel.append(list);
+  if (!editable || flow) panel.append(make("p",
     draft && node.kind === "End" ? "The draft ends here. Editing this canvas does not run the test." : help[node.kind], "muted"));
   if (node.kind === "Reusable flow" && flow) {
     const toggle = button(expanded.has(node.id) ? "Collapse flow" : "Expand flow", () => {
@@ -526,7 +528,7 @@ function place(card) {
 
 function draw(layout = false) {
   drag = undefined;
-  nodes = draft || blocks.length ? projectPath(blocks, expanded, draft?.page) : [];
+  nodes = draft || blocks.length ? projectPath(blocks, expanded, draft?.page, catalogues) : [];
   edges = connections(nodes, breaks);
   const problem = nodes.length && pathProblem(nodes, edges);
   vb("empty").hidden = !!nodes.length;
