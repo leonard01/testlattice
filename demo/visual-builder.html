@@ -41,6 +41,23 @@
     #visual-builder .vb-foot { border-top:1px solid var(--ui-border); padding:9px 14px; font-size:13px; }
     #vb-status[data-error=true], #vb-path[data-error=true] { color:var(--ui-danger); }
     #vb-status:empty, #vb-path:empty { display:none; }
+    #vb-settings { width:min(30rem,94vw); padding:22px; color:var(--ui-text); background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:12px; }
+    #vb-settings::backdrop { background:#07112099; }
+    #vb-settings label, #vb-properties label { display:block; font-size:13px; margin:10px 0; }
+    #vb-settings :is(input,select,textarea), #vb-properties :is(input,select) { display:block; width:100%; margin:5px 0; min-width:0; font-size:14px; }
+    #vb-settings textarea { min-height:70px; resize:vertical; }
+    #vb-settings .actions { justify-content:flex-end; }
+    #vb-settings-error { color:var(--ui-danger); }
+    #vb-author:not([hidden]), #vb-palette { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
+    #vb-author { padding:8px 12px; border-bottom:1px solid var(--ui-border); background:var(--ui-background); }
+    #vb-insertion { font-size:12px; color:var(--ui-muted); margin-right:4px; }
+    #vb-dirty { margin-left:auto; font-size:12px; color:var(--ui-warning); }
+    #visual-builder .vb-insert { position:absolute; z-index:2; min-height:26px; width:26px; height:26px; padding:0; font-size:18px; line-height:1; border-radius:50%; transform:translate(-50%,-50%); }
+    #visual-builder .vb-insert[aria-pressed=true] { color:var(--ui-on-primary); background:var(--ui-primary); }
+    #vb-properties .vb-tools { display:flex; gap:4px; flex-wrap:wrap; padding:8px 0; border-top:1px solid var(--ui-border); }
+    #vb-properties .vb-delete { color:var(--ui-danger); }
+    #visual-builder .vb-node[data-incomplete=true] { border-top-style:dashed; }
+    #vb-summary { margin:0 0 12px; overflow-wrap:anywhere; }
     @media(max-width:1100px) {
       .vb-grid, .vb-grid:has(#vb-library:not([hidden])) { height:auto; grid-template-columns:minmax(0,1fr) 220px; }
       #vb-library { grid-column:1/-1; max-height:190px; }
@@ -54,8 +71,10 @@
     }
   </style>
   <div class="vb-bar">
+    <button id="vb-new" type="button">New Test</button>
     <button class="secondary" id="vb-toggle" aria-controls="vb-library" aria-expanded="true">Library</button>
     <strong id="vb-title">Test canvas</strong>
+    <button class="secondary" id="vb-details" hidden>Test details</button>
     <button class="secondary" id="vb-layout">Auto layout</button>
     <button class="secondary" id="vb-fit">Fit view</button>
     <button class="secondary" id="vb-out" aria-label="Zoom out">−</button>
@@ -63,8 +82,33 @@
     <button class="secondary" id="vb-in" aria-label="Zoom in">+</button>
     <button class="secondary" id="vb-clear">Clear canvas</button>
   </div>
+  <dialog id="vb-settings" aria-labelledby="vb-settings-title">
+    <form id="vb-form">
+      <h3 id="vb-settings-title">New graphical test</h3>
+      <label>Test name<input type="text" id="vb-name" required maxlength="200" autocomplete="off"></label>
+      <label>Description<textarea id="vb-description" rows="2" maxlength="2000"></textarea></label>
+      <label>Test suite<select id="vb-suite" required></select></label>
+      <label>Starting page<select id="vb-start"></select></label>
+      <p class="muted">This draft stays in the current tab. Use synthetic data only.</p>
+      <p id="vb-settings-error" role="alert"></p>
+      <div class="actions">
+        <button type="button" class="secondary" id="vb-cancel">Cancel</button>
+        <button type="submit" id="vb-create">Create test</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="vb-author" hidden>
+    <strong id="vb-insertion">Add at end</strong>
+    <div id="vb-palette" role="group" aria-label="Add a node"></div>
+    <button class="secondary" id="vb-cancel-insert" hidden>Cancel insertion</button>
+    <span id="vb-dirty">Unsaved draft</span>
+    <button class="secondary" id="vb-undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button class="secondary" id="vb-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <button class="secondary" id="vb-paste" title="Paste node (Ctrl+V)">Paste</button>
+  </div>
   <div class="vb-grid">
     <aside id="vb-library" aria-label="Suite library">
+      <div id="vb-summary" hidden></div>
       <h3>Suite library</h3>
       <input type="search" id="vb-search" aria-label="Search suite library" placeholder="Search by name or URL">
       <button id="vb-refresh" class="secondary">Refresh library</button>
@@ -80,6 +124,7 @@
           <g id="vb-edges" fill="none" stroke="currentColor" stroke-width="2" marker-end="url(#vb-arrow)"></g>
         </svg>
         <div id="vb-cards"></div>
+        <div id="vb-inserts"></div>
       </div>
     </div>
     <aside id="vb-properties" aria-label="Node properties"></aside>

@@ -2511,7 +2511,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       if (editorFromNewTest && (view === "instructions" || view === "draft")) lastNewTestEditorView = view;
       $("workspace-main").dataset.workspace = view;
       if (view === "instructions") $("instructions-screen").hidden = false;
-      if (view === "discovery") $("discovery-flow-panel").hidden = false;
+      if (view === "discovery") {
+        $("discovery-flow-panel").hidden = false;
+        if (!$("visual-builder").hidden) document.dispatchEvent(new Event("open-visual-builder"));
+      }
       if (view === "draft" || view === "existing") {
         $("review-workspace").hidden = false;
         $("placeholder").hidden = view !== "existing";

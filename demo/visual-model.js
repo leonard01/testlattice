@@ -2,10 +2,59 @@
 // flowSource by reference. Only presentation state uses instance keys.
 export const cardWidth = 222, cardHeight = 88;
 
-export function projectPath(blocks, expanded) {
-  const nodes = [{ id: "start", kind: "Start", title: "Begin test" }];
-  let previous, number = 0;
+export const palette = ["Action", "Verification", "Reusable flow", "Page transition"];
+
+// A slot can exist before the user has chosen its canonical step or flow.
+// These placeholders never enter a test definition or the runner.
+export function draftSlot(kind, key, page) {
+  if (!palette.includes(kind)) throw Error("Only steps and flows can be inserted.");
+  return { key, kind, page, description: "" };
+}
+
+export function reorder(blocks, key, offset) {
+  const index = blocks.findIndex(block => block.key === key);
+  const to = index + offset;
+  if (index < 0 || !Number.isInteger(to) || to < 0 || to >= blocks.length) return blocks;
+  const next = blocks.slice();
+  next.splice(to, 0, ...next.splice(index, 1));
+  return next;
+}
+
+// Entries are immutable draft revisions. The editor replaces edited blocks
+// and shares pinned read-only server views between entries.
+export function editHistory(limit = 100) {
+  const past = [], future = [];
+  function exchange(from, to, present) {
+    if (!from.length) return present;
+    to.push(present);
+    return from.pop();
+  }
+  return {
+    get canUndo() { return !!past.length; },
+    get canRedo() { return !!future.length; },
+    remember(before) {
+      past.push(before);
+      if (past.length > limit) past.shift();
+      future.length = 0;
+    },
+    undo: present => exchange(past, future, present),
+    redo: present => exchange(future, past, present),
+  };
+}
+
+export function projectPath(blocks, expanded, startPage) {
+  const nodes = [{ id: "start", kind: "Start", title: "Begin test", page: startPage }];
+  let previous = startPage, number = 0;
   for (const block of blocks) {
+    if (!block.view) {
+      if (!palette.includes(block.kind)) throw Error("Unsupported draft node.");
+      const { key: id, kind, page } = block;
+      nodes.push({ id, kind, block, page, title: block.description || "New " + kind.toLowerCase(),
+        detail: kind === "Reusable flow" ? "Choose a saved flow" : page ?? "Choose a page",
+        number: ++number, incomplete: true });
+      previous = kind === "Page transition" || kind === "Reusable flow" ? undefined : page;
+      continue;
+    }
     const { definition, flowSource: flow } = block.view;
     const entry = definition.steps[0]?.action;
     let page = entry?.kind === "navigate" ? entry.url : definition.sourceUrl;
@@ -41,7 +90,7 @@ export function projectPath(blocks, expanded) {
     const conflict = previous && first !== previous ?
       "Disconnected pages. The preceding flow ends on " + previous + " and the next starts on " + first + ". Add a reviewed transition in Flows." : "";
     if (flow) {
-      nodes.push({ id: block.key, kind: "Reusable flow", title: flow.name, block, page: first, destination: page,
+      nodes.push({ id: block.key, kind: "Reusable flow", title: block.description || flow.name, block, page: first, destination: page,
         issue: conflict, detail: flow.steps.length + (flow.steps.length === 1 ? " step" : " steps") +
           " · " + pages.size + (pages.size === 1 ? " page" : " pages") + " · rev " + flow.revision });
     }
@@ -60,7 +109,7 @@ export function connections(nodes, breaks) {
 
 export function pathProblem(nodes, edges) {
   if (nodes[0]?.kind !== "Start" || nodes.at(-1)?.kind !== "End" ||
-      nodes.slice(1, -1).some(n => !["Action", "Verification", "Reusable flow", "Page transition"].includes(n.kind)) ||
+      nodes.slice(1, -1).some(n => !palette.includes(n.kind)) ||
       new Set(nodes.map(n => n.id)).size !== nodes.length) return "Invalid start, end or repeated identity.";
   const issue = nodes.find(n => n.issue);
   if (issue) return issue.issue;
@@ -70,11 +119,11 @@ export function pathProblem(nodes, edges) {
   return "";
 }
 
-export function autoLayout(nodes) {
+export function autoLayout(nodes, insertionControls = false) {
   const rows = nodes.length <= 4 ? nodes.length : Math.ceil(Math.sqrt(nodes.length * 1.5));
   return new Map(nodes.map(({ id }, i) => {
     const column = Math.floor(i / rows), row = i % rows;
-    return [id, { x: column * (cardWidth + 58), y: (column % 2 ? rows - 1 - row : row) * (cardHeight + 40) }];
+    return [id, { x: column * (cardWidth + 58), y: (column % 2 ? rows - 1 - row : row) * (cardHeight + (insertionControls ? 62 : 40)) }];
   }));
 }
 
