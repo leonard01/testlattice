@@ -1,20 +1,20 @@
 import { execFileSync } from "node:child_process";
 import { inventoryCases, discover, assertMandatory } from "./qa-cases.mjs";
 import { createHash } from "node:crypto";
-import { existsSync,readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const git = (...args) => execFileSync("git",args,{encoding:"utf8",maxBuffer:16*1024*1024}).trim();
 export const digest = data => createHash("sha256").update(data).digest("hex");
 export const gates = ["product","independentReview","maintainerAcceptance","inventoryReview",
-  "performance","smoke","orchestration","publicExport","knownRisks"];
+  "performance","smoke","orchestration","publicSource","knownRisks"];
 export function fingerprint() {
   const paths = ["package.json","package-lock.json","playwright.config.ts","scripts/qa-run-batch.mjs",
     "scripts/qa-cases.mjs","scripts/qa-progress-reporter.mjs","scripts/qa-inventory.mjs","scripts/qa-readiness.mjs",
     "scripts/qa-browser-guard.mjs","scripts/qa-smoke.mjs","scripts/run-regression.mjs","scripts/test-profile.mjs",
     "scripts/regression-history.mjs","scripts/qa-reconciliation.mjs",".github/workflows/public-release-regression.yml"];
-  return Object.fromEntries(paths.map(path=>[path,digest(readFileSync(path.startsWith(".github/") && !existsSync(path) ? "release/public/public-release-regression.yml" : path))]));
+  return Object.fromEntries(paths.map(path=>[path,digest(readFileSync(path))]));
 }
 export function checkoutPin(inventory,profile) {
   if (git("status","--porcelain","--untracked-files=all")) throw Error("A clean candidate checkout is required");
@@ -25,12 +25,12 @@ export function checkoutPin(inventory,profile) {
     inventory:digest(JSON.stringify(inventory)),count:inventory.length};
 }
 const sha = value => typeof value==="string" && /^[a-f0-9]{40}$/.test(value) && !/^0+$/.test(value);
-const evidence = value => typeof value==="string" && /^https:\/\/github\.com\/leonard01\/testlattice(?:-development)?\/(?:issues|actions\/runs|blob|commit|pull)\/[^\s]+$/.test(value);
+const evidence = value => typeof value==="string" && /^https:\/\/github\.com\/leonard01\/testlattice\/(?:issues|actions\/runs|blob|commit|pull)\/[^\s]+$/.test(value);
 export function checkRecord(record, pin, hosted=false, operation="initial") {
-  if (record?.schemaVersion!==1 || !sha(record.privateSha) || !sha(record.publicSha) || !sha(record.publicTree))
-    throw Error("Missing candidate and public export pins");
-  if (hosted ? record.publicSha!==pin.commit || record.publicTree!==pin.tree : record.privateSha!==pin.commit)
-    throw Error("Unapproved candidate or export tree");
+  if (record?.schemaVersion!==2 || !sha(record.publicSha) || !sha(record.publicTree))
+    throw Error("Missing public candidate pins");
+  if (record.publicSha!==pin.commit || record.publicTree!==pin.tree)
+    throw Error("Unapproved "+(hosted?"hosted":"local")+" candidate or tree");
   if (!Number.isInteger(pin.count) || pin.count<1 ||
       Object.keys(record.pin??{}).length!==Object.keys(pin).length || Object.keys(pin).some(k=>record.pin?.[k]!==pin[k]))
     throw Error("Candidate, profile, inventory or runner mismatch");
@@ -38,6 +38,8 @@ export function checkRecord(record, pin, hosted=false, operation="initial") {
     const item=record.gates?.[gate];
     if (item?.status!=="accepted" || !evidence(item.evidence)) throw Error("Incomplete release gate "+gate);
   }
+  if (record.gates.publicSource.evidence!=="https://github.com/leonard01/testlattice/commit/"+pin.commit)
+    throw Error("Source review must identify the exact public checkout");
   const approval=record.approval;
   if (!(operation==="reconcile" ? approval?.reconciliation===true && approval.fullRegression===false : approval?.fullRegression===true && approval.reconciliation!==true) || approval.maintainer!=="leonard01" ||
       approval.commit!==pin.commit || !evidence(approval.evidence))

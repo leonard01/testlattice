@@ -1,31 +1,19 @@
-## Candidate and provenance
+## What changed?
 
-- Version:
-- Public release branch: `release/vX.Y.Z`
-- Private reviewed source commit SHA:
-- Exported file manifest or comparison:
-- Public PR head SHA:
-- Public PR merge/check-out SHA (from Actions summary):
+Describe the change, why it helps and any limitations. Link relevant issues.
 
-## Release scope
+## Checks
 
-- Approved features/tickets:
-- Deliberately excluded or deferred work:
-- Known limitations (not silently waived):
+- What did you run? Include actual outcomes, failures and anything left untested.
+- How can someone try the change?
+- [ ] I reviewed the outgoing diff for local files, credentials and sensitive evidence.
+- [ ] I checked the affected documentation, examples and screenshots.
 
-## Required quality evidence
+## For a release
 
-- [ ] Private Codex implementation and focused test evidence reviewed
-- [ ] Independent targeted/live-site QA and negative cases reviewed
-- [ ] Public `release-regression` status check passed on current PR revision
-- [ ] Typecheck, build, unit, smoke and full deterministic browser regression completed
-- [ ] Actual test counts and first failures reviewed; no skipped/blocked test treated as a pass
-- [ ] No secrets, private handovers, internal QA evidence or credentials in public export
-- [ ] README, changelog, examples/screenshots and roadmap reviewed against public export
-- [ ] Public and development roadmap content matches (where both are updated)
-- [ ] Required final release review completed
-- [ ] Maintainer expressly approved merge/tag/publication
+- Record the version, branch head, generated PR checkout and tree.
+- Link the required `release-regression` result and validation evidence. Distinguish a full run from reconciliation. Include original failures, rechecks and remaining risks.
+- [ ] The required check passed on this revision.
+- [ ] The maintainer explicitly approved merge, tagging and publication.
 
-## Release handling
-
-A green CI check **does not authorize merge or publish**. Changes after validation require a fresh run against the updated PR. Fixes originate from private development, pass targeted testing, and are re-exported to this branch. Do not publish internal reports or secrets simply to gain public Actions minutes.
+Apply fixes on the release branch and validate the new checkout before merging.

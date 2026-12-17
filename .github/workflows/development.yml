@@ -1,0 +1,33 @@
+name: Development
+
+on:
+  push:
+    branches: [release/v0.4.0]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: development-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  development:
+    if: github.repository == 'leonard01/testlattice' && github.ref == 'refs/heads/release/v0.4.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run test:unit
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Six core smoke cases
+        run: node scripts/qa-smoke.mjs

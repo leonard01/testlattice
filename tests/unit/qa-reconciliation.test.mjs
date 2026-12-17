@@ -42,7 +42,7 @@ test("reconciliation requires paired, ordered evidence and a consistent verdict"
 test("reconciliation approval cannot authorise a full run or vice versa",()=>{
   const pin={commit:"d".repeat(40),tree:"e".repeat(40),profile:"performance",tests:"tests",tooling:"tooling",inventory:"inventory",count:4};
   const evidence="https://github.com/leonard01/testlattice/issues/1";
-  const base={schemaVersion:1,privateSha:"c".repeat(40),publicSha:pin.commit,publicTree:pin.tree,pin,gates:Object.fromEntries(gates.map(k=>[k,{status:"accepted",evidence}])),approval:{maintainer:"leonard01",commit:pin.commit,evidence,fullRegression:false,reconciliation:true}};
+  const base={schemaVersion:2,publicSha:pin.commit,publicTree:pin.tree,pin,gates:Object.fromEntries(gates.map(k=>[k,{status:"accepted",evidence:k==="publicSource"?"https://github.com/leonard01/testlattice/commit/"+pin.commit:evidence}])),approval:{maintainer:"leonard01",commit:pin.commit,evidence,fullRegression:false,reconciliation:true}};
   assert.equal(checkRecord(base,pin,true,"reconcile"),true);
   assert.throws(()=>checkRecord(base,pin,true));
   assert.throws(()=>checkRecord({...base,approval:{...base.approval,fullRegression:true,reconciliation:false}},pin,true,"reconcile"));
