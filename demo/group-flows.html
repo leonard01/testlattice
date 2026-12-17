@@ -4,19 +4,22 @@
     <button type="button" id="gf-close" class="secondary">Back to page flows</button>
   </header>
   <fieldset id="gf-controls">
-    <label for="gf-group">Page group</label
+    <label for="gf-group">Pages for a new flow</label
     ><select id="gf-group"></select>
-    <label for="gf-suite">Suite for this flow</label
+    <label for="gf-suite">Saved suite placement</label
     ><select id="gf-suite"></select>
     <details id="gf-library" open><summary>Saved suite flows <span id="gf-count"></span></summary>
     <label for="gf-filter">Search flows in this scope</label><input id="gf-filter" type="search">
-    <label for="gf-flow">Saved group flow</label
+    <label for="gf-flow">Saved suite flow</label
     ><select id="gf-flow"></select>
     <button type="button" id="gf-new" class="secondary">New Flow</button></details>
+    <h4>Active flow editor</h4>
     <label for="gf-name">Flow name</label><input id="gf-name" type="text" maxlength="120" />
     <ol id="gf-steps" aria-label="Flow steps"></ol>
+    <div class="gf-extraction">
     <button type="button" id="gf-extract" class="secondary">Save as Flow</button>
     <label><input id="gf-replace" type="checkbox"> Replace selected steps with the new subset</label>
+    </div>
     <div id="gf-insert-actions"><details id="gf-step-editor">
       <summary>Add step</summary>
       <div class="gf-step-fields">
@@ -34,6 +37,7 @@
         <label for="gf-action">Interaction</label
         ><select id="gf-action"></select>
         <label id="gf-value-label" for="gf-value">Value</label><input id="gf-value" type="text" maxlength="500" />
+        <div id="gf-pending-timing"></div>
         <button type="button" id="gf-add-step" disabled>Insert step</button>
         <button type="button" class="secondary" id="gf-cancel-step">Cancel</button>
       </div>

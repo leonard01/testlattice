@@ -54,7 +54,7 @@ test("Test Management groups approved tests by named suite and preserves the sav
       await page.getByRole("button", { name: "Add existing test", exact: true }).click();
       const add = page.getByRole("dialog", { name: "Add existing test" });
       const candidates = add.getByLabel("Approved test", { exact: true });
-      await expect(candidates.locator("option").filter({ hasText: "Another website" })).toHaveCount(0);
+      await expect(candidates.locator("option").filter({ hasText: "Another website" })).toHaveCount(1);
       const value = await candidates.locator("option").filter({ hasText: title }).getAttribute("value");
       await candidates.selectOption(value!);
       await add.getByRole("button", { name: "Add to suite", exact: true }).click();

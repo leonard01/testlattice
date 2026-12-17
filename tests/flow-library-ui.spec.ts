@@ -1,3 +1,4 @@
+import {openDiscoverySuite} from "./open-discovery-suite.js";
 import { test, expect } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -27,6 +28,7 @@ test("saved page flows survive copy and replacement and reopen as reusable subse
   const field = (name: string) => page.getByLabel(name,{exact:true});
   const groupFlow = page.locator("#gf-flow");
   const saveStatus = page.locator("#manual-flow-save-status");
+  let books:string;
 
   async function openPage(address: string) {
     await page.goto(app);
@@ -38,9 +40,11 @@ test("saved page flows survive copy and replacement and reopen as reusable subse
   async function openSuite() {
     await page.goto(app);
     await button("Discovery").click();
+    await openDiscoverySuite(page,books);
     await button("Flows").click();
     await button("Saved suite flows").click();
-    await page.locator("#gf-group").selectOption({label:"Books"});
+    await expect(page.locator("#workspace-suite option:checked")).toContainText("Books");
+    await expect(page.locator("#gf-group")).toBeHidden();
   }
   async function create(address: string, name: string, expected: string) {
     await openPage(address);
@@ -61,7 +65,8 @@ test("saved page flows survive copy and replacement and reopen as reusable subse
     await button("Create suite").click();
     await button("Add page").click();
     await field("Page 1 URL").fill(results);
-    await button("Add to group").click();
+    await button("Add to suite").click();
+    books = await page.locator("#workspace-suite").inputValue();
     await button("Review " + results).waitFor();
     await create(home, "Check home", "Home");
     await create(home, "Second home", "Home");
@@ -72,10 +77,10 @@ test("saved page flows survive copy and replacement and reopen as reusable subse
       await button("New Flow").click();
       await page.locator("#manual-flow-insert-flow").click();
       const picker = field("Saved flow to insert");
-      const labels = names.map(name => name + " · " + home + " (page flow)");
+      const labels = names.map(name => name + " · " + home + " (page flow) · Compatible");
       await expect(picker.locator("option")).toHaveText(["Choose a saved flow", ...labels]);
       if (insert) {
-        await picker.selectOption({label:insert + " · " + home + " (page flow)"});
+        await picker.selectOption({label:insert + " · " + home + " (page flow) · Compatible"});
         await expect(page.locator("#gf-steps")).toContainText(insert);
       }
     }
@@ -105,7 +110,7 @@ test("saved page flows survive copy and replacement and reopen as reusable subse
     await openSuite();
     await button("Add Flow").click();
     const source = field("Saved flow to insert");
-    await source.selectOption({label:"Another book · "+results+" (page flow)"});
+    await source.selectOption({label:"Another book · "+results+" (page flow) · Compatible"});
     await expect(page.locator("#gf-steps")).toContainText("Another book");
     await page.locator("#gf-name").fill("Parent");
     await button("Save flow").click();
@@ -133,7 +138,7 @@ test("saved page flows survive copy and replacement and reopen as reusable subse
     await button("New Flow").click();
     await page.locator("#manual-flow-name").fill("Nested suite check");
     await page.locator("#manual-flow-insert-flow").click();
-    await source.selectOption({label:"Revised parent · start parent in owning suite"});
+    await source.selectOption({label:"Revised parent · start parent in owning suite · Compatible"});
     await expect(page.locator("#gf-steps")).toContainText("Revised parent");
     await expect(page.locator("#gf-name")).toHaveValue("Nested suite check");
     await button("Save flow").click();

@@ -1,8 +1,10 @@
 # TestLattice
 
+[Version 0.3.10 release candidate and validation guide](docs/releases/v0.3.10.md)
+
 **Discover elements. Build reusable flows. Run approved tests. Investigate results.**
 
-TestLattice v0.3.9 is an experimental, locally operated, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
+TestLattice v0.3.10 is an experimental, locally operated, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
 
 **Use trusted applications, fixtures and synthetic data only.** Ordinary heading observation can reveal marked-private text. The local POC has a known runtime dependency advisory and intermittent execution, Search and Rescan failures. Long flows can stop during destination capture. Avoid sensitive production data, untrusted imports, public deployment and security-critical testing. [Release limitations and validation results](CHANGELOG.md)
 
@@ -86,7 +88,7 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What is available in v0.3.9 |
+| Area | What is available in v0.3.10 |
 | --- | --- |
 | **Discovery** | Create named Test Suites from a starting page, discover suggested linked pages, choose pages to scan, filter found controls, review optional redacted previews and save controls in separate batches. |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
@@ -124,10 +126,10 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 
 ## Quick start
 
-Requires Node.js 22+, npm and Playwright Chromium. After publication, use the tagged source for a reproducible installation. To evaluate the public candidate before tagging, use the branch `release/v0.3.9` instead. Run in Git Bash on Windows or a shell on macOS/Linux:
+Requires Node.js 22+, npm and Playwright Chromium. The example below checks out the release candidate. Run in Git Bash on Windows or a shell on macOS/Linux:
 
 ```bash
-git clone --depth 1 --branch v0.3.9 https://github.com/leonard01/testlattice.git
+git clone --depth 1 --branch release/v0.3.10 https://github.com/leonard01/testlattice.git
 cd testlattice
 npm ci
 npx playwright install chromium
@@ -304,7 +306,7 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 - **Local Chromium POC:** no API, mobile or load testing, manual interaction recorder or graphical test builder yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
 - **History retention.** Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
-See the [v0.3.9 release notes](CHANGELOG.md) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+See the [v0.3.10 candidate notes](CHANGELOG.md) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
 
 ## What's next
 
@@ -315,7 +317,7 @@ Small, independently validated releases expand the complete test lifecycle:
 | v0.3.7 | Unified suite pages, reusable flows, reviewed navigation and offline workspace transfer |
 | v0.3.8 | Authoring usability, text verification refinements, experimental Click suggestions and focused compatibility fixes |
 | v0.3.9 | Reusable flow composition, explicit copy and replace, experimental verification suggestions |
-| v0.3.10 (planned) | Application-wide UI overhaul preserving current functionality |
+| v0.3.10 (candidate) | Multi-domain suites, shared controls, reviewed transitions and improved previews |
 | v0.4.0 (planned) | Basic graphical test builder and dependable composition; target at least 95% eligible website compatibility and functional testability on a defined benchmark |
 | Around stable composition — number unassigned | Reviewed deterministic sign-in using configured accounts and secure credential references |
 | Early v0.4.x — numbers unassigned | Experimental manual interaction recording into ordinary saved flows, with graphical authoring and execution/results improvements in separate increments |
@@ -340,19 +342,7 @@ The current execution backend is Playwright. Export applies to supported ordinar
 
 ## Regression testing
 
-```bash
-npm run typecheck
-npm run build
-npm run test:unit
-npm run test:smoke
-npm test
-```
-
-The deterministic checks use controlled fixtures. For the v0.3.9 case results and maintainer disposition, see the [release notes](CHANGELOG.md).
-
-
-
-Local regression concurrency can be selected with `npm run test:low-spec`, `npm run test:parallel` or `npm run test:performance`. Run history is retained under `regression-history/`.
+Run the focused smoke checks with `npm run test:smoke` or build and use `npm run test:smoke:extended`. The [validation guide](docs/releases/v0.3.10.md) explains focused packs and [the release procedure](docs/public-release-pipeline.md) covers approval and recovery.
 
 ## Documentation
 

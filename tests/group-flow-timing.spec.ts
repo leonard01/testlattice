@@ -1,3 +1,4 @@
+import {openDiscoverySuite} from "./open-discovery-suite.js";
 import { expect, test } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -62,11 +63,21 @@ test("reusable step timing survives nesting, Verify, and immutable approved suit
   };
   const gf = (id: string) => page.locator("#gf-" + id);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const add = async (url: string, target: string, value?: string) => {
+  const add = async (url: string, target: string, value?: string, timeoutMs?: number) => {
     await gf("step-editor").locator("summary").click();
     await gf("page").selectOption(url);
     await gf("element").selectOption({ label: target });
     if (value !== undefined) await gf("value").fill(value);
+    if (timeoutMs !== undefined) {
+      const timing = gf("pending-timing");
+      await timing.getByRole("button", { name: /^Timing for step/ }).click();
+      const timeout = timing.getByLabel(/^Step \d+ timeout$/);
+      await timeout.selectOption(String(timeoutMs));
+      await gf("action").selectOption("clear");
+      await expect(timeout).toHaveValue(String(timeoutMs));
+      await gf("action").selectOption("fill");
+      await expect(timeout).toHaveValue(String(timeoutMs));
+    }
     await gf("add-step").click();
   };
   const insert = async (id: string) => {
@@ -103,6 +114,7 @@ test("reusable step timing survives nesting, Verify, and immutable approved suit
     });
     await page.goto(app);
     await button("Discovery").click();
+    await openDiscoverySuite(page,group.savedGroupId);
     await button("Flows").click();
     await page.getByLabel("Flow page URL", { exact: true }).fill(home);
     await button("Create/Edit Flows").click();
@@ -114,8 +126,8 @@ test("reusable step timing survives nesting, Verify, and immutable approved suit
     );
     expect(ordinaryChoices.map(option => option.value)).toEqual(["", "1000", "3000", "5000", "10000", "15000"]);
     await button("Saved suite flows").click();
-    await gf("group").selectOption(group.savedGroupId);
-    await add(home, "Search terms", "Health Book");
+    await expect(gf("group")).toHaveValue(group.savedGroupId);
+    await add(home, "Search terms", "Health Book", 10000);
     await add(home, "Search");
     await gf("arrival").selectOption(results);
     const searchStep = gf("steps").locator(":scope > li").nth(1);
@@ -134,6 +146,9 @@ test("reusable step timing survives nesting, Verify, and immutable approved suit
     const scope = { groupId: group.savedGroupId, suiteId: await gf("suite").inputValue() || null };
     const snapshot = () => post("components/list", scope);
     requests.length = 0;
+    const stored = await snapshot();
+    const search = stored.flows.find((flow: { id: string }) => flow.id === searchId);
+    expect(search.versions[search.head - 1].nodes[0].step.timeoutMs).toBe(10000);
     const defaultRun = await post("components/verify", { ...scope, id: searchId, expectedRevision: (await snapshot()).revision });
     expect(defaultRun.steps[1]).toMatchObject({ status: "failed", transition: { timeoutMs: 5000 } });
     expect(requests).toEqual(["GET /", "GET /search?q=Health+Book"]);

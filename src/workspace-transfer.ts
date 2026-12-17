@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, readdir, mkdir, unlink, rename, rm, mkdtemp, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import {
   elementCollectionSchema,
@@ -9,7 +9,7 @@ import {
 } from "./discovery-element-store.js";
 import { manualCollectionSchema } from "./manual-discovery-flow-store.js";
 import { journeyDraftFileSchema, journeyPages } from "./two-page-discovery.js";
-import { groupNameKey, urlGroupCatalogueSchema } from "./discovery-url-groups.js";
+import { groupCatalogueByteLimit, groupNameKey, urlGroupCatalogueSchema } from "./discovery-url-groups.js";
 import { validateCatalogue } from "./test-suite-store.js";
 import { validateComposition } from "./flow-composition.js";
 import { portableFlowTestSchema, isSavedFlowTest, type createSavedFlowTests } from "./saved-flow-tests.js";
@@ -94,14 +94,14 @@ function checked(e: Entry) {
       return { path: "test-suites.json", data: validateCatalogue(data) };
     }
     case "groups": {
-      if (key !== "workspace") throw fail("Invalid URL Group catalogue.");
+      if (key !== "workspace") throw fail("Invalid saved pages catalogue.");
       const g = urlGroupCatalogueSchema.parse(data);
       return {
         path: "discovery-url-groups.json",
         data: {
           ...g,
           groups: g.groups.map((group) => ({
-            id:group.id, name:group.name,
+            id:group.id, name:group.name, initialSuiteId:group.initialSuiteId, initialSuiteName:group.initialSuiteName,
             pages: group.pages.map(({ url, label, startingPage }) => ({ url, label, ...(startingPage === false && {startingPage}) })),
           })),
         },
@@ -126,6 +126,8 @@ function portableDraft(d: z.infer<typeof draftSchema>) {
 }
 async function jsonFile(file: string) {
   const st = await lstat(file);
+  if (basename(file) === "discovery-url-groups.json" && st.size > groupCatalogueByteLimit)
+    throw fail("The saved page catalogue exceeds its 8 MiB storage limit.");
   if (!st.isFile() || st.size > maxBytes) throw fail("Invalid or oversized authoring asset.");
   return JSON.parse(await readFile(file, "utf8")) as unknown;
 }
@@ -281,7 +283,7 @@ export function createWorkspaceTransfer(root: string, signed: ReturnType<typeof 
           rows.push({ id: "component:" + f.id, label: f.versions[f.head - 1].name, kind: "component" });
       if (e.kind === "suites")
         for (const suite of validateCatalogue(e.data).suites)
-          rows.push({ id: "suite:" + suite.id, label: suite.name, kind: "suite" });
+          rows.push({ id: "suite:" + suite.id, label: suite.name + (suite.retired ? " · deleted · " + suite.id.slice(0,8) : suite.origin ? " · " + suite.origin : ""), kind: "suite" });
     }
     return rows;
   }
@@ -332,8 +334,12 @@ export function createWorkspaceTransfer(root: string, signed: ReturnType<typeof 
         if (f.groupId) groups.add(f.groupId);
         if (f.anchorUrl) add("elements|" + f.anchorUrl);
         if (f.suiteId) suites.add(f.suiteId);
-        for (const v of f.versions)
+        for (const v of f.versions) {
+          if (v.contextId) suites.add(v.contextId);
+          if (v.arrivalUrl) add("elements|" + v.arrivalUrl);
           for (const n of v.nodes) {
+            if (n.transition) add("elements|" + n.transition.url);
+            if (n.kind === "flow" && n.binding) add("elements|" + n.binding.url);
             if (n.kind === "flow") add("component:" + n.flowId);
             else {
               add("elements|" + n.url);
@@ -341,6 +347,7 @@ export function createWorkspaceTransfer(root: string, signed: ReturnType<typeof 
                 add("elements|" + n.step.targetSourceUrl);
             }
           }
+        }
         return;
       }
       if (k.startsWith("flow:")) {
@@ -473,7 +480,7 @@ export function createWorkspaceTransfer(root: string, signed: ReturnType<typeof 
       const suites = merge(a.suites, b.suites, (x) => x.id),
         memberships = merge(a.memberships, b.memberships, (x) => x.testId),
         groupAssignments = merge(a.groupAssignments ?? [], b.groupAssignments ?? [], x => x.groupId);
-      return changed ? validateCatalogue({ ...a, suites, memberships, ...(groupAssignments.length && {groupAssignments}), revision: a.revision + 1 }) : previous;
+      return changed ? validateCatalogue({ ...a, schemaVersion:Math.max(a.schemaVersion,b.schemaVersion), suites, memberships, ...(groupAssignments.length && {groupAssignments}), revision: a.revision + 1 }) : previous;
     }
     if (e.kind === "components") {
       const a = validateComposition(previous),
@@ -484,13 +491,16 @@ export function createWorkspaceTransfer(root: string, signed: ReturnType<typeof 
     if (e.kind === "groups") {
       const a = urlGroupCatalogueSchema.parse(previous),
         b = urlGroupCatalogueSchema.parse(e.data);
-      const groups = [...a.groups];
+      const byId = new Map(a.groups.map(group => [group.id, group]));
+      const names = new Set(a.groups.map(group => groupNameKey(group.name, group.pages[0].url)));
       for (const g of b.groups) {
-        const existing = groups.find((x) => x.id === g.id);
+        const existing = byId.get(g.id);
         if (!existing) {
-          if (groups.some(x => groupNameKey(x.name,x.pages[0].url) === groupNameKey(g.name,g.pages[0].url)))
-            throw conflict("Group name in use.");
-          groups.push(g);
+          const name = groupNameKey(g.name, g.pages[0].url);
+          if (names.has(name))
+            throw conflict("Saved page source name in use.");
+          byId.set(g.id, g);
+          names.add(name);
           changed = true;
         } else if (
           existing.name !== g.name ||
@@ -499,9 +509,9 @@ export function createWorkspaceTransfer(root: string, signed: ReturnType<typeof 
             g.pages,
           )
         )
-          throw conflict("Group definitions differ.");
+          throw conflict("Saved page definitions differ.");
       }
-      return changed ? urlGroupCatalogueSchema.parse({ ...a, groups, revision: a.revision + 1 }) : previous;
+      return changed ? urlGroupCatalogueSchema.parse({ ...a, schemaVersion:Math.max(a.schemaVersion,b.schemaVersion), groups: [...byId.values()], revision: a.revision + 1 }) : previous;
     }
     if (!equal(checked({ ...e, data: previous }).data, e.data))
       throw conflict("Local and imported definitions differ.");
@@ -634,7 +644,7 @@ export function createWorkspaceTransfer(root: string, signed: ReturnType<typeof 
           "discovery-elements": 3 * 1024 * 1024,
           "discovery-manual-flows": 3 * 1024 * 1024,
           "discovery-two-page": 256 * 1024,
-          "discovery-url-groups.json": 8 * 1024 * 1024,
+          "discovery-url-groups.json": groupCatalogueByteLimit,
         };
         if (added.some((row) => Buffer.byteLength(row.text) > (sizes[row.path.split("/")[0]] ?? maxBytes)))
           throw fail("The merged asset exceeds its workspace storage limit.");

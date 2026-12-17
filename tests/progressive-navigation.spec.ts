@@ -124,7 +124,12 @@ test("a saved terminal link works without a Switch page through Verify and appro
     await page.locator("#suite-site").selectOption(origin);
     await page.locator("#approved-tests").selectOption(approved.id);
     requests.length = 0;
-    await operation(page, "run", () => button(page, "Run selected test").click());
+    const finished = page.waitForResponse(async r => r.url().includes("/api/runs/") &&
+      r.ok() && (await r.json()).state === "finished");
+    const launched = await operation(page, "run", () => button(page, "Run selected test").click());
+    const response = await finished;
+    expect(response.url()).toMatch(new RegExp("/api/runs/" + launched.id + "$"));
+    expect((await response.json()).report.status).toBe("passed");
     await expect(page.locator("#run-status")).toContainText(/passed/i);
     expect(requests).toEqual(["GET " + sourcePath, "GET " + itemPath]);
     await button(page, "Test Execution History").click();

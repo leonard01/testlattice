@@ -1,3 +1,4 @@
+import {openDiscoverySuite} from "./open-discovery-suite.js";
 import { test, expect } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import { createReviewServer } from "../src/review-server.js";
@@ -22,9 +23,9 @@ test("Discovery Flows edits multiple revision-pinned subsets inline", async ({ p
     await save("Music shop",1);
     await page.goto(base);
     await page.getByRole("button",{name:"Discovery",exact:true}).click();
-    const selection = page.locator("#element-group-select");
+    const selection = page.locator("#workspace-suite");
     await expect(selection.locator("option")).toHaveCount(3);
-    await selection.selectOption({label:"Music shop"});
+    await openDiscoverySuite(page, (await selection.locator("option").filter({hasText:"Music shop"}).getAttribute("value"))!);
     const music = await selection.inputValue();
     await page.getByRole("button",{name:"Review " + pages[1].url,exact:true}).click();
     await page.getByRole("button",{name:"Flows",exact:true}).click();
@@ -33,7 +34,7 @@ test("Discovery Flows edits multiple revision-pinned subsets inline", async ({ p
     await expect(page.locator("#manual-flow-editor #gf-controls")).toHaveCount(1);
     await expect(group).toBeHidden();
     await page.getByRole("button",{name:"Saved suite flows"}).click();
-    await expect(group).toBeVisible();
+    await expect(group).toBeHidden();
     await expect(group).toHaveValue(music);
     await expect(current).toHaveValue(pages[1].url);
     const editor = page.locator("#gf-step-editor"), insert = editor.getByRole("button",{name:"Insert step"});
@@ -156,10 +157,8 @@ test("each legacy group receives a distinct editable test suite and keeps its as
     await page.goto(base);
     await page.getByRole("button",{name:"Test Management",exact:true}).click();
     await page.locator("#edit-suite").selectOption(groupA);
-    await page.getByText("Manage page groups",{exact:true}).click();
-    await page.getByLabel("Move group to test suite",{exact:true}).selectOption(existing);
-    await page.getByRole("button",{name:"Move group",exact:true}).click();
-    await expect(page.locator("#suite-catalogue-status")).toHaveText("Page group moved to Books.");
+    await expect(page.locator("#suite-page-groups")).toBeHidden();
+    await post("test-suites",{action:"assignGroup",groupId:groupA,suiteId:existing,expectedRevision:(await catalogue()).revision});
     await close();
     server=await createReviewServer(root,browser);
     base=await listen();
@@ -180,8 +179,8 @@ test("each legacy group receives a distinct editable test suite and keeps its as
     const latest = await catalogue();
     expect(latest.groupAssignments).toContainEqual({groupId:newGroup.id,suiteId:newGroup.id});
     const foreign = await request.post(base+"/api/test-suites",{data:{action:"assignGroup",groupId:newGroup.id,suiteId:existing,expectedRevision:latest.revision}});
-    expect(foreign.status()).toBe(400);
-    expect((await catalogue()).revision).toBe(latest.revision);
+    expect(foreign.status()).toBe(200);
+    expect((await catalogue()).revision).toBe(latest.revision+1);
   } finally {
     await close();
     await rm(root,{recursive:true,force:true});
@@ -200,7 +199,7 @@ async function closeServer(server: Server) {
   await new Promise<void>(done => server.close(() => done()));
 }
 
-test("opening Discovery starts without a suite after navigation or reload", async ({page, browser, request}) => {
+test("Discovery requires an explicit suite selection during navigation and reload", async ({page, browser, request}) => {
   const root = await mkdtemp(join(tmpdir(), "discovery-no-active-suite-"));
   const app = await createReviewServer(root, browser);
   const base = await listen(app);
@@ -212,30 +211,21 @@ test("opening Discovery starts without a suite after navigation or reload", asyn
     expect(response.ok()).toBe(true);
     const {savedGroupId} = await response.json();
     const suite = page.getByLabel("Active test suite", {exact: true});
-    const group = page.locator("#element-group-select");
     const reviewPage = page.getByRole("button", {name: "Review " + url, exact: true});
-    async function expectEmptyDiscovery() {
-      await page.locator("#nav-discovery").click();
-      await expect(group.locator("option")).toHaveCount(2);
-      await expect(suite).toHaveValue("");
-      await expect(group).toHaveValue("");
-      await expect(reviewPage).toHaveCount(0);
-      await expect(page.getByRole("button", {name: "Scan pages", exact: true})).toBeDisabled();
-    }
     await page.goto(base);
     await page.locator("#nav-existing").click();
     await suite.selectOption(savedGroupId);
-    await expectEmptyDiscovery();
-    await group.selectOption(savedGroupId);
-    await expect(suite).toHaveValue(savedGroupId);
+    await page.locator("#nav-discovery").click();
+    await expect(suite).toHaveValue("");
+    await expect(reviewPage).toBeHidden();
+    await openDiscoverySuite(page,savedGroupId);
     await reviewPage.click();
     await page.locator("#nav-existing").click();
     await expect(suite).toHaveValue(savedGroupId);
-    await expectEmptyDiscovery();
-    await suite.selectOption(savedGroupId);
-    await expect(reviewPage).toBeVisible();
     await page.reload();
-    await expectEmptyDiscovery();
+    await page.locator("#nav-discovery").click();
+    await expect(suite).toHaveValue("");
+    await expect(reviewPage).toBeHidden();
   } finally {
     await closeServer(app);
     await rm(root, {recursive: true, force: true});
@@ -276,7 +266,7 @@ test("suite pages keep scan progress, suggestions and selection with their suite
     expect((await request.post(home+"/api/discovery-url-groups/queue",{data:{groupId:id,url:site+"/shop"}})).ok()).toBe(true);
     await page.reload();
     await page.locator("#nav-discovery").click();
-    await suite.selectOption(id);
+    await openDiscoverySuite(page, id);
     const feedback=page.locator("#suite-scan-feedback");
     await expect(feedback).toContainText("Scanning");
     expect(id).toBeTruthy();
@@ -284,22 +274,22 @@ test("suite pages keep scan progress, suggestions and selection with their suite
     expect(duplicate.ok()).toBe(true);
     await page.getByRole("button",{name:"Add page",exact:true}).click();
     await page.getByLabel("Page 1 URL",{exact:true}).fill(site+"/sale");
-    await page.getByRole("button",{name:"Add to group",exact:true}).click();
+    await page.getByRole("button",{name:"Add to suite",exact:true}).click();
     await page.getByRole("button",{name:"Review "+site+"/sale",exact:true}).click();
     await expect(page.locator("#element-group-page-state")).toContainText("Not scanned");
     const groups=await listing();
     const other=groups.groups.find((g:{name:string})=>g.name==="Other").id;
-    await suite.selectOption(other);
-    await expect(page.locator("#element-group-select")).toHaveValue(other);
+    await openDiscoverySuite(page, other);
+    await expect(page.locator("#workspace-suite")).toHaveValue(other);
     await expect(feedback).toHaveText("0 of 1 scanned");
     await page.reload();
     await page.locator("#nav-discovery").click();
-    await suite.selectOption(id);
+    await openDiscoverySuite(page, id);
     await expect(feedback).toContainText("Scanning");
     release();
     await expect(feedback).toContainText("1 of 2 scanned");
     const suggestions=page.locator("#suite-suggestions");
-    await suggestions.locator(":scope > summary").click();
+    await suggestions.locator("#suite-suggestions-title").click();
     await expect(suggestions.getByRole("checkbox")).toHaveCount(1);
     await expect(suggestions).toContainText("/shop");
     await suggestions.getByRole("checkbox").check();
@@ -341,7 +331,7 @@ test("a named suite's first page survives a failed scan and retries without addi
     const suite=(await result.json()).suites[0].id;
     await page.goto(home);
     await page.locator("#nav-discovery").click();
-    await page.locator("#workspace-suite").selectOption(suite);
+    await openDiscoverySuite(page, suite);
     await page.getByRole("button",{name:"Add first page"}).click();
     await page.getByLabel("Page 1 URL",{exact:true}).fill(origin+"/entry");
     await page.getByRole("dialog").getByRole("button",{name:"Add page",exact:true}).click();
@@ -386,8 +376,8 @@ test("a confirmed step rescan offers a newly revealed link in the originating su
     ]});
     await page.goto(home);
     await page.locator("#nav-discovery").click();
-    await page.locator("#workspace-suite").selectOption(group.id);
-    await expect(page.locator("#element-group-select")).toHaveValue(group.id);
+    await openDiscoverySuite(page, group.id);
+    await expect(page.locator("#workspace-suite")).toHaveValue(group.id);
     await page.locator("#show-manual-flows").click();
     await page.getByLabel("Flow page URL",{exact:true}).fill(url);
     await page.getByRole("button",{name:"Create/Edit Flows",exact:true}).click();
@@ -444,7 +434,7 @@ test("identically named suites on two websites retain their groups and can add s
     await expect(page.locator("#element-group-editor-error")).toContainText("already exists for this website");
     await page.getByRole("dialog").getByRole("button",{name:"Cancel",exact:true}).click();
     const suggestions = page.locator("#suite-suggestions");
-    await suggestions.locator(":scope > summary").click();
+    await suggestions.locator("#suite-suggestions-title").click();
     for (const checkbox of await suggestions.getByRole("checkbox").all()) await checkbox.check();
     await button("Add 6 pages").click();
     await expect(page.locator("#element-group-results tr")).toHaveCount(7);
@@ -478,10 +468,10 @@ test("identically named suites on two websites retain their groups and can add s
       await rm(importedRoot,{recursive:true,force:true});
     }
     await button("Manage pages").click();
-    await expect(page.locator("#element-group-guidance")).toContainText("Test Management");
-    await page.getByRole("dialog").getByLabel("Group name",{exact:true}).fill("Second site pages");
-    await button("Save page group").click();
-    await expect(page.locator("#element-group-select option:checked")).toHaveText("Second site pages");
+    await expect(page.locator("#element-group-guidance")).toContainText("Edit page labels");
+    await page.getByRole("dialog").getByLabel("Page 1 label (optional)",{exact:true}).fill("Second site home");
+    await button("Save pages").click();
+    await expect(page.locator("#workspace-suite option:checked")).toContainText("Checkout");
     await expect(page.locator("#workspace-suite option:checked")).toContainText("Checkout");
     const state=await (await request.post(base+"/api/discovery-url-groups/list",{data:{}})).json();
     expect(state.groups.find((g:{id:string})=>g.id===firstId)).toMatchObject({name:"Checkout",pages:[{url:first+"/"}]});
@@ -636,7 +626,7 @@ test("suite and suggestion tables page independently and retain source-aware sel
     for(const {url} of pages.slice(0,2)) await post("scan",{groupId:group,url});
     await page.goto(base);
     await page.locator("#nav-discovery").click();
-    await page.locator("#element-group-select").selectOption(group);
+    await openDiscoverySuite(page, group);
     const rows=page.locator("#element-group-results tr");
     await expect(rows).toHaveCount(10);
     await rows.first().getByRole("button").click();
@@ -659,7 +649,7 @@ test("suite and suggestion tables page independently and retain source-aware sel
     await expect(rows.first()).toContainText("Source 5");
     await expect(page.locator("#suite-scan-feedback")).toHaveText("2 of 12 scanned");
     const panel=page.locator("#suite-suggestions");
-    await panel.locator("summary").first().click();
+    await panel.locator("#suite-suggestions-title").click();
     await expect(panel.locator("#suite-suggestions-title")).toContainText("(22)");
     const results=panel.getByRole("table",{name:"Suggested pages"});
     await expect(results.getByRole("checkbox")).toHaveCount(10);
@@ -681,7 +671,7 @@ test("suite and suggestion tables page independently and retain source-aware sel
     await page.getByRole("button",{name:"Add page",exact:true}).click();
     const editor=page.getByRole("dialog");
     await editor.getByLabel("Page 1 URL").fill(origin+"/manual");
-    await editor.getByRole("button",{name:"Add to group"}).click();
+    await editor.getByRole("button",{name:"Add to suite"}).click();
     await expect(page.locator("#element-group-page-url")).toHaveText(origin+"/manual");
     await expect(page.locator("#suite-page-range")).toHaveText("11–15 of 15");
     await expect(rows.getByRole("button",{name:"Review "+origin+"/manual"})).toHaveAttribute("aria-current","page");
@@ -711,6 +701,7 @@ test("empty workspace composes three subsets in Flows, extracts a range and runs
   const rows = gf("steps").locator(":scope > li");
   const step = async (value:string) => {
     await gf("step-editor").locator("summary").click();
+    await expect(gf("page")).toBeFocused(); // The opening toggle populates the choices before focusing this field.
     await gf("element").selectOption("find-text");
     await gf("value").fill(value);
     await gf("add-step").click();
@@ -790,7 +781,7 @@ test("empty workspace composes three subsets in Flows, extracts a range and runs
     app = await listen(server);
     await page.goto(app);
     await button("Discovery").click();
-    await page.locator("#workspace-suite").selectOption(suite);
+    await openDiscoverySuite(page, suite);
     await button("Flows").click();
     await button("Saved suite flows").click();
     await gf("flow").selectOption({label:"Stock review"});

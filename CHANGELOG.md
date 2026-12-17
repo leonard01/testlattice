@@ -2,6 +2,15 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.10] — Release candidate
+
+- Discovery starts with no suite selected. Search saved suites, organise exact page URLs across sites and review shared controls. Detaching pages or deleting a suite keeps saved assets retrievable.
+- Browse suite flows, reuse saved steps and review page transitions at the step that leaves the page. Execution uses the approved definition.
+- Discovery waits briefly for movement before observing protected controls. Unrelated colour or busy-state changes discard fewer previews. Some previews remain unavailable for privacy, stability or size reasons.
+- Six smoke checks cover the core workflow. The complete deterministic inventory retains the other smoke cases. Release runs require candidate-specific approval.
+
+Use trusted, synthetic data on loopback. Partial scans, live navigation, long flows and intermittent verification remain limitations. No general compatibility guarantee.
+
 ## [0.3.9] — Reusable flows and text verification
 
 Discovery → Flows can insert multiple saved flows beside ordinary steps, show their exact page and pinned revision, expand each subset independently and extract consecutive steps as a reusable flow. Copy and replacement are explicit. The experimental verification suggestions use reviewed page text. Accepting a suggestion sets the expected text.

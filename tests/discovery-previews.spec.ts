@@ -1,3 +1,4 @@
+import {openDiscoverySuite} from "./open-discovery-suite.js";
 import { expect, test as base, type Page, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -40,6 +41,14 @@ const test = base.extend<{ rig: Rig }>({
       requests.push(req.url!);
       res.setHeader("Content-Type", "text/html; charset=utf-8");
 
+      if (req.url === "/busy-input" || req.url === "/colour" || req.url === "/extended-reflow") {
+        const count = req.url === "/busy-input" ? 100 : 220;
+        res.end('<style>button{width:106px;height:46px;color:white}@keyframes tint{to{background-color:#ccc}}' +
+          (req.url === "/colour" ? 'header{animation:tint 1s alternate infinite}' : '') +
+          '</style><header><input id="busy" value="masked" style="background:lime"></header>' +
+          Array.from({length:count},(_,i)=>'<button id="c'+i+'" style="background:'+(i===0?'#cf2233':'#168045')+'">Card '+(i+1)+'</button>').join(""));
+        return;
+      }
       if (req.url === "/delayed-thumbnail.svg") {
         setTimeout(() => {
           res.setHeader("Content-Type", "image/svg+xml");
@@ -113,6 +122,10 @@ const test = base.extend<{ rig: Rig }>({
             page.screenshot = async (...args) => {
               if (args[0]?.scale !== "css" || args[0].caret !== "initial") return screenshot(...args);
               captures.push(new URL(page.url()).pathname);
+              if (page.url().endsWith("/busy-input"))
+                await page.locator("#busy").evaluate(node => node.setAttribute("aria-busy", "true"));
+              if (page.url().endsWith("/extended-reflow") && args[0]?.fullPage)
+                await page.locator("header").evaluate(node => { node.style.marginLeft = "44px"; });
               captureHeights.push(args[0]?.clip?.height ?? page.viewportSize()!.height);
               if (page.url().endsWith("/moving"))
                 await page.locator("article:first-of-type").evaluate(node => { node.style.marginLeft = node.style.marginLeft === "15px" ? "30px" : "15px"; });
@@ -241,6 +254,42 @@ test("one scan serves distinct repeated captions, an icon and masked values with
   await captureCheckbox(page).check();
   await scan(page, rig.site + "/first");
   expect((await preview(page, repeated.first())).input.contextPx).toBe(256);
+});
+
+test("paint-only animation keeps exact crops at the inventory cap and a busy input only loses its own preview", async ({page,rig})=>{
+  await openElements(page,rig);
+  await captureCheckbox(page).check();
+  const large = await scan(page,rig.site+"/colour");
+  expect(large.previewStatus).toMatchObject({scanned:200,available:200});
+  expect(new Set(large.preview.elementIds).size).toBe(200);
+  const left = await preview(page, button(page,"Preview Card 1"));
+  expect(pixels(left.image,207,34,51)).toBeGreaterThan(100);
+  expect(pixels(left.image,0,255,0)).toBe(0);
+  for (let i=0;i<3;i++) {
+    const right = await preview(page, button(page,"Preview Card 5"));
+    expect(pixels(right.image,22,128,69)).toBeGreaterThan(100);
+    expect(pixels(right.image,207,34,51)).toBe(0);
+  }
+  const busy = await scan(page,rig.site+"/busy-input");
+  expect(busy.previewStatus).toMatchObject({scanned:101,available:100});
+  expect(Object.values(busy.previewStatus.targets)).toEqual(["unstable"]);
+  const current = await preview(page, button(page,"Preview Card 1"));
+  expect(pixels(current.image,0,255,0)).toBe(0);
+  expect(rig.captures).toEqual(["/colour","/busy-input"]);
+});
+
+test("a reflow induced by extended capture falls back once to a fresh viewport",async({page,rig})=>{
+  await openElements(page,rig);
+  await captureCheckbox(page).check();
+  const report = await scan(page,rig.site+"/extended-reflow");
+  expect(rig.captures).toEqual(["/extended-reflow","/extended-reflow"]);
+  expect(rig.captureHeights[0]).toBeGreaterThan(rig.captureHeights[1]);
+  expect(report.previewStatus.coverage.type).toBe("viewport");
+  expect(report.previewStatus.available).toBeGreaterThan(0);
+  expect(report.previewStatus.available).toBeLessThan(report.previewStatus.scanned);
+  const first = await preview(page,button(page,"Preview Card 1"));
+  expect(pixels(first.image,207,34,51)).toBeGreaterThan(100);
+  expect(pixels(first.image,0,255,0)).toBe(0);
 });
 
 test("a delayed in-view thumbnail settles before the link region is captured", async ({ page, rig }) => {
@@ -431,7 +480,7 @@ test("group previews retain their page ownership, isolate replacement and fail c
   const pages = ["/first", "/second", "/private", "/scrolled", "/moving"].map((path, i) => ({ label: "Page " + (i + 1), url: rig.site + path }));
   const saved = await (await rig.post("discovery-url-groups/save", { expectedRevision: 0, name: "Preview group", pages })).json() as { groups: { id: string }[] };
   await button(page, "Back to suite pages").click();
-  await page.getByLabel("Saved page group").selectOption(saved.groups[0].id);
+  await openDiscoverySuite(page, saved.groups[0].id);
   await captureCheckbox(page).check();
   await button(page, "Scan pages").click();
   await expect(page.getByText("5 of 5 scanned", { exact: true })).toBeVisible({ timeout: 20000 });
@@ -497,6 +546,7 @@ test("an explicit Flow Rescan offers one preview of the revealed state and relea
   const flow = await (await rig.post("manual-discovery-flows/save", { url, expectedRevision: 0, name: "Open catalog",
     steps: [{ id: randomUUID(), elementId: trigger.id, action: "click" }] })).json() as { flows: { id: string }[] };
   await openElements(page, rig);
+  await button(page, "Back to suite pages").click();
   await button(page, "Flows").click();
   await page.getByLabel("Flow page URL", { exact: true }).fill(url);
   await button(page, "Create/Edit Flows").click();

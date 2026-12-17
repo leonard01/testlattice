@@ -6,7 +6,7 @@ import { DiscoveryElementStoreError } from "./discovery-element-store.js";
 import { manualTextTargetName, mapManualFlow } from "./manual-discovery-flow-verification.js";
 import { resolvedManualFlowSchema, type createManualDiscoveryFlowStore } from "./manual-discovery-flow-store.js";
 import { SAVED_NAME } from "./site-storage.js";
-import { journeyPages, journeySnapshot, validJourneySnapshot, type createTwoPageDiscovery } from "./two-page-discovery.js";
+import { requireExternalBoundaries, journeyPages, journeySnapshot, validJourneySnapshot, type createTwoPageDiscovery } from "./two-page-discovery.js";
 
 const mode = "saved-flow-test";
 const testName = z.string().trim().min(1).max(200).refine(name => !/[\u0000-\u001f\u007f]/u.test(name));
@@ -102,6 +102,7 @@ export function createSavedFlowTests(root: string, flows: ReturnType<typeof crea
     .update("saved-flow-test/v1\0").update(JSON.stringify(payload ?? null)).digest();
 
   function stage(title: string, snapshot: DraftSnapshot, refresh: () => Promise<DraftSnapshot>, suiteChoice?:SuiteChoice) {
+    requireExternalBoundaries([snapshot.flow,...journeyPages(snapshot.journey)]);
     const id = randomUUID();
     const now = Date.now();
     for (const [key, draft] of drafts) if (draft.expires <= now) drafts.delete(key);

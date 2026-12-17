@@ -1,3 +1,4 @@
+import {openDiscoverySuite} from "./open-discovery-suite.js";
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -72,7 +73,7 @@ test("reviewed shared controls bind only eligible scanned pages and retain indep
 
     await page.goto(home);
     await button("Discovery").click();
-    await page.getByLabel("Saved page group").selectOption(groupId);
+    await openDiscoverySuite(page, groupId);
     await button("Review start · " + url("start")).click();
     await button("Review shared controls · Experimental").click();
     const share = page.getByRole("dialog", { name: "Proposed shared controls · Experimental" });
@@ -85,6 +86,7 @@ test("reviewed shared controls bind only eligible scanned pages and retain indep
     await expect(share.getByText(url("details") + " · 1 binding saved", { exact: true })).toBeVisible();
     await share.getByRole("button", { name: "Close shared review" }).click();
     await button("Review catalog · " + url("catalog")).click();
+    await page.locator("#inventory-saved").click();
     const savedControls = page.locator("#element-saved-rows").getByRole("row");
     await expect(savedControls).toHaveCount(1);
     await expect(savedControls).toContainText(["Show shared help"]);
@@ -99,7 +101,7 @@ test("reviewed shared controls bind only eligible scanned pages and retain indep
       expect(saved.elements).toHaveLength(1);
       const control = saved.elements[0];
       const original = source.elements.find((item: { name: string }) => item.name === "Show shared help");
-      expect(control).toMatchObject({ name: original.name, sharedFrom: { groupId, sourceUrl: url("start"), elementId: original.id } });
+      expect(control).toMatchObject({ name: original.name, sharedFrom: { groupId, sourceUrl: url("start"), elementId: original.id, sourceRevision: source.revision } });
       expect(control.id).not.toBe(original.id);
       expect(control.locator.selector).not.toBe(original.locator.selector);
       expect(control.identityFingerprint).not.toBe(original.identityFingerprint);
@@ -120,5 +122,57 @@ test("reviewed shared controls bind only eligible scanned pages and retain indep
     await close(review);
     await close(fixture);
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("shared test IDs require live, unique, actionable same-origin bindings throughout review",async ({browser,request})=>{
+  const root = await mkdtemp(join(tmpdir(),"shared-scope-"));
+  const app = await createReviewServer(root,browser), base = await listen(app);
+  const site = createServer((req,res)=>{
+    const leaf = req.url!.slice(1);
+    const help = '<button id="'+leaf+'" type="button" data-testid="help">Help</button>';
+    const invalid:Record<string,string> = {
+      duplicate:help+help, hidden:help.replace("<button","<button hidden"),
+      disabled:help.replace("<button","<button disabled"), missing:"",
+      sensitive:'<form data-private>'+help+'</form>', type:'<a data-testid="help" href="/home">Help</a>',
+      region:'<footer>'+help+'</footer>', label:help.replace(">Help",">Buy")
+    };
+    res.setHeader("Content-Type","text/html");
+    res.end("<header>"+(invalid[leaf]??help)+"</header>");
+  });
+  try {
+    const origin = await listen(site), source = origin+"/start", target = origin+"/other";
+    const urls = [source,target,origin.replace("127.0.0.1","localhost")+"/other",
+      ...["hidden","disabled","duplicate","missing","sensitive","type","region","label"].map(p=>origin+"/"+p)];
+    const post = async (path:string,data:object,status=200)=>{
+      const r = await request.post(base+"/api/"+path,{data});
+      expect(r.status(),path).toBe(status);
+      return r.json();
+    };
+    const g = "discovery-url-groups/";
+    const {savedGroupId:groupId} = await post(g+"save",{expectedRevision:0,newSuiteName:"Shared",name:"Shared",pages:urls.map(url=>({url}))});
+    // Scan negatives first so no older scan is mistaken for a live binding.
+    for (const url of urls.slice(2)) {
+      const {report} = await post(g+"scan",{groupId,url});
+      expect(report.requestedPageMatched).toBe(true);
+    }
+    const {report} = await post(g+"scan",{groupId,url:source});
+    await post("discovery-elements/save",{url:source,scanId:report.scanId,expectedRevision:0,selected:[{id:report.elements[0].id,name:"Help"}]});
+    await post(g+"scan",{groupId,url:target});
+    const proposal = await post(g+"proposeShared",{groupId,url:source});
+    expect(proposal.proposals.map((p:{url:string})=>p.url)).toEqual([target]);
+    const {sourceId,observedId,expectedRevision} = proposal.proposals[0];
+    const body = {groupId,url:source,expectedRevision:proposal.revision,sourceRevision:proposal.sourceRevision,
+      selected:[{url:target,sourceId,observedId,expectedRevision}],confirmed:true};
+    const suites = await (await request.get(base+"/api/test-suites")).json();
+    const detach = {suiteId:groupId,action:"detach",expectedRevision:suites.revision,expectedGroupRevision:proposal.revision,url:target};
+    const {confirmation} = await post("test-suites/lifecycle",detach);
+    await post("test-suites/lifecycle",{...detach,confirmation});
+    await post(g+"saveShared",body,409);
+    expect((await post("discovery-elements/recall",{url:target})).elements).toEqual([]);
+    expect((await post(g+"proposeShared",{groupId,url:source})).proposals).toEqual([]);
+  } finally {
+    await Promise.all([close(app),close(site)]);
+    await rm(root,{recursive:true,force:true});
   }
 });

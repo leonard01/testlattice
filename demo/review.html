@@ -31,6 +31,21 @@
     })();
   </script>
   <style>
+      .transition-dialog { width:min(48rem,94vw); max-height:90vh; overflow:auto; overflow-wrap:anywhere; }
+      .transition-dialog input[type=url] { width:100%; min-width:0; }
+      .transition-dialog .actions { position:sticky; bottom:0; padding:.65rem; background:Canvas; color:CanvasText; }
+      .transition-dialog ol { max-height:10rem; overflow:auto; }
+      .transition-control { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; margin:.5rem 0; }
+      .transition-control input[type=text],.transition-control input:not([type]) { max-width:100%; }
+      .transition-band { flex:1 0 100%; grid-column:1/-1; font-size:.88rem; white-space:normal; overflow-wrap:anywhere;
+        padding:.35rem .6rem; margin:.25rem 0; border-left:4px solid #0ea5e9; background:rgba(14,165,233,.13); }
+      .transition-band[data-state="Unverified"] { border-color:#d99519; background:rgba(220,151,20,.13); }
+      .transition-band[data-state="Incompatible"] { border-color:#e15454; background:rgba(225,84,84,.14); }
+      .transition-action { margin:.25rem .45rem; font-size:.85rem; padding:.3rem .55rem; }
+      .flow-compact-toggle.transition-details { display:inline-flex; width:auto; font-size:.85rem; }
+      .transition-details > :not(.flow-compact-chevron) { display:none; }
+      .transition-details::before { content:"Transition details"; }
+
     :root {
       color-scheme:dark;
       font-family:Inter, system-ui, -apple-system, Segoe UI, sans-serif;
@@ -87,7 +102,7 @@
     .element-preview-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
     #element-image-preview label { margin:0; }
     #element-image-margin { width:auto; min-width:84px; max-width:100%; padding:5px 8px; }
-    #element-image-preview img { display:block; align-self:center; max-width:100%; height:auto; margin:0; }
+    #element-image-preview img { max-height:60dvh; object-fit:contain; display:block; align-self:center; max-width:100%; height:auto; margin:0; }
     .discovery-preview-option { margin:8px 0 12px; }
     .help-inner { padding:25px 27px; }
     .help-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
@@ -497,6 +512,13 @@
     #element-group-status:empty { display:none; }
     #workspace-suite-bar { margin-bottom:12px; }
     #workspace-suite { max-width:100%; width:min(30rem,100%); }
+    #discovery-suite-access { display:none; }
+    .workspace:has(main[data-workspace=discovery] #element-discovery:not([hidden])) #workspace-suite,
+    .workspace:has(main[data-workspace=discovery] #element-discovery:not([hidden])) label[for=workspace-suite] { display:none; }
+    .workspace:has(main[data-workspace=discovery] #element-discovery:not([hidden])) #discovery-suite-access { display:flex; flex-wrap:wrap; gap:10px; align-items:center; overflow-wrap:anywhere; }
+    #discovery-suite-picker, #suite-retained, #pending-elements { width:min(34rem,94vw); max-height:88vh; overflow:auto; overflow-wrap:anywhere; }
+    #discovery-suite-picker :is(input,select) { width:100%; margin-bottom:12px; }
+    #suite-retained button { white-space:normal; overflow-wrap:anywhere; }
     #draft-discovery { grid-column:1/-1; padding-top:8px; border-top:1px solid var(--ui-border); }
     #draft-discovery button { justify-self:start; }
     #draft-scan-status, #draft-scan-status:empty { margin:6px 0; }
@@ -529,7 +551,7 @@
     .discovery-found-filters { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 12px; align-items:end; margin-bottom:12px; }
     .discovery-found-filters label { margin:0; min-width:0; }
     .discovery-found-filters input,.discovery-found-filters select { width:100%; }
-    #element-filter-options:not([hidden]) { grid-column:1/-1; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:8px; }
+    #element-filter-options[open] { grid-column:1/-1; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:8px; }
     #element-filter-options select { width:100%; }
     .rescan-filters { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; margin-bottom:12px; }
     .rescan-filters label { flex:1 1 8rem; min-width:0; margin:0; }
@@ -558,7 +580,7 @@
     .element-table-scroll:focus-visible { outline:2px solid var(--ui-primary); outline-offset:2px; }
     .element-table-scroll .catalog-table { min-width:42rem; }
     .manual-flow-picker, .manual-flow-page-row { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
-    :is(.manual-flow-picker,.manual-flow-page-row) > div { flex:1 1 210px; min-width:0; }
+    :is(.manual-flow-picker,.manual-flow-page-row) > :is(div,details) { flex:1 1 210px; min-width:0; }
     .manual-flow-step-heading, .manual-flow-footer, .manual-flow-footer-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
     .manual-flow-step-heading, .manual-flow-footer { justify-content:space-between; }
     .manual-flow-step-heading { margin:14px 0 6px; }
@@ -824,6 +846,8 @@
     #gf-controls, #gf-controls select {min-width:0;}
     #gf-controls { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); align-items: center; gap: .5rem .75rem; }
     #gf-controls > :is(ol, button, .actions, input[type=search]) { grid-column: 1 / -1; }
+    .suite-observation-options { max-width:min(48rem, 92vw); }
+    .suite-observation-options button { display:block; margin-block:0.5rem; text-align:left; overflow-wrap:anywhere; }
     #gf-library {grid-column:1/-1;}
     #gf-step-editor, #gf-picker { grid-column:1/-1; }
     #gf-picker:not([hidden]) { display:grid; gap:.35rem; }
@@ -835,7 +859,9 @@
     #gf-controls > button { justify-self: start; }
     #gf-steps { margin: .5rem 0; padding-inline-start: 1.75rem; }
     #gf-steps li { margin-block: .45rem; overflow-wrap: anywhere; }
-    #gf-steps li > button { margin: .25rem .25rem 0 0; }
+    .gf-row-actions, .gf-extraction { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.35rem; }
+    .gf-extraction { grid-column:1/-1; gap:.75rem; }
+    .gf-extraction label { margin:0; }
     #gf-steps li > input[type=checkbox] { width: auto; margin-inline-end: .5rem; }
     #gf-steps details { display: inline-block; vertical-align: top; max-width: 100%; }
     #gf-steps ol {padding-inline-start:min(1rem,3vw);}
@@ -849,12 +875,217 @@
     #gf-impact input:is([type=radio],[type=checkbox]) { width: auto; }
     #gf-results, #transfer-preview { overflow-wrap: anywhere; }
     @media (max-width: 600px) { #gf-controls, .gf-step-fields { grid-template-columns: minmax(0, 1fr); } }
+    .app-shell:has(> .app-nav[hidden]) { grid-template-columns:minmax(0,1fr); }
+    .navigation-toggle { width:40px; min-height:40px; padding:4px; font-size:20px; }
+    .navigation-group { margin-top:0; border-top:0; grid-column:1/-1; }
+    .app-nav .report-nav-label { font-size:.76rem; letter-spacing:.055em; text-transform:uppercase; }
+    .app-nav button[aria-current="page"] { box-shadow:inset 3px 0 var(--ui-primary); }
+    .workspace :is(button,summary,select,input,textarea):focus-visible, .navigation-toggle:focus-visible { outline:2px solid var(--ui-primary); outline-offset:2px; }
+    .workspace h2 { letter-spacing:-.025em; overflow-wrap:anywhere; }
+    .header-controls, .app-header { flex-wrap:wrap; }
+    @media (max-width:520px) { .workspace { padding:12px; } .app-header { gap:8px; } }
+    .workspace main[data-workspace="discovery"], .workspace main[data-workspace="existing"] { max-width:none; }
+    #element-group-page-context { border-inline-start:4px solid var(--ui-primary); background:var(--ui-accent-surface); padding:10px 16px; border-radius:var(--ui-radius); overflow-wrap:anywhere; }
+    #element-group-page-context p { margin:.25rem 0; }
+    .element-table-scroll { max-width:100%; }
+    #element-page-review :is(th,td,p) { overflow-wrap:anywhere; }
+    .workspace-help { margin:.65rem 0; color:var(--ui-muted); font-size:.9rem; }
+    .workspace-help > summary { cursor:pointer; width:fit-content; color:var(--ui-link); font-weight:600; }
+    #element-review-layout:not([data-group-mode]) .discovery-scan-tools { display:none; }
+    .discovery-scan-tools { grid-column:1/-1; margin:0; }
+    .workspace:has(main[data-workspace=discovery] #element-discovery:not([hidden])) { padding:10px 14px; }
+    .workspace:has(main[data-workspace=discovery] #element-discovery:not([hidden])) #workspace-suite-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:6px; }
+    #discovery-flow-panel:has(#element-discovery:not([hidden])) { padding:12px; }
+    #discovery-flow-panel:has(#element-discovery:not([hidden])) > h2 { display:inline-block; margin:0 16px 0 0; }
+    #discovery-flow-panel:has(#element-discovery:not([hidden])) > nav { display:inline-flex; margin:0; }
+    #element-discovery :is(button,select) { min-height:32px; padding-block:4px; }
+    #element-discovery .discovery-found-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+    #element-discovery .discovery-found-actions .actions { margin:0; }
+    #element-discovery .discovery-found-filters { margin-block:4px; }
+    #element-group-poc-notice { font-size:.8rem; }
+    #element-review-layout:not([data-explorer-collapsed]) #review-page-picker { position:static; }
+    #element-page-review .discovery-views { margin:0; padding-block:4px; }
+    #element-page-review #element-group-page-context { display:flex; flex-wrap:wrap; gap:3px 12px; align-items:center; padding:6px 10px; }
+    #element-page-review #element-group-page-state { font-size:.82rem; }
+    #element-page-review .element-result { margin-top:4px; }
+    #element-page-review .discovery-results-table td:nth-child(4) { white-space:nowrap; }
+    #element-page-review .element-table-scroll td { padding-block:5px; }
+    #element-page-review .element-table-scroll th { padding-block:5px; }
+    #element-page-review #element-scan-summary { margin:0; }
+    #element-url-groups #element-group-results tr { margin:0; padding:5px; border-bottom:1px solid var(--ui-border); }
+    #element-url-groups #element-group-results td { font-size:.82rem; }
+    #element-url-groups #element-group-results td:first-child { font-size:.95rem; }
+    #element-url-groups #element-group-results td:nth-child(4) { grid-column:1/-1; text-align:start; }
+    #single-scan-dialog { width:min(40rem,90vw); }
+    #suggestion-dialog { width:min(56rem,92vw); }
+    #discovery-explorer { display:none; min-width:0; }
+    [data-group-mode] > #discovery-explorer { display:block; }
+    #element-review-layout[data-group-mode] { display:grid; grid-template-columns:minmax(14rem,22%) minmax(0,1fr); gap:12px; align-items:start; }
+    #element-review-layout[data-explorer-collapsed] { grid-template-columns:minmax(0,1fr); }
+    #element-review-layout[data-explorer-collapsed] > #discovery-explorer { display:none; }
+    [data-explorer-collapsed] #element-url-groups { display:none; }
+    #element-url-groups { margin:6px 0; padding:12px; }
+    #element-url-groups .catalog-heading, #element-url-groups .discovery-group-toolbar { display:flex; flex-wrap:wrap; gap:6px; }
+    #element-url-groups .suite-table { min-width:0; width:100%; }
+    #element-url-groups .suite-table tr { display:grid; grid-template-columns:1fr 1fr; padding:6px; }
+    #element-url-groups .suite-table thead { position:absolute; clip-path:inset(50%); }
+    #element-url-groups .suite-table td { padding:2px; border:0; overflow-wrap:anywhere; }
+    #element-url-groups .suite-table td:first-child { grid-column:1/-1; }
+    #element-url-groups .suite-table td:nth-child(3)::before { content:"Found "; }
+    #element-url-groups .suite-table td:nth-child(4)::before { content:"Saved at scan "; }
+    #element-group-page-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+    #element-group-page-context { flex:1 1 15rem; }
+    #element-group-page-context h3 { margin:0; }
+    .discovery-views { border-bottom:1px solid var(--ui-border); padding:8px 0; }
+    .discovery-views [aria-pressed=true] { box-shadow:inset 0 -3px var(--ui-primary); }
+    [data-inventory=found] > :is(#element-saved-results,#element-saved-status:not([data-error]),#saved-reload),
+    [data-inventory=saved] > :is(#element-scan-results,#element-group-share-entry) { display:none; }
+    #element-scan-status[data-partial] { border-inline-start:4px solid #c88717; padding:8px; }
+    #element-filter-options { max-width:min(32rem,88vw); }
+    #delete-dialog-message { white-space:pre-line; max-height:50vh; overflow:auto; }
+    #element-discovery dialog { border:1px solid var(--ui-control-border); border-radius:12px; max-height:85dvh; overflow:auto; padding:clamp(14px,2vw,28px); }
+    #element-discovery dialog::backdrop { background:rgb(5 13 26 / 68%); }
+    #element-group-editor { width:min(58rem,calc(100vw - 2rem)); }
+    #element-group-editor > .catalog-heading { border-bottom:1px solid var(--ui-border); padding-bottom:8px; }
+    #element-group-editor #element-group-page-fields { margin-block:8px; max-height:44dvh; overflow:auto; }
+    #element-group-editor .discovery-group-url-row { margin:0; padding:8px 6px; border:0; border-bottom:1px solid var(--ui-border); border-radius:0; }
+    #element-group-editor #element-group-page-fields .discovery-group-url-row:focus-within { background:var(--ui-accent-surface); }
+    @media(min-width:760px) {
+      #element-group-editor .discovery-group-url-row { grid-template-columns:minmax(10rem,2fr) minmax(8rem,1fr) auto auto; }
+      #element-group-editor #draft-discovery { grid-column:1/-1; }
+    }
+    #element-discovery dialog h3 { font-size:1.2rem; margin-block:0 8px; }
+    #element-filter-options h3 { grid-column:1/-1; margin:0; }
+    #element-page-review p:empty { display:none; }
+    @media(max-width:900px) {
+      #element-review-layout[data-group-mode] { grid-template-columns:minmax(0,1fr); }
+    }
+    .workspace-help > p { max-width:72ch; margin:.5rem 0; }
+    .workspace-section, #gf-library { padding:10px 14px; border:1px solid var(--ui-border); border-radius:var(--ui-radius); background:var(--ui-raised); min-width:0; }
+    :is(.workspace-section,#gf-library) > summary { font-weight:650; cursor:pointer; color:var(--ui-link); }
+    #gf-controls > h4 { grid-column:1/-1; margin:6px 0 0; }
+    #gf-steps { padding-inline-start:0; counter-reset:flow-row; }
+    #gf-steps > li { border-bottom:1px solid var(--ui-border); padding-block:.35rem; }
+    .gf-row-actions button { font-size:.84rem; min-height:32px; padding:4px 8px; }
+    #gf-steps > li::before { content:counter(flow-row); font-variant-numeric:tabular-nums; color:var(--ui-muted); padding-block:.25rem; }
+    #gf-steps > li { counter-increment:flow-row; display:grid; grid-template-columns:auto auto minmax(0,1fr) auto; align-items:start; gap:.45rem; }
+    #gf-steps > li > input[type=checkbox] { margin:.4rem 0; }
+    #gf-steps > li > details { min-width:0; }
+    #gf-steps > li > details > summary { padding:.25rem 0; }
+    #gf-steps > li > [data-destination-shortcuts], #gf-steps > li > [data-guidance] { grid-column:1/-1; min-width:0; }
+    #gf-steps > li > button[data-guidance] { justify-self:start; max-width:100%; white-space:normal; }
+    #gf-steps > li:has(> .transition-band:first-child)::before { grid-row:2; }
+    #gf-steps > li > .transition-band:first-child { grid-row:1; }
+    @media(max-width:820px) { #gf-steps > li { grid-template-columns:auto auto minmax(0,1fr); } .gf-row-actions { grid-column:3; } }
+    #gf-steps ol { padding-inline-start:.85rem; }
+    #gf-steps summary { cursor:pointer; overflow-wrap:anywhere; }
+    #gf-results li { border-inline-start:3px solid var(--ui-border); padding:.4rem .7rem; margin-block:.4rem; }
+    #gf-pending-timing { grid-column:1/-1; }
+    #gf-pending-timing .manual-flow-timing { position:static; inline-size:auto; }
+    #generate-form > .workspace-section { margin-block:10px; }
+    #step-list .step { padding:8px 12px; margin-block:5px; overflow-wrap:anywhere; }
+    .suite-management-layout { grid-template-columns:minmax(0,1fr); gap:14px; }
+    #edit-suite { max-width:34rem; }
+    .suite-catalog-sidebar > label { margin-top:10px; }
+    .suite-catalog-sidebar .catalog-actions { margin-top:8px; }
+    .suite-catalog-table :is(td,th) { padding-block:7px; }
+    .suite-catalog-table td:last-child { white-space:normal; }
+    main:not([data-workspace="draft"]) :is(#draft-approval-help,#draft-review-intro) { display:none; }
+    /* Discovery inventory uses the full review pane; the explorer and the table scroll independently. */
+    @media (min-width:961px) {
+      .app-shell:has(main[data-workspace="discovery"] #element-discovery:not([hidden])):has(> .app-nav:not([hidden])) { grid-template-columns:9rem minmax(0,1fr); }
+      #element-review-layout[data-group-mode]:not([data-explorer-collapsed]) { grid-template-columns:clamp(12rem,15vw,16rem) minmax(0,1fr); }
+    }
+    #discovery-flow-panel:has(#element-discovery:not([hidden])) { background:transparent; border:0; padding:0; box-shadow:none; }
+    #discovery-flow-panel:has(#element-discovery:not([hidden])) > h2 { font-size:1.15rem; }
+    #element-discovery .workspace-help { margin:2px 0; }
+    #element-review-layout { gap:6px; }
+    #element-url-groups, #element-page-review { margin:0; border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-surface); }
+    #element-page-review { padding:8px; }
+    #element-discovery #element-group-page-header { padding:0 0 5px; gap:6px; }
+    #element-discovery #element-group-page-context { border:0; padding:0; background:transparent; }
+    #element-discovery #review-page-picker { position:relative; inset:auto; padding:4px 8px; font-size:.8rem; }
+    #review-page-picker[open] { flex-basis:100%; }
+    #element-page-review .discovery-views { gap:4px; }
+    #element-page-review .discovery-views button[aria-pressed=true] { color:var(--ui-surface); background:var(--ui-primary); box-shadow:none; }
+    #element-page-review #element-scan-summary { margin-left:auto; font-size:.84rem; }
+    #element-page-review #element-scan-summary span { background:none; padding:0; }
+    #element-page-review:not([data-inventory=found]) #element-scan-summary,
+    #element-page-review:has(#element-scan-results[hidden]) #element-scan-summary { display:none; }
+    #element-page-review .discovery-found-overview { display:flex; flex-wrap:wrap; gap:4px 12px; }
+    #element-page-review #element-scan-saved-guidance:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+    #element-page-review #element-view-saved { background:none; border:0; color:var(--ui-link); padding:1px 0; min-height:24px; }
+    #element-page-review #element-preview-summary:not([data-warning]) { padding:0; margin:3px 0; border:0; font-size:.76rem; }
+    #element-discovery .inventory-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; padding:5px 0; }
+    #element-discovery .inventory-tools .discovery-found-filters { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin:0; }
+    #element-discovery .inventory-tools .discovery-found-search { flex:1 1 9rem; }
+    #element-discovery .inventory-tools input[type=search] { height:30px; padding:4px 8px; }
+    #element-discovery .inventory-tools .discovery-found-actions { position:static; margin-left:auto; padding:0; }
+    #element-filter-count, #element-selected-count { font-size:.76rem; margin:0; }
+    #element-page-review #element-scan-results, #element-page-review #element-saved-results { padding:0; border:0; }
+    #element-page-review .catalog-table { width:100%; border-collapse:collapse; }
+    #element-page-review .catalog-table :is(th,td) { padding:3px 6px; }
+    #element-page-review .catalog-table th { font-size:.76rem; text-transform:none; letter-spacing:normal; }
+    #element-page-review .catalog-table tbody tr { height:44px; }
+    #element-page-review .catalog-table td { font-size:.82rem; line-height:1.22; }
+    #element-page-review .catalog-table td p { margin:2px 0; }
+    #element-page-review .discovery-results-table td:first-child,
+    #element-page-review .discovery-results-table td:nth-child(2),
+    #element-page-review .discovery-results-table td:last-child { min-width:0; }
+    #element-page-review .discovery-results-table .element-description { min-width:10rem; }
+    #element-page-review .discovery-results-table { table-layout:fixed; width:100%; min-width:64rem; }
+    #element-page-review .discovery-results-table th:nth-child(1) { width:10%; }
+    #element-page-review .discovery-results-table th:nth-child(2) { width:13%; }
+    #element-page-review .discovery-results-table th:nth-child(3) { width:24%; }
+    #element-page-review .discovery-results-table th:nth-child(4) { width:7%; }
+    #element-page-review .discovery-results-table th:nth-child(5) { width:16%; }
+    #element-page-review .discovery-results-table th:nth-child(6) { width:22%; }
+    #element-page-review .discovery-results-table th:nth-child(7) { width:8%; }
+    #element-page-review .discovery-results-table .discovery-description-content { flex-direction:column; align-items:flex-start; gap:2px; }
+    #element-page-review .discovery-results-table td:last-child button { white-space:nowrap; }
+    #element-page-review .discovery-results-table td:nth-child(2) input { max-width:100%; }
+    #discovery-suite-picker select { width:100%; max-width:70vw; }
+    #discovery-suite-picker .actions { margin-top:1rem; }
+    #element-page-review .discovery-description-content .muted { font-size:.72rem; }
+    #element-page-review .catalog-table input[type=text] { width:clamp(6rem,8vw,9rem); height:27px; min-height:0; margin:0; padding:2px 6px; box-sizing:border-box; }
+    #element-page-review .catalog-table button { min-height:24px; padding:2px 6px; margin:0; font-size:.75rem; line-height:1.2; }
+    #element-page-review .discovery-description-content .discovery-suggested-name { margin-left:0; }
+    #element-page-review .discovery-observed-state { display:inline-flex; gap:5px; flex-wrap:nowrap; }
+    #element-page-review .discovery-state-badge { min-height:26px; padding:1px 2px; gap:2px; font-size:.72rem; }
+    #element-page-review .discovery-save-badge { border:0; padding:0; min-height:0; background:none; color:var(--ui-success); font-size:.73rem; line-height:1.2; font-weight:600; white-space:nowrap; }
+    #element-page-review .discovery-save-badge::before { content:"✓ "; }
+    #element-page-review .discovery-save-badge[data-overlap], #element-page-review .discovery-save-badge[data-review] { color:var(--ui-warning); }
+    #element-page-review .discovery-save-badge:is([data-overlap],[data-review])::before { content:"◇ "; }
+    #element-page-review .inventory-get { display:block; margin:0; color:var(--ui-muted); font-size:.75rem; }
+    .inventory-get summary { cursor:pointer; color:var(--ui-link); }
+    .inventory-get code { white-space:normal; overflow-wrap:anywhere; }
+    #element-page-review .inventory-name-action { display:block; margin-top:2px; }
+    #element-page-review [data-edit-name] { border:0; background:transparent; color:var(--ui-link); }
+    #element-page-review [aria-label="Found element pages"] { justify-content:flex-end; gap:6px; margin:4px 0 0; }
+    #element-page-review .discovery-found-page-size { margin-right:auto; order:-1; }
+    #element-discovery #element-group-results tr { grid-template-columns:1fr 1fr; gap:1px; }
+    #element-discovery #element-group-results td { line-height:1.2; }
+    #element-discovery #element-group-results td:nth-child(4) { grid-column:auto; }
+    #element-discovery dialog, #element-image-preview { color:var(--ui-text); background:var(--ui-surface); border:1px solid var(--ui-control-border); border-radius:12px; box-shadow:0 18px 60px #0006; }
+    #element-discovery dialog h3, #element-image-heading { margin:0 0 8px; font-size:1.2rem; }
+    #element-discovery dialog .actions { justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:6px; }
+    #element-filter-options[open] { width:min(48rem,90vw); max-width:90vw; grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr)); }
+    #element-filter-options > .actions { grid-column:1/-1; border-top:1px solid var(--ui-border); padding-top:10px; }
+    #element-group-sharing, #suite-scan-picker, #target-review-dialog { width:min(40rem,90vw); }
+    #suite-scan-options label, #element-group-shared-options li { padding:6px 8px; border-bottom:1px solid var(--ui-border); }
+    #element-group-fields > .actions { gap:6px; }
+    @media (max-width:680px) {
+      #element-page-review .discovery-observed-state { flex-wrap:wrap; }
+      #element-discovery .inventory-tools .discovery-found-actions { margin-left:0; }
+      #element-page-review #element-scan-summary { width:100%; margin-left:0; }
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="app-header">
       <div class="brand">
+        <button type="button" class="secondary navigation-toggle" id="navigation-toggle" aria-controls="main-navigation" aria-expanded="true" aria-label="Toggle main navigation" title="Toggle main navigation"><span aria-hidden="true">☰</span></button>
         <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
           <path d="M18 4 30 11v14l-12 7L6 25V11ZM18 4v28M6 11l24 14M30 11 6 25" fill="none" stroke="currentColor" stroke-width="1.5"/>
           <g fill="currentColor">
@@ -923,7 +1154,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
     </div>
   </dialog>
   <div class="app-shell">
-    <nav class="app-nav" aria-label="Main navigation">
+    <nav id="main-navigation" class="app-nav" aria-label="Main navigation">
+      <div class="report-nav-label navigation-group">Workspace</div>
       <button type="button" id="nav-discovery" data-view="discovery">Discovery</button>
       <button type="button" id="nav-new" data-view="instructions" aria-current="page">New Test</button>
       <button type="button" id="nav-run" data-view="run">Run Tests</button>
@@ -951,6 +1183,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <div id="workspace-suite-bar" hidden>
         <label for="workspace-suite">Active test suite</label>
         <select id="workspace-suite"><option value="">All suites</option></select>
+        <div id="discovery-suite-access"><button type="button" id="discovery-open-suite" class="secondary">Open saved suite</button>
+          <strong id="discovery-current-suite">No suite selected</strong></div>
       </div>
 
       <main id="workspace-main" data-workspace="instructions">
@@ -962,30 +1196,30 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <button type="button" id="show-manual-credentials" class="secondary" aria-controls="manual-credentials" hidden>Credentials</button>
       </nav>
       <div id="element-discovery">
+        <details class="workspace-help"><summary>Help with scanning and saving elements</summary><p>Choose a suite page or enter a single page address. Scan it, review the names and previews, then select the controls to save. If a saved control has changed, rescan its original page and review the new observation.</p><p id="element-group-poc-notice" class="muted"><strong>Experimental proof of concept.</strong> Element previews may be intermittent. Review the intended controls before saving.</p></details>
         <div id="element-review-layout">
+          <div class="actions discovery-scan-tools"><button id="explorer-toggle" type="button" class="secondary" aria-expanded="true" aria-controls="element-url-groups">Hide explorer</button><button type="button" id="element-group-scan">Scan pages</button>
+            <button type="button" id="element-group-cancel" class="secondary" hidden>Cancel remaining scans</button>
+            <button type="button" id="element-mode-single" class="secondary" aria-controls="element-scan-form">Scan a single page</button><span id="suite-scan-feedback" class="muted" role="status"></span><p id="element-group-status" role="status"></p></div>
+          <div id="discovery-explorer">
           <section id="element-url-groups" class="discovery-group-panel" aria-labelledby="element-suite-heading" hidden>
             <div class="catalog-heading">
               <h3 id="element-suite-heading">Test suite pages</h3>
-              <button type="button" id="element-mode-single" class="secondary" aria-controls="element-scan-form">Scan a single page</button>
             </div>
-            <p id="element-group-poc-notice" class="muted"><strong>Experimental proof of concept.</strong> Element previews may be intermittent. Review the intended controls before saving.</p>
             <div class="discovery-group-toolbar">
-              <div class="discovery-group-picker">
-                <label for="element-group-select">Saved page group</label>
-                <select id="element-group-select"><option value="">Choose a group</option></select>
-              </div>
+              <p id="suite-write-note" class="muted" hidden></p>
               <div class="actions">
-                <button type="button" id="element-group-scan">Scan pages</button>
-                <button type="button" id="element-group-cancel" class="secondary" hidden>Cancel remaining scans</button>
+
                 <button type="button" id="element-group-new" class="secondary">New suite</button>
                 <button type="button" id="element-group-manage" class="secondary">Manage pages</button>
+                <button id="retained-pages" type="button" class="secondary" hidden>Retained pages</button>
+                <button id="detach-page" type="button" class="secondary" hidden>Detach page</button>
               </div>
             </div>
             <button type="button" id="suite-first-page" hidden>Add first page</button>
             <div id="element-group-members" hidden>
               <div class="discovery-group-url-heading">
                 <h3 id="element-group-urls-heading">Suite pages</h3>
-                <span id="suite-scan-feedback" class="muted" role="status"></span>
                 <button type="button" id="element-group-add-urls" class="secondary" aria-label="Add page">+ Add page</button>
               </div>
               <input id="suite-page-search" type="search" aria-label="Search suite pages" placeholder="Search pages by name or URL" hidden>
@@ -999,20 +1233,16 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <button type="button" class="secondary" id="suite-page-next">Next</button>
               </div>
             </div>
-            <details id="suite-suggestions" hidden>
-              <summary id="suite-suggestions-title">Review suggested pages</summary>
+            <div id="suite-suggestions" hidden>
+              <button type="button" class="secondary" id="suite-suggestions-title">Review suggested pages</button>
+              <dialog id="suggestion-dialog" aria-labelledby="suggestion-heading"><h3 id="suggestion-heading">Suggested pages</h3>
               <fieldset><legend class="suite-sr">Choose pages to add</legend><div id="suite-suggestions-list"></div>
                 <button type="button" id="suite-suggestions-add" disabled>Add selected pages</button></fieldset>
-            </details>
-            
-            <p id="element-group-status" role="status"></p>
-          </section>
+              <button type="button" id="suggestion-close" class="secondary">Close</button></dialog>
+            </div>
+          </section></div>
           <div id="element-page-review" class="discovery-page-review">
-            <details id="review-page-picker" hidden>
-              <summary>Current suite page</summary>
-              <input type="search" aria-label="Filter review pages" autocomplete="off">
-              <div role="group" aria-label="Choose suite page"></div>
-            </details>
+
             <div id="element-group-page-header" hidden>
               <div id="element-group-page-context" hidden>
                 <h3 id="element-group-page-name" tabindex="-1"></h3>
@@ -1021,12 +1251,19 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               </div>
               <p id="element-group-page-empty" class="muted"></p>
               <div id="element-group-page-actions" class="actions">
+            <details id="review-page-picker" hidden>
+              <summary>Current suite page</summary>
+              <input type="search" aria-label="Filter review pages" autocomplete="off">
+              <div role="group" aria-label="Choose suite page"></div>
+            </details>
                 <button type="button" id="element-group-rescan" class="secondary" hidden>Scan selected URL</button>
               </div>
             </div>
+            <dialog id="single-scan-dialog" aria-labelledby="element-single-heading"></dialog>
             <form id="element-scan-form" aria-labelledby="element-single-heading">
               <div class="catalog-heading">
                 <h3 id="element-single-heading">Single page scan</h3>
+                <button type="button" id="single-review-return" class="secondary" hidden>View current review</button>
                 <button type="button" id="element-mode-group" class="secondary" aria-controls="element-url-groups">Back to suite pages</button>
               </div>
               <label for="element-scan-url">Page URL</label>
@@ -1040,9 +1277,19 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <label class="discovery-preview-option" title="Capture previews for public or synthetic pages"><input type="checkbox" id="element-preview-enabled" aria-label="Capture previews for this public or synthetic page"> Capture previews<span class="discovery-capture-scope"> for this public or synthetic page</span></label>
               </div>
             </form>
+            <div class="actions discovery-views" role="group" aria-label="Element inventory">
+              <button type="button" class="secondary" id="inventory-found" aria-pressed="true">Found elements</button>
+              <button type="button" class="secondary" id="inventory-saved" aria-pressed="false">Saved elements</button>
+              <p id="element-scan-summary" role="status"></p>
+            </div>
             <p id="element-saved-status" role="status" class="muted"></p>
+            <button type="button" id="saved-reload" class="secondary" hidden>Recall saved elements for this page</button>
             <div id="element-saved-results" class="element-result" hidden>
-              <h3 id="element-saved-heading" tabindex="-1">Saved elements</h3>
+              <div class="catalog-heading"><h3 id="element-saved-heading" tabindex="-1">Saved elements</h3>
+                <div class="actions"><button id="saved-select-shown" type="button" class="secondary" aria-describedby="saved-selection-scope">Select shown</button>
+                <button id="saved-clear-selection" type="button" class="secondary" disabled>Clear selection</button>
+                <button id="saved-delete-selection" type="button" class="danger" disabled>Delete selected (0)</button></div></div>
+              <p id="saved-selection-scope" class="muted">Select shown adds this results page. Selections carry across pages for this URL.</p>
               <div class="element-table-scroll" role="region" aria-labelledby="element-saved-heading" tabindex="0">
                 <table class="catalog-table" aria-label="Saved elements">
                   <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th><th scope="col">Observed at</th><th scope="col">Manage</th></tr></thead>
@@ -1058,21 +1305,21 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             <p id="element-scan-status" role="status" class="muted"></p>
             <div id="element-scan-results" class="element-result" hidden>
               <div class="discovery-found-overview">
-                <h3 id="element-found-heading">Found elements</h3>
+                <h3 id="element-found-heading" class="suite-sr">Found elements</h3>
                 <p id="element-found-url" class="muted" hidden></p>
-                <p id="element-scan-summary" role="status"></p>
                 <div id="element-scan-saved-guidance" hidden>
                   <button type="button" id="element-view-saved" class="secondary" aria-controls="element-saved-results">View saved elements</button>
                   <p id="element-target-review-guidance" class="muted" hidden>A saved position can overlap a different control after the page changes.</p>
                 </div>
               </div>
               <p id="element-preview-summary" class="muted" role="status" hidden></p>
+              <div class="inventory-tools">
               <div class="discovery-found-filters" role="group" aria-label="Filter found elements">
-                <label class="discovery-found-search">Search found elements
+                <label class="discovery-found-search"><span class="suite-sr">Search found elements</span>
                   <input type="search" id="element-filter-search" placeholder="Search names and descriptions" autocomplete="off">
                 </label>
                 <button type="button" id="element-filter-toggle" class="secondary" aria-expanded="false" aria-controls="element-filter-options">Filters</button>
-                <div id="element-filter-options" hidden><div><label for="element-filter-type">Element type</label> <select id="element-filter-type"><option value="">All types</option></select></div>
+                <dialog id="element-filter-options" aria-labelledby="filter-heading"><h3 id="filter-heading">Filter found elements</h3><div><label for="element-filter-type">Element type</label> <select id="element-filter-type"><option value="">All types</option></select></div>
                 <div><label for="element-filter-visibility">Visibility</label> <select id="element-filter-visibility">
                   <option value="">Any visibility</option><option value="true">Visible</option>
                   <option value="false">Hidden</option><option value="unknown">Visibility unobserved</option>
@@ -1086,20 +1333,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                   <option value="overlap">Saved position overlap</option><option value="available">Available to add</option>
                   <option value="unavailable">Adding unavailable</option>
                 </select></div>
-                </div><p id="element-filter-count" role="status" class="muted"></p>
+                <div class="actions"><button type="button" id="filter-dialog-clear" class="secondary">Clear filters</button><button type="button" id="filter-done">Done</button></div></dialog><p id="element-filter-count" role="status" class="muted"></p>
                 <button type="button" id="element-filter-clear" class="secondary">Clear filters</button>
               </div>
               <p id="element-filter-empty" class="muted" hidden>No found elements match these filters.</p>
               <div class="discovery-found-actions">
-                <div class="actions" aria-label="Found element pages">
-                  <button type="button" id="element-scan-previous" class="secondary" aria-label="Previous found page">Previous</button>
-                  <span id="element-scan-range" aria-live="polite"></span>
-                  <button type="button" id="element-scan-next" class="secondary" aria-label="Next found page">Next</button>
-                  <div class="discovery-found-page-size"><label for="element-filter-size">Results per page</label> <select id="element-filter-size">
-                    <option>10</option><option>25</option><option>50</option><option>100</option>
-                  </select></div>
                   <button type="button" id="element-select-page" class="secondary" hidden>Add all on current page</button>
-                </div>
                 <div id="element-save-actions" hidden>
                   <div id="element-confirm-review" hidden>
                     <p class="muted" id="element-review-note">Positions can change between scans. Review selected controls against the saved list before adding them.</p>
@@ -1113,12 +1352,21 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
                 <p id="element-save-status" role="status" class="muted"></p>
                 <button type="button" id="element-group-recall-after-conflict" class="secondary" hidden>Recall saved elements for this page</button>
               </div>
+              </div>
               <div class="element-table-scroll" role="region" aria-labelledby="element-found-heading" tabindex="0">
                 <table class="catalog-table discovery-results-table" aria-label="Discovered elements">
                   <thead><tr><th scope="col">Select / status</th><th scope="col">Name</th><th scope="col">On the page</th><th scope="col">Type</th><th scope="col">Observed state</th><th scope="col">Potential interactions</th><th scope="col">Preview</th></tr></thead>
                   <tbody id="element-scan-rows"></tbody>
                 </table>
               </div>
+                <div class="actions" aria-label="Found element pages">
+                  <button type="button" id="element-scan-previous" class="secondary" aria-label="Previous found page">Previous</button>
+                  <span id="element-scan-range" aria-live="polite"></span>
+                  <button type="button" id="element-scan-next" class="secondary" aria-label="Next found page">Next</button>
+                  <div class="discovery-found-page-size"><label for="element-filter-size">Results per page</label> <select id="element-filter-size">
+                    <option>10</option><option>25</option><option>50</option><option>100</option>
+                  </select></div>
+                </div>
             </div>
             <div id="element-group-share-entry" class="discovery-group-share-entry" hidden>
               <button type="button" id="element-group-shared" class="secondary" disabled>Review shared controls · Experimental</button>
@@ -1126,6 +1374,16 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             </div>
           </div>
         </div>
+        <dialog id="target-review-dialog" aria-labelledby="target-review-title">
+          <h3 id="target-review-title">Review as new target</h3>
+          <p>Check the live page to confirm your intended control at this position. Existing flows keep their saved targets.</p>
+          <p id="target-review-context" class="muted"></p>
+          <label for="discovery-new-target-name">Name for new target</label><input id="discovery-new-target-name" maxlength="120">
+          <label><input type="checkbox" id="discovery-target-confirm"> I reviewed this control on the page</label>
+          <p id="discovery-target-result" role="alert"></p>
+          <div class="actions"><button id="discovery-target-save" type="button">Save new target</button>
+            <form method="dialog"><button class="secondary">Cancel</button></form></div>
+        </dialog>
         <dialog id="suite-scan-picker" aria-labelledby="suite-scan-picker-heading">
           <h3 id="suite-scan-picker-heading">Choose pages to scan</h3>
           <p>Select up to five pages for this scan. Other pages stay in the suite.</p>
@@ -1134,19 +1392,42 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           <button type="button" id="suite-scan-start" disabled>Scan selected pages</button>
           <button type="button" id="suite-scan-dismiss" class="secondary">Cancel</button>
         </dialog>
+        <dialog id="pending-elements" aria-labelledby="pending-elements-heading">
+          <h3 id="pending-elements-heading">Unsaved element changes</h3><p id="pending-elements-note"></p>
+          <form method="dialog" class="actions"><button value="cancel" class="secondary" autofocus>Cancel</button>
+            <button value="discard" class="secondary">Discard</button><button value="save">Save</button></form>
+        </dialog>
+        <dialog id="suite-retained" aria-label="Retained pages"><h3>Retained pages</h3>
+          <p>Review stored observations or restore a detached source to its original suite.</p>
+          <label for="retained-search">Find a retained page</label><input type="search" id="retained-search">
+          <div id="retained-list"></div><form method="dialog"><button>Close</button></form>
+        </dialog>
+        <dialog id="discovery-suite-picker" aria-labelledby="discovery-suite-picker-title">
+          <h3 id="discovery-suite-picker-title">Open saved suite</h3>
+          <form method="dialog">
+            <label for="discovery-suite-search">Search by name or website</label>
+            <input id="discovery-suite-search" type="search" autocomplete="off">
+            <label for="discovery-suite-choice">Test suite</label>
+            <select id="discovery-suite-choice" required></select>
+            <div class="actions">
+              <button type="submit" value="cancel" formnovalidate>Cancel</button>
+              <button type="submit" value="open" id="discovery-suite-confirm">Open suite</button>
+            </div>
+          </form>
+        </dialog>
         <dialog id="element-group-editor" class="discovery-group-dialog" aria-labelledby="element-group-editor-heading">
           <div class="catalog-heading">
-            <h3 id="element-group-editor-heading">New URL group</h3>
-            <button type="button" id="element-group-dialog-close" class="secondary" aria-label="Close group editor">Close</button>
+            <h3 id="element-group-editor-heading">New suite</h3>
+            <button type="button" id="element-group-dialog-close" class="secondary" aria-label="Close suite page editor">Close</button>
           </div>
           <form id="element-group-form" novalidate>
             <fieldset id="element-group-fields">
               <div id="element-group-name-field">
-                <label for="element-group-name">Group name</label>
+                <label for="element-group-name">Suite name</label>
                 <input id="element-group-name" type="text" required maxlength="120" autocomplete="off">
               </div>
               <p id="element-group-current-name" hidden></p>
-              <p id="element-group-guidance" class="muted">Add distinct page URLs from the same website.</p>
+              <p id="element-group-guidance" class="muted">Enter the exact URLs you are authorised to scan.</p>
               <div id="element-group-page-fields"></div>
               <div id="draft-discovery" hidden>
                 <button type="button" id="draft-discover" class="secondary" disabled>Find linked pages</button>
@@ -1168,9 +1449,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               <p id="element-group-retain-notice" class="muted" hidden>Existing saved elements will be retained.</p>
               <p id="element-group-editor-error" class="discovery-group-error" role="alert"></p>
               <div class="actions">
-                <button type="submit" id="element-group-save">Save group</button>
+                <button type="submit" id="element-group-save">Save pages</button>
                 <button type="button" id="element-group-close" class="secondary">Cancel</button>
-                <button type="button" id="element-group-remove" class="danger" hidden>Delete group</button>
+
               </div>
             </fieldset>
           </form>
@@ -1236,6 +1517,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <button type="button" id="manual-flow-return" class="secondary" hidden>Return to flow draft</button>
       </div>
       <div id="manual-flow-editor" hidden>
+        <details class="workspace-help"><summary>Help with flow editing and verification</summary><p>Choose the exact starting page, including its query, to retrieve page flows. Use Add Flow to insert a saved subset. Check its starting page against the preceding step. Save as new flow keeps a separate copy. Replace original updates the selected flow. Verify the edited sequence and inspect the first failed step before retrying.</p></details>
         <form id="manual-flow-page-form" novalidate>
           <div class="manual-flow-page-row">
             <div>
@@ -1248,6 +1530,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           </div>
           <label for="manual-flow-history">Pages for flows</label>
           <select id="manual-flow-history" aria-controls="manual-flow-workspace"><option value="">Choose a scanned page</option></select>
+          <p id="manual-flow-history-warning" class="muted" role="status" hidden></p>
         </form>
         <!-- group-flow-editor -->
         <div id="flow-page-canvas">
@@ -1255,10 +1538,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <button type="button" id="manual-flow-retry-controls" class="secondary" hidden>Refresh saved controls</button>
         <div id="manual-flow-workspace" role="region" aria-label="Create or edit a flow" hidden>
           <div class="manual-flow-picker">
-            <div>
+            <details class="workspace-section" open><summary>Saved page flows</summary>
               <label for="manual-flow-selection">Saved flow</label>
               <select id="manual-flow-selection" disabled><option value="" disabled>Choose a saved flow</option></select>
-            </div>
+            </details>
             <div id="manual-flow-name-field" hidden>
               <label for="manual-flow-name">Flow name</label>
               <input id="manual-flow-name" type="text" maxlength="120" autocomplete="off" aria-describedby="manual-flow-reuse-help">
@@ -1516,8 +1799,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <input id="test-name" type="text" maxlength="200" placeholder="Required — e.g. SD-001 — Successful login" autocomplete="off" aria-describedby="test-name-conflict" required>
       <p id="test-name-conflict" class="error" role="status" hidden style="margin:6px 0 0">A test with this name already exists in this website suite.</p>
       <form id="generate-form" novalidate>
+        <details class="workspace-section" id="new-test-setup" open><summary>Suite and application</summary>
         <label for="new-test-suite">Test suite</label>
-        <select id="new-test-suite"><option value="">Default website group</option></select>
+        <select id="new-test-suite"><option value="">Default website suite</option></select>
         <label for="base-url">Application URL <span class="required-marker">(required)</span></label>
         <input id="base-url" type="url" required value="http://127.0.0.1:3000" autocomplete="off">
         <label for="recent-url">Recent websites</label>
@@ -1590,6 +1874,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             </div>
           </div>
         </div>
+        </details>
+        <details class="workspace-section" id="new-test-method" open><summary>Draft generation</summary>
         <label for="provider">Generate with</label>
         <select id="provider">
           <option value="saved-flow" selected>Use saved flow</option>
@@ -1623,6 +1909,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <div id="generation-provider-tip" class="tip" hidden>Only clicking <strong>Generate draft</strong> sends selected instructions and an application snapshot to Groq. If a draft fails schema validation, the generator makes at most one extra Groq model call to correct it (two calls maximum). The API key stays on your computer's local server.</div>
         <button type="button" id="estimate-tokens" class="secondary">Estimate tokens (no AI request)</button>
         <p id="estimate-tokens-status" role="status" class="muted"></p>
+        </details>
         <button type="submit" id="generate" style="margin-top:20px;width:100%">Generate draft</button>
         <p id="generate-readiness" class="field-readiness" role="status"></p>
       </form>
@@ -1636,9 +1923,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
 
     </section>
     <section id="review-workspace" aria-labelledby="review-heading" hidden>
-      <h2 id="review-heading">Test Draft</h2><div id="draft-usage" class="request-usage" aria-live="polite"></div>
+      <h2 id="review-heading">Test Draft</h2>
+      <details id="draft-approval-help" class="workspace-help"><summary>Help with review and approval</summary><p>Check each proposed action, page, value and expected result. Resolve any validation messages, then approve the reviewed steps and save the test before execution.</p></details><div id="draft-usage" class="request-usage" aria-live="polite"></div>
       <div id="draft-response-diagnostics"></div>
-      <p class="sub">Each step shows what the runner will actually do. Check each one only if it matches your intention. You can edit fields or revise the instructions and regenerate.</p>
+      <p id="draft-review-intro" class="sub">Each step shows what the runner will actually do. Check each one only if it matches your intention. You can edit fields or revise the instructions and regenerate.</p>
       <section id="generation-exception" hidden aria-labelledby="exception-title" style="margin-top:12px;border:1px solid #c95353;padding:14px;border-radius:8px">
         <h3 id="exception-title">Test generation blocked</h3>
         <p id="exception-count" role="alert" class="error"></p>
@@ -1675,33 +1963,25 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <p id="suite-catalogue-error" class="error" role="alert"></p>
         <p id="suite-catalogue-status" class="status" role="status"></p>
         <div class="suite-management-layout">
-          <div class="suite-catalog-sidebar">
+          <details class="workspace-section suite-catalog-sidebar" open><summary>Suite selection and management</summary>
             <label for="edit-suite">Test suite</label>
-            <select id="edit-suite" size="8"><option value="">All suites</option></select>
-          </div>
+            <select id="edit-suite" size="4"><option value="">All suites</option></select>
+
+              <div id="suite-catalog-actions" class="catalog-actions" hidden>
+                <button type="button" id="suite-catalog-add" class="secondary">Add existing test</button>
+                <button type="button" id="suite-catalog-rename" class="secondary">Rename suite</button>
+                <button type="button" id="suite-catalog-delete" class="secondary danger">Delete suite</button>
+              </div>
+            <details><summary id="suite-members-heading">Suite pages</summary><ul id="suite-member-urls"></ul></details>
+
+          </details>
           <div class="suite-catalog-records">
             <header class="catalog-heading">
               <div>
                 <h4 id="suite-catalog-heading">All tests</h4>
                 <p id="suite-catalog-meta" class="muted"></p>
               </div>
-              <div id="suite-catalog-actions" class="catalog-actions" hidden>
-                <button type="button" id="suite-catalog-add" class="secondary">Add existing test</button>
-                <button type="button" id="suite-catalog-rename" class="secondary">Rename suite</button>
-                <button type="button" id="suite-catalog-delete" class="secondary danger">Delete suite</button>
-              </div>
             </header>
-            <details id="suite-page-groups" hidden>
-              <summary>Manage page groups</summary>
-              <fieldset>
-                <label for="suite-page-group">Page group</label>
-                <select id="suite-page-group"></select>
-                <label for="suite-page-target">Move group to test suite</label>
-                <select id="suite-page-target"></select>
-                <p class="muted">New tests built from this group use the selected suite. Previously approved tests keep their suite.</p>
-                <button type="button" id="suite-page-apply" class="secondary">Move group</button>
-              </fieldset>
-            </details>
             <div class="catalog-filters">
               <div><label for="edit-script">Test</label><select id="edit-script"><option value="">All tests</option></select></div>
               <div><label for="catalog-search">Search tests</label><input id="catalog-search" type="text" placeholder="Search test name or URL" autocomplete="off"></div>
@@ -1742,7 +2022,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             <h3 id="suite-dialog-title"></h3>
             <p id="suite-dialog-description" class="muted"></p>
             <div id="suite-dialog-origin-field" hidden>
-              <label for="suite-dialog-origin">Website URL</label>
+              <label for="suite-dialog-origin">Website URL (optional)</label>
               <input id="suite-dialog-origin" type="url" maxlength="2048" autocomplete="off">
             </div>
             <div id="suite-dialog-name-field" hidden>
@@ -1856,7 +2136,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <label for="save-test-name">Test name <span class="required-marker">(required to save)</span></label>
         <input id="save-test-name" type="text" maxlength="200" placeholder="Required — e.g. Add two tasks" autocomplete="off">
         <label for="approve-test-suite">Test suite</label>
-        <select id="approve-test-suite"><option value="">Default website group</option></select>
+        <select id="approve-test-suite"><option value="">Default website suite</option></select>
         <div class="draft-save-bar" id="draft-save-bar" role="region" aria-label="Draft approval and save">
           <p id="review-progress" class="muted" role="status"></p>
           <progress id="approval-progress" class="approval-progress" aria-label="Step approvals" max="1" value="0"></progress>
@@ -2101,6 +2381,12 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("welcome-note").hidden = true;
       try { localStorage.setItem(WELCOME_KEY, "seen"); } catch {}
     });
+    const navigationToggle = $("navigation-toggle");
+    navigationToggle.addEventListener("click", () => {
+      const navigation = $("main-navigation");
+      navigation.hidden = !navigation.hidden;
+      navigationToggle.setAttribute("aria-expanded", String(!navigation.hidden));
+    });
     $("help-open").addEventListener("click", () => $("help-dialog").showModal());
     $("help-close").addEventListener("click", () => $("help-dialog").close());
     $("help-dialog").addEventListener("click", (event) => {
@@ -2212,8 +2498,9 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       if (view === "draft" && !definition && $("generation-exception").hidden) return;
       if (view === "results" && !hasResults) return;
       const enteringDiscovery = view === "discovery" && currentWorkspace !== view;
-      currentWorkspace = view;
       if (enteringDiscovery) setActiveSuite("");
+      currentWorkspace = view;
+
       $("workspace-suite-bar").hidden = !["discovery","run","existing","diagnostics","results"].includes(view);
       $("workspace-suite").disabled = view === "results" || running;
       if (view === "discovery") {
@@ -2453,6 +2740,13 @@ const elementImageDialog = $("element-image-preview");
     };
     const previewDetails = {
       viewport: ["Viewport geometry unavailable", "The browser did not report a consistent captured viewport."],
+      "mask-animation": ["Changed during scan", "An animation could move a protected region. Wait for it to settle and scan again."],
+      "mask-change": ["Changed during scan", "A protected region or its masking changed during capture."],
+      "viewport-change": ["Changed during scan", "The page scrolled or its capture area changed."],
+      "mutation-limit": ["Changed during scan", "The page exceeded the safe change-tracking limit."],
+      "fonts": ["Changed during scan", "Page fonts were still loading."],
+      "document-change": ["Changed during scan", "The page changed address during capture."],
+      "target-change": ["Changed during scan", "No eligible control stayed in its observed position."],
       "mask-limit": ["Redaction limits reached", "The page exceeded the number of regions the scanner can safely redact."],
       "mask-geometry": ["Redaction bounds unavailable", "A protected region had no reliable screenshot bounds."],
       "mask-moved": ["Page capture discarded", "Protected regions moved during capture, so the image was discarded."],
@@ -2502,7 +2796,8 @@ const elementImageDialog = $("element-image-preview");
         const availableWidth = Math.max(1, elementPreviewBody.clientWidth);
         const chrome = vertical + dialogGap + elementPreviewHeader.getBoundingClientRect().height +
           elementPreviewBody.scrollHeight + bodyGap + 2;
-        const availableHeight = maxHeight - chrome;
+        const imageLimit = parseFloat(getComputedStyle(elementImageContent).maxHeight) || Infinity;
+        const availableHeight = Math.min(maxHeight - chrome, imageLimit);
         // At extreme zoom or tiny viewports keep the header accessible and
         // let the body scroll rather than making the image unreadably small.
         const heightScale = availableHeight >= 48 ? availableHeight / naturalHeight : 1;
@@ -2713,21 +3008,41 @@ const elementImageDialog = $("element-image-preview");
     let suiteCatalogue = { revision: null, suites: [] };
     let suiteCatalogueReady = false;
     let activeSuiteId = sessionStorage.getItem("active-test-suite") || "";
-    function pageGroupLabel(group, choices) {
-      return choices.some(other => other.id !== group.id && other.name.toLowerCase() === group.name.toLowerCase())
-        ? group.name + " · " + new URL(group.pages[0].url).origin : group.name;
+    function suiteLabel(s) {
+      const sites = new Set(s.origin ? [s.origin] : []);
+      if (s.kind === "named") for (const page of projectedPages(s.id)) sites.add(new URL(page.url).origin);
+      const first = [...sites][0];
+      return s.name + (first ? " · " + first : "") + (sites.size > 1 ? " + " + (sites.size-1) + " more" : "");
+    }
+    function displayActiveSuite() {
+      const current = suiteCatalogue.suites.find(s => s.id === activeSuiteId);
+      $("discovery-current-suite").textContent = current ? suiteLabel(current) : "No suite selected";
+    }
+    function lifecycleRequest(input) {
+      return requestJSON("/api/test-suites/lifecycle", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(input)});
+    }
+    function impactText(info) {
+      const count = (n,label) => n + " " + label + (n === 1 ? "" : "s");
+      return [count(info.pages,"distinct page"), count(info.observations,"observation"), count(info.elements,"saved element"),
+        count(info.ordinary,"ordinary flow"), count(info.explicit,"explicitly assigned suite flow"),
+        count(info.inherited,"inherited suite flow")].join(", ") + ". Observations, elements, flows and past runs will be preserved.";
     }
     function renderWorkspaceSuites() {
       const named = suiteCatalogue.suites.filter(s => s.kind === "named");
       const select = $("workspace-suite");
-      select.replaceChildren(new Option("All suites",""), ...named.map(s => new Option(s.name + " · " + s.origin,s.id)));
+      select.replaceChildren(new Option("All suites",""), ...named.map(s => new Option(suiteLabel(s),s.id)));
       if (activeSuiteId && !named.some(s => s.id === activeSuiteId)) setActiveSuite("");
       select.value = activeSuiteId;
+      displayActiveSuite();
+      document.dispatchEvent(new Event("flow-suite-context"));
     }
     function setActiveSuite(id) {
+      const changed = activeSuiteId !== id;
       activeSuiteId = id;
       sessionStorage.setItem("active-test-suite",id);
       $("workspace-suite").value = id;
+      displayActiveSuite();
+      if (changed) document.dispatchEvent(new Event("flow-suite-context"));
     }
     function applyWorkspaceSuite(id) {
       setActiveSuite(id);
@@ -2799,7 +3114,7 @@ const elementImageDialog = $("element-image-preview");
       $("catalog-page-range").textContent = (first + 1) + "–" + end + " of " + filtered.length;
       $("catalog-previous").disabled = catalogPage === 0;
       $("catalog-next").disabled = catalogPage === lastPage;
-      const originsWithSuites = new Set(namedSuites().map(item => item.origin));
+    const canAssignTests = namedSuites().length > 0;
       for (const item of filtered.slice(first, end)) {
         const row = make("tr");
         row.dataset.recordId = item.id;
@@ -2817,7 +3132,7 @@ const elementImageDialog = $("element-image-preview");
           if (item.kind === "draft") void loadWorkingDraft(item.id);
           else void loadSavedForEditing(item.id);
         }));
-        if (suiteCatalogueReady && item.kind === "approved" && originsWithSuites.has(item.siteUrl)) {
+        if (suiteCatalogueReady && item.kind === "approved" && canAssignTests && item.siteUrl) {
           controls.append(catalogButton("Move", "Move " + item.title, event =>
             openSuiteDialog("move", event.currentTarget, item.id)));
         }
@@ -2837,7 +3152,7 @@ const elementImageDialog = $("element-image-preview");
       select.replaceChildren();
       catalogOption(select, "", "All suites");
       for (const suite of suiteCatalogue.suites) {
-        const label = suite.kind === "named" ? suite.name + " · " + suite.origin : suite.name;
+        const label = suite.kind === "named" ? suiteLabel(suite) : suite.name;
         catalogOption(select, suite.id, label + " (" + suite.tests.length + ")");
       }
       const origins = [...new Set(draftCatalog.map(item => item.siteUrl))].sort();
@@ -2872,47 +3187,24 @@ const elementImageDialog = $("element-image-preview");
       $("suite-catalog-rename").disabled = !suiteCatalogueReady;
       $("suite-catalog-delete").disabled = !suiteCatalogueReady;
       $("suite-catalog-add").disabled = !suiteCatalogueReady || suite?.kind !== "named" ||
-        !approvedCatalogRecords().some(item => item.siteUrl === suite.origin && item.suiteId !== suite.id);
+        !approvedCatalogRecords().some(item => item.siteUrl && item.suiteId !== suite.id);
       renderTestCatalog();
     }
-    function renderSuitePageGroups(suite) {
-      const assigned = (suiteCatalogue.groupAssignments ?? []).filter(link => link.suiteId === suite?.id);
-      const names = new Map((suiteCatalogue.pageGroups ?? []).map(group => [group.id, group.name]));
-      const group = $("suite-page-group"), target = $("suite-page-target");
-      $("suite-page-groups").hidden = !assigned.length;
-      if (!assigned.length) return;
-      const selected = group.value;
-      group.replaceChildren(...assigned.map(link => new Option(names.get(link.groupId) ?? link.groupId, link.groupId)));
-      if (assigned.some(link => link.groupId === selected)) group.value = selected;
-      target.replaceChildren(new Option("Choose a suite", ""), ...namedSuites()
-        .filter(item => item.id !== suite.id && item.origin === suite.origin)
-        .map(item => new Option(item.name, item.id)));
-      $("suite-page-apply").disabled = true;
+    function projectedPages(suiteId) {
+      return (suiteCatalogue.membership?.pages ?? []).map(page => ({
+        url:page.url, sources:page.sources.filter(source => !suiteId || (!source.retained && source.suiteId === suiteId))
+      })).filter(page => page.sources.length);
     }
-    $("suite-page-target").onchange = () => { $("suite-page-apply").disabled = !$("suite-page-target").value; };
-    $("suite-page-apply").onclick = async () => {
-      const groupId = $("suite-page-group").value, suiteId = $("suite-page-target").value;
-      if (!groupId || !suiteId) return;
-      const fields = $("suite-page-groups").querySelector("fieldset");
-      fields.disabled = true;
-      try {
-        const data = await requestJSON("/api/test-suites", {method:"POST", headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({action:"assignGroup", groupId, suiteId, expectedRevision:suiteCatalogue.revision})});
-        ++suiteCatalogueRequest;
-        suiteCatalogue = {...data, pageGroups: data.pageGroups ?? suiteCatalogue.pageGroups};
-        renderWorkspaceSuites();
-        applyWorkspaceSuite(suiteId);
-        $("suite-catalogue-status").textContent = "Page group moved to " + selectedCatalogSuite().name + ".";
-        $("suite-catalogue-error").textContent = "";
-      } catch(error) {
-        if (error.status === 409) await refreshSuiteCatalogue().catch(() => {});
-        $("suite-catalogue-error").textContent = error.message;
-      } finally { fields.disabled = false; }
-    };
-    async function refreshSuiteCatalogue() {
+    function renderSuitePageGroups(suite) {
+      const list = $("suite-member-urls");
+      const pages = suite?.kind === "default" ? [] : projectedPages(suite?.id);
+      list.replaceChildren(...pages.map(p => make("li",p.url)));
+      $("suite-members-heading").textContent = "Suite pages (" + pages.length + ")";
+    }
+    async function refreshSuiteCatalogue({ browse = false } = {}) {
       const ticket = ++suiteCatalogueRequest;
       try {
-        const data = await requestJSON("/api/test-suites");
+        const data = await requestJSON("/api/test-suites?includePages=1" + (browse ? "&browse=1" : ""));
         if (ticket !== suiteCatalogueRequest) return;
         suiteCatalogue = data;
         suiteCatalogueReady = true;
@@ -2959,39 +3251,39 @@ const elementImageDialog = $("element-image-preview");
       for (const [field, visible] of [["origin", mode === "create"], ["name", ["create", "rename"].includes(mode)],
         ["choice", ["add", "move"].includes(mode)]]) {
         $("suite-dialog-" + field + "-field").hidden = !visible;
-        $("suite-dialog-" + field).required = visible;
+        $("suite-dialog-" + field).required = visible && field !== "origin";
         $("suite-dialog-" + field).disabled = !visible;
       }
       choice.replaceChildren();
       let description = "";
       if (mode === "create") {
-        description = "Tests on the same website can share this suite.";
+        description = "You can add pages from different websites or leave this suite empty.";
       } else if (mode === "move" && member) {
         description = member.title + " · " + member.sourceUrl;
         $("suite-dialog-choice-label").textContent = "Destination suite";
         catalogOption(choice, "", "Select destination suite");
         if (!member.suiteId.startsWith("default:")) catalogOption(choice, "default", "Default website suite · " + member.siteUrl);
         for (const target of namedSuites()) {
-          if (target.origin === member.siteUrl && target.id !== member.suiteId) catalogOption(choice, target.id, target.name);
+          if (member.siteUrl && target.id !== member.suiteId) catalogOption(choice, target.id, target.name);
         }
         blocked = choice.options.length < 2;
       } else if (mode !== "move" && suite) {
-        description = suite.name + " · " + suite.origin;
+        description = suiteLabel(suite);
         if (mode === "add") {
           $("suite-dialog-choice-label").textContent = "Approved test";
           catalogOption(choice, "", "Select approved test");
           const names = new Map(suiteCatalogue.suites.map(item => [item.id, item.name]));
           for (const item of tests) {
-            if (item.siteUrl === suite.origin && item.suiteId !== suite.id) {
+            if (item.siteUrl && item.suiteId !== suite.id) {
               catalogOption(choice, item.id, item.title + " · " + item.sourceUrl + " · " + names.get(item.suiteId));
             }
           }
           blocked = choice.options.length < 2;
         } else if (mode === "delete") {
-          const count = suite.tests.length;
-          description = count
-            ? 'Delete "' + suite.name + '"? ' + count + " approved " + (count === 1 ? "test will return" : "tests will return") + " to the default website suite. Saved tests and run history stay available."
-            : 'Delete "' + suite.name + '"? This suite is empty.';
+          const info = suiteDialog.impact?.summary;
+          blocked = !info;
+          description = info ? 'Delete "' + suite.name + '"? ' + impactText(info) + " " + info.tests +
+            (info.tests === 1 ? " approved test will return to its default website suite." : " approved tests will return to their default website suites.") : "Checking saved assets…";
         }
       } else {
         description = "This suite or test is no longer available. Close this dialog and choose again.";
@@ -3012,6 +3304,18 @@ const elementImageDialog = $("element-image-preview");
       $("suite-dialog-choice").replaceChildren();
       renderSuiteDialog();
       $("suite-catalog-dialog").showModal();
+      if (mode === "delete") {
+        const current = suiteDialog;
+        current.request = { action:"delete", suiteId:current.suiteId, expectedRevision:current.revision,
+          expectedGroupRevision:suiteCatalogue.membership?.groupRevision };
+        lifecycleRequest(current.request).then(result => {
+          if (suiteDialog !== current) return;
+          current.impact = result;
+          renderSuiteDialog();
+        }).catch(error => {
+          if (suiteDialog === current) $("suite-dialog-error").textContent = error.message + " Close and refresh.";
+        });
+      }
       const focus = mode === "create" && !$("suite-dialog-origin").value ? "origin"
         : ["create", "rename"].includes(mode) ? "name" : mode === "delete" ? "cancel" : "choice";
       $("suite-dialog-" + focus).focus();
@@ -3037,13 +3341,14 @@ const elementImageDialog = $("element-image-preview");
       const name = $("suite-dialog-name").value.trim();
       const input = { expectedRevision: revision };
       if (mode === "create") {
-        const url = validRecentUrl($("suite-dialog-origin").value.trim());
-        if (!url) {
+        const raw = $("suite-dialog-origin").value.trim();
+        const url = validRecentUrl(raw);
+        if (raw && !url) {
           $("suite-dialog-error").textContent = "Enter an HTTP or HTTPS website URL.";
           $("suite-dialog-origin").focus();
           return;
         }
-        Object.assign(input, { action: "create", name, origin: new URL(url).origin });
+        Object.assign(input, { action: "create", name, origin: raw ? new URL(url).origin : null });
       } else if (mode === "rename") {
         Object.assign(input, { action: "rename", suiteId, name });
       } else if (mode === "add") {
@@ -3051,7 +3356,7 @@ const elementImageDialog = $("element-image-preview");
       } else if (mode === "move") {
         Object.assign(input, { action: "assign", testId, suiteId: choice === "default" ? null : choice });
       } else {
-        Object.assign(input, { action: "delete", suiteId, confirmed: true });
+        Object.assign(input, suiteDialog.request, { confirmation:suiteDialog.impact.confirmation });
       }
       if (["create", "rename"].includes(mode) && !name) {
         $("suite-dialog-error").textContent = "Enter a suite name.";
@@ -3063,11 +3368,11 @@ const elementImageDialog = $("element-image-preview");
       for (const id of ["origin", "name", "choice", "confirm", "cancel"]) $("suite-dialog-" + id).disabled = true;
       const previousIds = new Set(namedSuites().map(item => item.id));
       try {
-        const data = await requestJSON("/api/test-suites", {
+        const data = mode === "delete" ? await lifecycleRequest(input) : await requestJSON("/api/test-suites", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
         });
         ++suiteCatalogueRequest;
-        suiteCatalogue = {...data, pageGroups: data.pageGroups ?? suiteCatalogue.pageGroups};
+        suiteCatalogue = {...suiteCatalogue, ...data};
         suiteCatalogueReady = true;
         $("suite-catalogue-error").textContent = "";
         const selected = mode === "create" ? namedSuites().find(item => !previousIds.has(item.id))?.id
@@ -3085,6 +3390,7 @@ const elementImageDialog = $("element-image-preview");
         void refreshApprovedTests().catch(error => { $("run-error").textContent = error.message; });
       } catch (error) {
         $("suite-dialog-error").textContent = error.message;
+        if (mode === "delete") { suiteDialog.impact = undefined; $("suite-dialog-error").textContent += " Close and review again."; }
         if (error.status === 409 || error.status === 404) {
           try {
             await refreshSuiteCatalogue();
@@ -3920,7 +4226,7 @@ const elementImageDialog = $("element-image-preview");
         const help = make("p", null, "muted");
         const note = make("p", hasNext
           ? "After this step succeeds, check the following step until its target or expected text is ready. Continue as soon as it is ready. The following step’s own target timeout takes precedence."
-          : canWait ? "The next-step wait applies when another step follows this component in a composed flow."
+          : canWait ? "The next-step wait applies when another step follows this component in a composed flow. Default leaves its own timing in effect."
           : "Set a target timeout if this step needs to wait for its own control. Add a following step to use Wait for next step.", "muted manual-flow-timing-note");
         editor.id = prefix + "-timing-" + step.id;
         help.id = editor.id + "-help";
@@ -3958,7 +4264,7 @@ const elementImageDialog = $("element-image-preview");
           badge.textContent = badge.hidden ? "" : flowTimeoutLabel(step.timeoutMs);
           waitBadge.hidden = !canWait || step.waitForNextMs === undefined;
           waitBadge.textContent = waitBadge.hidden ? "" : nextStepWaitLabel(step.waitForNextMs);
-          help.textContent = badge.hidden ? "Use the default execution timing."
+          help.textContent = badge.hidden ? "Uses the preceding step wait when configured, otherwise the run timeout (normally 5 seconds)."
             : `Continue as soon as the target is ready. Fail this step if the interaction cannot complete within ${field.selectedOptions[0].textContent}. An opening step may use part of this time to let the page initialise.`;
         };
         const close = () => {
@@ -3992,7 +4298,7 @@ const elementImageDialog = $("element-image-preview");
         label.append(field);
         if (canWait) {
           waitLabel.append(wait);
-          editor.append(waitLabel, make("p", "Continue when the following step is ready, up to this limit.", "muted"));
+          editor.append(waitLabel, make("p", "Default uses the following step timing. An override checks readiness up to the selected limit.", "muted"));
         }
         editor.append(label, help);
         buttons.append(toggle, assist);
@@ -5063,17 +5369,15 @@ const elementImageDialog = $("element-image-preview");
     let runSuiteRevision;
     let approvedCatalogueRequest = 0;
     function renderAuthoringSuites() {
-      let origin = "";
-      try { origin = new URL(currentWorkspace === "draft" ? selectedBaseURL : $("base-url").value).origin; }
-      catch { /* A named suite requires a known website. */ }
+
       for (const id of ["new-test-suite", "approve-test-suite"]) {
         const suiteFirst = id === "new-test-suite" && $("provider").value === "saved-flow";
-        const suites = runSuites.filter(suite => suite.kind === "named" && (suiteFirst || suite.origin === origin));
+        const suites = runSuites.filter(suite => suite.kind === "named");
         const select = $(id);
-        const prompt = suiteFirst ? "Find flows by starting URL" : editingSavedId ? "Keep saved membership" : "Default website group";
+        const prompt = suiteFirst ? "Find flows by starting URL" : editingSavedId ? "Keep saved membership" : "Default website suite";
         select.replaceChildren(new Option(prompt, ""),
           ...suites.map(suite => new Option(suites.some(other => other.id !== suite.id && other.name === suite.name)
-            ? suite.name + " · " + suite.origin : suite.name, suite.id)));
+            ? suiteLabel(suite) : suite.name, suite.id)));
         if (!testSuiteChoice) continue;
         if (runSuiteRevision === testSuiteChoice.expectedRevision && suites.some(suite => suite.id === testSuiteChoice.id)) {
           select.value = testSuiteChoice.id;
@@ -5140,7 +5444,7 @@ const elementImageDialog = $("element-image-preview");
     function renderWebsiteSuite(preservedSelection = new Set(),
       preferredId = $("approved-tests").value) {
       const current = $("suite-site").value;
-      // The one-script dropdown must never expose cases from other websites.
+      // Use the approved members of the chosen suite, including their own exact start URLs.
       const single = $("approved-tests");
       single.replaceChildren();
       const blank = make("option", current ? "Select a test script" : "Select a test suite first");
@@ -5210,7 +5514,7 @@ const elementImageDialog = $("element-image-preview");
       option.value = "";
       website.append(option);
       for (const suite of runSuites) {
-        const context = runSuites.filter(item => item.name === suite.name).length > 1 ? " · " + suite.origin : "";
+        const context = runSuites.filter(item => item.name === suite.name).length > 1 && suite.origin ? " · " + suite.origin : "";
         const row = make("option", suite.name + context + " (" + suite.tests.length + " scripts)");
         row.value = runSuiteKey(suite);
         website.append(row);
@@ -7635,8 +7939,9 @@ const elementImageDialog = $("element-image-preview");
       $("review-workspace").hidden = true;
       showWorkspace("instructions");
       updateGenerateReadiness();
+      $("new-test-method").open = true;
       $("requirements").focus();
-      $("instructions-heading").scrollIntoView({behavior:"smooth",block:"start"});
+      $("requirements").scrollIntoView({block:"center"});
     });
     $("exception-edit-reqs").addEventListener("click",()=>chooseExceptionMode("reqs"));
     $("exception-proceed").addEventListener("click",()=>chooseExceptionMode("proceed"));
@@ -7693,7 +7998,12 @@ const elementImageDialog = $("element-image-preview");
         $("generation-error").textContent = $("generate-readiness").textContent;
         const first = ["test-name", "base-url", "requirements"].find(id =>
           $(id).getAttribute("aria-invalid") === "true");
-        if (first) $(first).focus();
+        if (first) {
+          const field = $(first);
+          const section = field.closest("details");
+          if (section) section.open = true;
+          field.focus();
+        }
         return;
       }
       if ($("provider").value === "saved-flow") {
@@ -8149,17 +8459,17 @@ const elementImageDialog = $("element-image-preview");
       let scanPreview;
       const scanResults = $("element-scan-results"), scanSummary = $("element-scan-summary"), viewSaved = $("element-view-saved");
       let scan = null, saved = null, foundElements = [], storedPositions = new Map(), busy = false, readable = false,
-        savedEdit = null, savedError = null, targetReview = null;
+        savedEdit = null, savedError = null;
       const selected = new Set();
       const post = (action, payload) => requestJSON("/api/discovery-elements/" + action, { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
 
       const groupControls = {
-        section: $("element-url-groups"), select: $("element-group-select"), editor: $("element-group-editor"),
+        section: $("element-url-groups"), editor: $("element-group-editor"),
         fields: $("element-group-fields"), manage: $("element-group-manage"), scan: $("element-group-scan"),
         rescan: $("element-group-rescan"), cancel: $("element-group-cancel"), name: $("element-group-name"),
         addresses: $("element-group-pages"), pageFields: $("element-group-page-fields"),
-        create: $("element-group-new"), remove: $("element-group-remove"), addPage: $("element-group-add-page"),
+        create: $("element-group-new"), addPage: $("element-group-add-page"),
         addUrls: $("element-group-add-urls"), scanAdded: $("element-group-scan-added"), submit: $("element-group-save"),
         closeEditor: $("element-group-dialog-close"),
         status: $("element-group-status"), results: $("element-group-results"), shared: $("element-group-shared"),
@@ -8175,8 +8485,14 @@ const elementImageDialog = $("element-image-preview");
       let suiteForFirstPage, pollTimer, scopeEpoch = 0, deferredScope = false;
       const revealedLinks = new Map();
       function groupsForSuite() {
-        return (groupCatalogue?.groups ?? []).filter(g => !activeSuiteId ||
-          suiteCatalogue.groupAssignments?.some(a => a.groupId === g.id && a.suiteId === activeSuiteId));
+        if (!activeSuiteId) return [];
+        const sources = new Map();
+        for (const page of projectedPages(activeSuiteId)) for (const s of page.sources) {
+          if (!sources.has(s.groupId)) sources.set(s.groupId,new Set());
+          sources.get(s.groupId).add(page.url);
+        }
+        return (groupCatalogue?.groups ?? []).filter(g => sources.has(g.id))
+          .map(g => ({...g,pages:g.pages.filter(p => sources.get(g.id).has(p.url))}));
       }
       const pageName = page => page.label || (new URL(page.url).pathname === "/" ? "Home" : new URL(page.url).pathname);
       const pagesPerView = 10;
@@ -8214,8 +8530,7 @@ const elementImageDialog = $("element-image-preview");
       });
       $("step-link-review").onclick = () => {
         $("show-discovery-elements").click();
-        $("suite-suggestions").open = true;
-        $("suite-suggestions-title").focus();
+        $("suite-suggestions-title").click();
       };
       function suggestionPicker(list, add) {
         let choices = [], page = 0;
@@ -8316,6 +8631,9 @@ const elementImageDialog = $("element-image-preview");
           selected: () => choices.filter(link => selected.has(link.url)),
         };
       }
+      const suggestionDialog = $("suggestion-dialog");
+      $("suite-suggestions-title").onclick = () => suggestionDialog.showModal();
+      $("suggestion-close").onclick = () => suggestionDialog.close();
       const suitePicker = suggestionPicker($("suite-suggestions-list"), $("suite-suggestions-add"));
       let suggestionKey = "", suggestionGroup;
       function renderSuggestions(group) {
@@ -8327,7 +8645,7 @@ const elementImageDialog = $("element-image-preview");
         suggestionKey = key;
         const reset = suggestionGroup !== group?.id;
         suggestionGroup = group?.id;
-        if (reset) box.open = false;
+        if (reset || !choices.length) suggestionDialog.close();
         $("suite-suggestions-title").textContent = "Suggested pages (" + choices.length + ")";
         if (choices.length) $("suite-suggestions-title").append(make("span",new URL(choices[0].url).host,"suggestion-host"));
         suitePicker.show(choices,reset);
@@ -8335,7 +8653,8 @@ const elementImageDialog = $("element-image-preview");
           const selected = suitePicker.selected();
           const current = groupSelected();
           if (!current || current.id !== group?.id || !selected.length) return;
-          void changeGroup("save",{groupId:current.id,name:current.name,
+          suggestionDialog.close();
+          void saveSuitePages({groupId:current.id,name:current.name,
             pages:[...current.pages.map(pageFields), ...selected.map(({url,label}) => ({url,label,startingPage:false}))]});
         };
       }
@@ -8359,7 +8678,8 @@ const elementImageDialog = $("element-image-preview");
         },350);
       }
       let groupCatalogue, editingGroup, activeGroupPage, lastGroupPage, originalGroupNames, singlePageDraft;
-      let addingUrls = false, bulkPasted = false;
+      const singleScanNames = new WeakMap();
+      let addingUrls = false, bulkPasted = false, editorRevision, editorSuiteRevision;
       let groupObservedAt, groupRunning = false, cancelGroup = false, groupMode = false;
       let elementReview, reviewGeneration = 0;
       const elementsVisible = () => $("workspace-main").dataset.workspace === "discovery" && !$("element-discovery").hidden;
@@ -8394,39 +8714,88 @@ const elementImageDialog = $("element-image-preview");
       }
       const groupPost = (action, payload, reviewId = elementReview?.id) => requestJSON("/api/discovery-url-groups/" + action, { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, reviewId }) });
-      const groupSelected = () => groupCatalogue?.groups.find(group => group.id === groupControls.select.value);
+      let sourceGroupId;
+      const groupSelected = () => groupsForSuite().find(group => group.id === sourceGroupId);
+      function sourcePages() {
+        if (!activeSuiteId) return [];
+        const indexed = new Map(groupsForSuite().flatMap(group => group.pages.map(page => [pageKey(group.id,page.url),page])));
+        return projectedPages(activeSuiteId).map(({url,sources}) => {
+          const available = sources.filter(s => indexed.has(pageKey(s.groupId,url)));
+          const source = available.length === 1 ? available[0] : available.find(s =>
+            activeGroupPage?.url === url && s.groupId === activeGroupPage.groupId);
+          const records = available.map(s => indexed.get(pageKey(s.groupId,url)));
+          const scanned = records.some(r => r.matched !== false && ["observed","partial"].includes(r.status));
+          const failed = records.some(r => r.scanError || ["blocked","unavailable"].includes(r.status) || r.scanState === "Failed");
+          const labels = new Set(available.map(s => s.label).filter(Boolean));
+          return { ...(source && indexed.get(pageKey(source.groupId,url))), url,
+            label:source?.label ?? [...labels].join(" / "), sources:available, sourceId:source?.groupId, scanned, failed };
+        }).filter(p => p.sources.length);
+      }
+
+      function chooseSource(title, choices, select) {
+        const dialog = document.createElement("dialog");
+        const heading = make("h3", title);
+        dialog.setAttribute("aria-label", title);
+        dialog.className = "suite-observation-options";
+        dialog.append(heading);
+        for (const {label,id} of choices) {
+          const button = make("button",label,"secondary");
+          button.type = "button";
+          button.onclick = () => { dialog.close(); select(id); };
+          dialog.append(button);
+        }
+        const cancel = make("button","Cancel","secondary");
+        cancel.onclick = () => dialog.close();
+        dialog.append(cancel);
+        dialog.onclose = () => dialog.remove();
+        document.body.append(dialog);
+        dialog.showModal();
+      }
+      function reviewMember(page, focus) {
+        const open = id => { if (groupsForSuite().some(g => g.id === id)) return openGroupPage(id,page.url,focus); };
+        if (page.sources.length === 1) return open(page.sources[0].groupId);
+        chooseSource("Choose page observation", page.sources.map(s => {
+          const record = groupCatalogue.groups.find(g => g.id === s.groupId).pages.find(p => p.url === page.url);
+          return {id:s.groupId,label:[s.groupName, s.label, record.observedAt || "Not scanned", record.observedAt && (record.canSave ? "Live review" : "Read-only"), s.groupId.slice(0,8)].filter(Boolean).join(" · ")};
+        }),open);
+      }
       const pageKey = (groupId, address) => groupId + "|" + address;
 
       function keepGroupDraft() {
         if (!activeGroupPage || !groupObservedAt) return;
         groupDrafts.set(pageKey(activeGroupPage.groupId, activeGroupPage.url), {
-          observedAt: groupObservedAt, elements: foundElements, selected: [...selected], names: originalGroupNames, view: captureFoundView(),
+          observedAt: groupObservedAt, elements: foundElements, selected: [...selected], names: new Map(foundElements.map(item => [item.id, savedAtPosition(item) ? item.name : originalGroupNames?.get(item.id)])), view: captureFoundView(),
         });
       }
 
       function updateGroupControls() {
         groupModes.single.disabled = groupModes.group.disabled = busy || groupRunning;
         groupRecall.disabled = busy || groupRunning;
+        $("discovery-open-suite").disabled = busy || groupRunning;
         if (!groupMode) return;
         const selectedGroup = groupSelected();
         const locked = busy || groupRunning;
         const hasPage = !!activeGroupPage && activeGroupPage.groupId === selectedGroup?.id;
-        groupControls.select.disabled = groupControls.fields.disabled = groupControls.create.disabled = groupControls.closeEditor.disabled = locked;
-        groupControls.manage.disabled = locked || !selectedGroup;
-        groupControls.addUrls.disabled = locked || !selectedGroup;
-        groupControls.scan.disabled = locked || !selectedGroup;
+        groupControls.fields.disabled = groupControls.create.disabled = groupControls.closeEditor.disabled = locked;
+        $("discovery-open-suite").disabled = locked;
+        $("retained-pages").hidden = !retainedSources().length;
+        $("detach-page").hidden = !hasPage;
+        $("detach-page").disabled = locked;
+        groupControls.manage.disabled = locked || !groupsForSuite().length;
+        groupControls.addUrls.disabled = locked || !activeSuiteId;
         groupControls.rescan.disabled = groupRecall.disabled = locked || !hasPage;
         groupControls.shared.disabled = locked || !hasPage || !saved?.elements.length;
         groupControls.cancel.hidden = !groupRunning;
         groupControls.cancel.disabled = cancelGroup;
         groupControls.results.querySelectorAll("button").forEach(control => { control.disabled = locked; });
-        const pending = selectedGroup?.pages.some(p => ["Scanning","Queued"].includes(p.scanState));
-        if (pending) groupControls.scan.disabled = true;
+        const sources = groupsForSuite();
+        const pending = sources.some(group => group.pages.some(p => ["Scanning","Queued"].includes(p.scanState)));
+        groupControls.scan.disabled = locked || !sources.length || pending;
         $("suite-suggestions").querySelector("fieldset").disabled = locked;
         if (selectedGroup?.pages.some(p => p.url === activeGroupPage?.url && ["Scanning","Queued"].includes(p.scanState))) groupControls.rescan.disabled = true;
         $("element-group-share-guidance").textContent = saved?.elements.length
-          ? "Compare saved controls on this page with the other scanned group pages."
-          : "Save a control on this page to look for it on other scanned group pages.";
+          ? "Compare saved controls on this page with the other scanned pages on this website."
+          : "Save a control on this page to look for it on other scanned pages on this website.";
       }
 
       let suitePageIndex = 0, suitePageGroup, batchProgress = "";
@@ -8437,11 +8806,11 @@ const elementImageDialog = $("element-image-preview");
       const reviewPicker = $("review-page-picker"), reviewQuery = reviewPicker.querySelector("input");
       const reviewSummary = reviewPicker.querySelector("summary"), reviewChoices = reviewPicker.querySelector("[role=group]");
       function reviewPageOptions() {
-        const group = groupSelected(), term = reviewQuery.value.toLowerCase().trim();
-        const rows = (group?.pages ?? []).filter(p => (pageName(p) + " " + p.url).toLowerCase().includes(term));
+        const term = reviewQuery.value.toLowerCase().trim();
+        const rows = sourcePages().filter(p => (pageName(p) + " " + p.url).toLowerCase().includes(term));
         reviewChoices.replaceChildren(...rows.map(page => {
-          const url = new URL(page.url);
-          const button = make("button", pageName(page) + " · " + url.pathname + url.search, "secondary");
+          const button = make("button", pageName(page) + " · " + page.url + " · " +
+            (page.scanned ? "Scanned" : page.failed ? "Failed" : "Not scanned"), "secondary");
           button.type = "button";
           if (page.url === activeGroupPage?.url) button.setAttribute("aria-current","page");
           button.onclick = async () => {
@@ -8450,7 +8819,7 @@ const elementImageDialog = $("element-image-preview");
             const savedSection = !savedResults.hidden && savedResults.getBoundingClientRect().bottom > headerBottom &&
               savedResults.getBoundingClientRect().top < window.innerHeight;
             reviewPicker.open = false;
-            await openGroupPage(group.id, page.url);
+            await reviewMember(page, false);
             const section = savedSection && !savedResults.hidden ? savedResults : scanResults;
             if (!section.hidden) section.scrollIntoView({block:"nearest"});
             reviewSummary.focus({preventScroll:true});
@@ -8461,23 +8830,24 @@ const elementImageDialog = $("element-image-preview");
       }
       reviewQuery.oninput = reviewPageOptions;
       reviewPicker.ontoggle = () => {
-        if (reviewPicker.open) { reviewQuery.value = ""; reviewPageOptions(); reviewQuery.focus(); }
+        if (reviewPicker.open) { reviewPageOptions(); reviewQuery.focus(); }
+        else reviewQuery.value = "";
       };
       reviewPicker.onkeydown = event => {
-        if (event.key === "Escape") { reviewPicker.open = false; reviewSummary.focus(); }
+        if (event.key === "Escape") { event.preventDefault(); reviewPicker.open = false; reviewSummary.focus(); }
       };
       function renderGroupPages() {
-        const group = groupSelected(), pages = group?.pages ?? [];
-        const active = pages.find(page => activeGroupPage?.groupId === group.id && activeGroupPage.url === page.url);
+        const group = groupSelected(), pages = sourcePages();
+        const active = pages.find(page => activeGroupPage && activeGroupPage.groupId === page.sourceId && activeGroupPage.url === page.url);
         reviewPicker.hidden = !groupMode || !active;
-        reviewSummary.textContent = active ? "Current suite page · " + pageName(active) : "Choose suite page";
+        reviewSummary.textContent = active ? "Change page" : "Choose suite page";
         if (reviewPicker.open) reviewPageOptions();
         const statuses = { observed:"Scanned", partial:"Partial", blocked:"Blocked", unavailable:"Failed" };
-        const pageStatus = page => page.scanState ?? groupScanStates.get(pageKey(group.id,page.url)) ?? statuses[page.status] ?? "Not scanned";
-        if (suitePageGroup !== group?.id || pages.length <= pagesPerView) {
-          suitePageGroup = group?.id; suitePageIndex = 0; suiteSearch.value = "";
+        const pageStatus = page => !page.sourceId ? "Choose observation" : page.scanState ?? groupScanStates.get(pageKey(page.sourceId,page.url)) ?? statuses[page.status] ?? "Not scanned";
+        if (suitePageGroup !== activeSuiteId || pages.length <= pagesPerView) {
+          suitePageGroup = activeSuiteId; suitePageIndex = 0; suiteSearch.value = "";
         }
-        $("element-group-members").hidden = !group;
+        $("element-group-members").hidden = !pages.length;
         suiteSearch.hidden = pages.length <= pagesPerView;
         const term = suiteSearch.value.trim().toLowerCase();
         const filtered = pages.filter(page => (pageName(page) + " " + page.url).toLowerCase().includes(term));
@@ -8491,11 +8861,11 @@ const elementImageDialog = $("element-image-preview");
           const open = make("button",pageName(page),"suite-page-link");
           open.type = "button"; open.dataset.url = page.url; open.title = page.url;
           open.setAttribute("aria-label","Review " + (page.label ? page.label + " · " : "") + page.url);
-          open.onclick = () => void openGroupPage(group.id,page.url,true);
+          open.onclick = () => reviewMember(page,true);
           if (page === active) { open.setAttribute("aria-current","page"); row.classList.add("chosen"); }
           const name = row.insertCell(); name.append(open);
-          if (page.startingPage !== false) name.append(make("span","Starting page","suite-start"));
-          if (duplicates.has(pageName(page))) name.append(make("small",new URL(page.url).pathname));
+          if (page.sourceId && page.startingPage !== false) name.append(make("span","Starting page","suite-start"));
+          if (duplicates.has(pageName(page))) name.append(make("small",new URL(page.url).pathname + new URL(page.url).search));
           const state = pageStatus(page), cell = row.insertCell();
           if (state === "Scanned") { const tick=make("span","✓ ","suite-check"); tick.setAttribute("aria-hidden","true"); cell.append(tick); }
           cell.append(state);
@@ -8523,24 +8893,26 @@ const elementImageDialog = $("element-image-preview");
             active.observedAt && !canSave() && "Read-only"
           ].filter(Boolean).join(" · ");
         } else {
-          groupPageEmpty.textContent = group ? "Choose a page to review its found and saved elements." : "Choose a saved suite or create a new one.";
+          groupPageEmpty.textContent = pages.length ? "Choose a page to review its found and saved elements." : activeSuiteId ? "This suite has no pages." : "Choose a suite or create a new one.";
         }
         const feedback = $("suite-scan-feedback");
-        const completed = pages.filter(page => ["Scanned","Partial"].includes(pageStatus(page)) && !page.scanError).length;
+        const completed = pages.filter(page => page.scanned).length;
         const ongoing = pages.find(page => ["Scanning","Queued"].includes(pageStatus(page)));
-        const failures = pages.filter(page => !!page.scanError || ["Failed","Blocked"].includes(pageStatus(page))).length;
-        const feedbackText = group ? [completed + " of " + pages.length + " scanned",
-          batchProgress || (ongoing && pageStatus(ongoing) + " · " + pageName(ongoing)), failures && failures + " failed"].filter(Boolean).join(" · ") : "";
+        const failures = pages.filter(page => page.failed || page.sources.some(s => groupScanStates.get(pageKey(s.groupId,page.url)) === "Failed")).length;
+        const overlapping = pages.filter(page => page.sources.length > 1).length;
+        const feedbackText = pages.length ? [completed + " of " + pages.length + " scanned",
+          batchProgress || (ongoing && pageStatus(ongoing) + " · " + pageName(ongoing)), failures && failures + " failed", overlapping && overlapping + " with multiple sources"].filter(Boolean).join(" · ") : "";
         if (feedback.textContent !== feedbackText) feedback.textContent = feedbackText;
         $("suite-first-page").hidden = !activeSuiteId || groupsForSuite().length > 0;
-        renderSuggestions(group);
+        $("suite-write-note").hidden = true;
+        renderSuggestions(activeSuiteId && groupsForSuite().length === 1 ? group : undefined);
+        groupLayout.dataset.sourceGroup = group?.id || "";
         updateGroupControls();
       }
-      function showGroups(result, selectedId = groupControls.select.value) {
+      function showGroups(result, selectedId = sourceGroupId) {
         groupCatalogue = authoringGroupCatalogue = result;
-        groupControls.select.replaceChildren(new Option("Choose a group", ""), ...groupsForSuite().map(item => new Option(pageGroupLabel(item,groupsForSuite()), item.id)));
         const available = groupsForSuite();
-        groupControls.select.value = available.some(item => item.id === selectedId) ? selectedId : activeSuiteId && available.length === 1 ? available[0].id : "";
+        sourceGroupId = available.some(item => item.id === selectedId) ? selectedId : available.length === 1 ? available[0].id : undefined;
         scheduleScanUpdate();
         renderGroupPages();
       }
@@ -8622,7 +8994,7 @@ const elementImageDialog = $("element-image-preview");
           row.querySelector("[data-page-label]").firstChild.textContent = "Page " + (index + 1) + " label (optional)";
           row.querySelector("[data-page-url]").firstChild.textContent = "Page " + (index + 1) + " URL";
           const remove = row.querySelector("button");
-          remove.disabled = rows.length === 1;
+          remove.disabled = rows.length === 1 || row.hasAttribute("data-stored");
           remove.setAttribute("aria-label", "Remove page " + (index + 1));
         }
         updateDraftScan();
@@ -8638,6 +9010,7 @@ const elementImageDialog = $("element-image-preview");
         labelInput.maxLength = 120;
         addressInput.value = page.url ?? "";
         addressInput.type = "url";
+        if (editingGroup && page.url && !addingUrls) { row.dataset.stored = ""; addressInput.readOnly = true; }
         addressInput.maxLength = 2048;
         addressInput.required = true;
         labelInput.autocomplete = addressInput.autocomplete = "off";
@@ -8664,22 +9037,24 @@ const elementImageDialog = $("element-image-preview");
         discardDraftScan();
         suiteForFirstPage = existingSuite;
         editingGroup = group?.id;
+        editorRevision = groupCatalogue?.revision ?? 0;
+        editorSuiteRevision = suiteCatalogue.revision;
         bulkPasted = false;
         addingUrls = append;
-        $("element-group-editor-heading").textContent = append ? "Add URLs to group" : group ? "Manage pages" : "New suite";
-        $("element-group-name-field").hidden = append;
+        $("element-group-editor-heading").textContent = append ? "Add suite pages" : group ? "Manage pages" : "New suite";
+        $("element-group-name-field").hidden = append || !!group;
         const suiteId = suiteCatalogue.groupAssignments?.find(link => link.groupId === group?.id)?.suiteId;
         const owningSuite = suiteCatalogue.suites.find(suite => suite.id === suiteId);
         $("element-group-current-name").hidden = !group;
-        $("element-group-current-name").textContent = group ? "Test suite: " + (owningSuite?.name ?? "") + " · Page group: " + group.name : "";
+        $("element-group-current-name").textContent = group ? "Test suite: " + (owningSuite?.name ?? group.name) : "";
         $("element-group-guidance").textContent = group && !append
-          ? "Edit this page group’s name and pages here. To rename the suite, open Test Management and choose Rename suite."
-          : "Enter distinct page URLs from the same website.";
+          ? "Edit page labels and starting pages. Use Detach page from the selected review to keep saved assets."
+          : "Enter distinct URLs you are authorised to scan. Different websites are supported.";
         groupControls.name.maxLength = group || existingSuite ? 120 : 160;
         groupControls.name.value = group?.name ?? existingSuite?.name.slice(0,120) ?? "";
         if (existingSuite) {
           $("element-group-name-field").hidden = true;
-          $("element-group-editor-heading").textContent = "Add first page to " + existingSuite.name;
+          $("element-group-editor-heading").textContent = append ? "Add suite pages" : "Add first page to " + existingSuite.name;
         }
         groupControls.pageFields.replaceChildren();
         if (group && !append) {
@@ -8689,32 +9064,42 @@ const elementImageDialog = $("element-image-preview");
         groupControls.addresses.value = "";
         $("element-group-bulk").open = false;
         groupEditorError.textContent = "";
-        groupControls.remove.hidden = !group || append;
+
         if (!group && !existingSuite) {
           $("element-group-editor-heading").textContent = "New suite";
           $("element-group-name-field").querySelector("label").textContent = "Suite name";
           $("element-group-guidance").textContent = "Enter Page 1, then choose Find linked pages to scan it now. You can also add or paste URLs manually.";
-        } else $("element-group-name-field").querySelector("label").textContent = "Group name";
+        } else $("element-group-name-field").querySelector("label").textContent = "Suite name";
         $("element-group-scan-added-option").hidden = $("element-group-retain-notice").hidden = !append;
         groupControls.scanAdded.checked = false;
-        groupControls.submit.textContent = existingSuite ? "Add page" : !group ? "Create suite" : append ? "Add to group" : "Save page group";
+        groupControls.submit.textContent = append ? "Add to suite" : existingSuite ? "Add page" : group ? "Save pages" : "Create suite";
         groupControls.editor.showModal();
-        (append || existingSuite ? groupPageRows()[0].querySelector('input[type="url"]') : groupControls.name).focus();
+        (append || existingSuite ? groupPageRows()[0].querySelector('input[type="url"]') : group ? groupPageRows()[0].querySelector("input") : groupControls.name).focus();
       }
 
-      async function changeGroup(action, fields) {
+      async function saveSuitePages(fields) {
         if (busy || groupRunning) return;
         const previous = groupSelected();
+        const existingUrls = projectedPages(activeSuiteId).map(p => p.url);
         const scanAdded = groupControls.editor.open && addingUrls && groupControls.scanAdded.checked;
         let group, replacement;
         groupEditorError.textContent = "";
         setBusy(true);
         try {
-          const initial = action === "save" && !!suiteForFirstPage && !fields.groupId && fields.pages.length === 1 && !bulkPasted;
-          const adopted = action === "save" && fields.newSuiteName && draftScan?.draftScanId ? draftScan : undefined;
+          const initial = !!suiteForFirstPage && !addingUrls && !fields.groupId && fields.pages.length === 1 && !bulkPasted;
+          const adopted = fields.newSuiteName && draftScan?.draftScanId ? draftScan : undefined;
           if (initial && !elementReview) await beginReview();
-          const result = await groupPost(action, { ...(initial && {firstPageScan:true,capturePreview:capturePreview.checked}),
-            ...(!fields.groupId && suiteForFirstPage && {initialSuiteId:suiteForFirstPage.id}), expectedRevision: groupCatalogue?.revision ?? 0, ...fields, ...(adopted && {draftScanId:adopted.draftScanId}) }, adopted?.reviewId);
+          const result = await groupPost("save", {
+            ...fields,
+            expectedRevision: groupControls.editor.open ? editorRevision : groupCatalogue?.revision ?? 0,
+            expectedSuiteRevision: groupControls.editor.open ? editorSuiteRevision : suiteCatalogue.revision,
+            ...(fields.groupId && activeSuiteId && {expectedSuiteId:activeSuiteId}),
+            ...(!fields.groupId && suiteForFirstPage && {initialSuiteId:suiteForFirstPage.id, designate:true}),
+            ...(fields.groupId && addingUrls && !suiteCatalogue.groupAssignments?.some(a=>a.suiteId === activeSuiteId && a.designated) &&
+              suiteCatalogue.groupAssignments?.filter(a=>a.suiteId === activeSuiteId).length === 1 && {designate:true}),
+            ...(initial && {firstPageScan:true,capturePreview:capturePreview.checked}),
+            ...(adopted && {draftScanId:adopted.draftScanId})
+          }, adopted?.reviewId);
           group = result.groups.find(item => item.id === result.savedGroupId);
           for (const page of previous && previous.id === fields.groupId ? previous.pages : []) {
             if (group?.pages.some(current => current.url === page.url)) continue;
@@ -8744,16 +9129,16 @@ const elementImageDialog = $("element-image-preview");
             elementReview = {id:adopted.reviewId, groupId:group.id};
             draftScan = undefined;
           }
-          if (group && previous && groupControls.editor.open && addingUrls && !scanAdded) {
-            const old = new Set(previous.pages.map(page => page.url));
-            replacement = group.pages.find(page => !old.has(page.url));
+          if (group && groupControls.editor.open && addingUrls && !scanAdded) {
+            const old = new Set(existingUrls);
+            replacement = fields.pages.find(page => !old.has(page.url));
             if (replacement) {
-              suiteSearch.value = ""; suitePageIndex = Math.floor(group.pages.indexOf(replacement) / pagesPerView);
+              suiteSearch.value = ""; suitePageIndex = Math.floor(sourcePages().findIndex(p=>p.url === replacement.url) / pagesPerView);
             }
           }
           if ((initial || adopted) && group) replacement = group.pages[0];
-          groupControls.status.textContent = groupControls.editor.open && addingUrls ? "URLs added to this group." :
-            action === "save" ? "URL group saved." : "URL group deleted.";
+          groupControls.status.textContent = groupControls.editor.open && addingUrls ? "Pages added to this suite." :
+            "Suite pages saved.";
           groupControls.editor.close();
         } catch (error) {
           const message = groupControls.editor.open ? groupEditorError : groupControls.status;
@@ -8763,13 +9148,13 @@ const elementImageDialog = $("element-image-preview");
           setBusy(false);
           renderGroupPages();
           if (!groupControls.editor.open) {
-            (action === "remove" ? groupControls.create :
-              addingUrls && !groupControls.addUrls.disabled ? groupControls.addUrls : groupControls.select).focus();
+            (addingUrls && !groupControls.addUrls.disabled ? groupControls.addUrls : $("discovery-open-suite")).focus();
           }
         }
         if (replacement && group) await openGroupPage(group.id, replacement.url, true);
         if (scanAdded && group) {
-          const oldUrls = new Set(previous.pages.map(page => page.url));
+          const oldUrls = new Set(existingUrls);
+          group = groupsForSuite().find(g => g.id === group.id);
           chooseScanPages(group, group.pages.filter(page => !oldUrls.has(page.url)), { scanAdded: true });
         }
       }
@@ -8779,6 +9164,7 @@ const elementImageDialog = $("element-image-preview");
         activeGroupPage = undefined;
         url.value = address;
         url.dispatchEvent(new Event("input"));
+        sourceGroupId = groupId;
         activeGroupPage = lastGroupPage = { groupId, url: address };
         groupObservedAt = undefined;
         setBusy(true);
@@ -8799,6 +9185,8 @@ const elementImageDialog = $("element-image-preview");
             restoreFoundView(cached.view);
           } else restoreFoundView();
           await loadSaved(address);
+          scanStatus.toggleAttribute("data-partial", report?.status === "partial");
+          showInventory(foundElements.length || !saved?.elements.length ? "found" : "saved");
           const headline = report ? ({ partial: "Partial scan.", blocked: "Page blocked.", unavailable: "Could not scan the page." })[report.status] : "This page has not been scanned.";
           scanStatus.textContent = [headline, ...(report?.limitations ?? []), report?.saveUnavailable, report?.historyWarning].filter(Boolean).join(" ");
         } catch (error) { scanStatus.textContent = error.message || "Could not recall this page’s scan."; }
@@ -8809,6 +9197,8 @@ const elementImageDialog = $("element-image-preview");
           if (focusReview) groupPageName.focus();
         }
       }
+
+      const suiteWriteContext = () => activeSuiteId ? {expectedSuiteId:activeSuiteId, expectedSuiteRevision:suiteCatalogue.revision} : {};
 
       function chooseScanPages(group, pages, options) {
         if (pages.length <= scanBatchLimit) { void scanGroupPages(group, pages, options); return; }
@@ -8832,34 +9222,40 @@ const elementImageDialog = $("element-image-preview");
         update();
         start.onclick = () => {
           dialog.close();
-          const current = groupSelected();
-          if (current?.id === group.id) void scanGroupPages(current,current.pages.filter(p => selected.has(p.url)),options);
+          const current = groupsForSuite().find(item => item.id === group.id);
+          if (current) void scanGroupPages(current,current.pages.filter(p => selected.has(p.url)),options);
         };
         $("suite-scan-dismiss").onclick = () => dialog.close();
         dialog.showModal();
       }
 
-      async function scanGroupPages(group, pages, { replaceReview = false, scanAdded = false } = {}) {
+      async function scanGroupPages(group, pages, { scanAdded = false } = {}) {
         if (!group || !pages.length || busy || groupRunning) return;
         keepGroupDraft();
+        const suiteContext = suiteWriteContext();
         const reviewPages = new Set(group.pages.filter(p => p.canSave).map(p => p.url));
         for (const page of pages) reviewPages.add(page.url);
-        const renewReview = replaceReview || reviewPages.size > scanBatchLimit || elementReview?.groupId !== group.id;
+        const renewReview = reviewPages.size > scanBatchLimit || elementReview?.groupId !== group.id;
+        const outgoing = renewReview ? groupCatalogue?.groups.find(g => g.id === elementReview?.groupId) : undefined;
         const affectedPages = renewReview ? group.pages : pages;
-        const pendingEdits = affectedPages.some(page => {
-          const draft = groupDrafts.get(pageKey(group.id, page.url));
+        const dirtyPage = (id,page) => {
+          const draft = groupDrafts.get(pageKey(id,page.url));
           return draft && (draft.selected.length || draft.elements.some(element => draft.names.get(element.id) !== element.name));
-        });
-        if (pendingEdits && !window.confirm(renewReview
+        };
+        const pendingEdits = affectedPages.some(page => dirtyPage(group.id,page)) || outgoing?.pages.some(page => dirtyPage(outgoing.id,page));
+        if (pendingEdits && !await confirmDeletion("Rescan pages", renewReview
           ? "Start a fresh scan review? Save pending element edits first if you want to keep them."
           : "Rescan these pages and replace their unsaved element names and selections?")) return;
+        if (!groupsForSuite().some(g => g.id === group.id) || busy || groupRunning) return;
+        if (activeGroupPage && activeGroupPage.groupId !== group.id) { activeGroupPage = undefined; clearFound(); }
+        sourceGroupId = group.id;
         const currentPage = activeGroupPage?.groupId === group.id ? activeGroupPage.url : undefined;
         groupRunning = true;
         cancelGroup = false;
         for (const page of pages) groupScanStates.set(pageKey(group.id, page.url), "Pending");
         setBusy(true);
         let failure = "", unavailable = false;
-        const addedStatus = scanAdded ? "URLs added to this group. " : "";
+        const addedStatus = scanAdded ? "Pages added to this suite. " : "";
         try {
           const review = renewReview ? await beginReview(group.id) : elementReview;
           if (!review) return;
@@ -8871,14 +9267,14 @@ const elementImageDialog = $("element-image-preview");
             batchProgress = "Scanning " + (index + 1) + " of " + pages.length + " · " + (page.label || page.url);
             renderGroupPages();
             try {
-              const { catalogue, report } = await groupPost("scan", { groupId: group.id, url: page.url, capturePreview: capturePreview.checked });
+              const { catalogue, report } = await groupPost("scan", { ...suiteContext, groupId: group.id, url: page.url, capturePreview: capturePreview.checked });
               unavailable ||= report.status === "blocked" || report.status === "unavailable" || !report.requestedPageMatched;
               groupDrafts.delete(key);
               groupScanStates.delete(key);
               showGroups(catalogue);
             } catch (error) {
               groupScanStates.set(key, "Failed");
-              failure = error.message || "Could not scan this group page.";
+              failure = error.message || "Could not scan this suite page.";
             }
           }
           groupControls.status.textContent = addedStatus + (cancelGroup ? "Remaining scans cancelled." :
@@ -8911,14 +9307,15 @@ const elementImageDialog = $("element-image-preview");
         $("element-group-shared-source").textContent = "Saved controls from " + source.url;
         shareRows.replaceChildren();
         shareSave.disabled = true;
-        shareMessage.textContent = "Comparing reviewed controls with URL group scans…";
+        shareMessage.textContent = "Comparing reviewed controls with scans from the same source collection…";
         shareDialog.showModal();
         setBusy(true);
         try {
+          const suiteContext = suiteWriteContext();
           const review = await groupPost("proposeShared", source);
           if (!shareDialog.open) return;
           shareMessage.textContent = review.proposals.length ? "Select the page bindings you have reviewed." :
-            "No eligible matches. Save a supported header or footer control on this page and scan the other pages in the group.";
+            "No eligible matches. Save a supported header or footer control on this page and scan the other pages in the same source collection.";
           for (const proposal of review.proposals) {
             const row = make("li"), checkbox = make("input"), label = make("label");
             checkbox.type = "checkbox";
@@ -8937,7 +9334,7 @@ const elementImageDialog = $("element-image-preview");
             shareRows.querySelectorAll("input").forEach(input => { input.disabled = true; });
             setBusy(true);
             try {
-              const { outcomes } = await groupPost("saveShared", { ...source, expectedRevision: review.revision,
+              const { outcomes } = await groupPost("saveShared", { ...suiteContext, ...source, expectedRevision: review.revision,
                 sourceRevision: review.sourceRevision, confirmed: true,
                 selected: Array.from(choose, ({ url, sourceId, observedId, expectedRevision }) => ({ url, sourceId, observedId, expectedRevision })) });
               shareRows.replaceChildren();
@@ -8950,7 +9347,7 @@ const elementImageDialog = $("element-image-preview");
             } finally { shareClose.disabled = false; setBusy(false); }
           };
         } catch (error) {
-          shareMessage.textContent = error.message || "Could not compare the URL group pages.";
+          shareMessage.textContent = error.message || "Could not compare the source pages.";
         } finally { setBusy(false); }
       };
 
@@ -8971,8 +9368,8 @@ const elementImageDialog = $("element-image-preview");
           clearFound();
           $("element-group-share-entry").after(savedStatus, savedResults);
           setBusy(true);
-          try { if (refreshSuites || !suiteCatalogueReady) await refreshSuiteCatalogue(); showGroups(await groupPost("list", {})); }
-          catch (error) { groupControls.status.textContent = error.message || "Could not load URL groups."; }
+          try { await refreshSuiteCatalogue({ browse:true }); showGroups(await groupPost("list", {})); }
+          catch (error) { groupControls.status.textContent = error.message || "Could not load suite pages."; }
           finally { setBusy(false); }
           const group = groupSelected();
           if (lastGroupPage?.groupId === group?.id && group?.pages.some(page => page.url === lastGroupPage.url))
@@ -9012,10 +9409,12 @@ const elementImageDialog = $("element-image-preview");
       document.addEventListener("restore-suite-pages", async event => {
         if (authenticationDiscoveryEnabled || currentWorkspace !== "discovery") return;
         const epoch = ++scopeEpoch;
-        if (event.detail?.clearGroup) {
+        if (event.detail?.clearGroup || (activeGroupPage && !groupsForSuite().some(g => g.id === activeGroupPage.groupId))) {
           keepGroupDraft();
+          if (event.detail?.clearGroup) { reviewPicker.open = false; reviewQuery.value = ""; groupDrafts.clear(); groupScanStates.clear(); }
           activeGroupPage = lastGroupPage = undefined;
-          groupControls.select.value = "";
+          sourceGroupId = undefined;
+          clearFound();
           groupControls.status.textContent = "";
           renderGroupPages();
         }
@@ -9026,37 +9425,207 @@ const elementImageDialog = $("element-image-preview");
           if (event.detail?.refreshSuites) await refreshSuiteCatalogue().catch(() => {});
           if (epoch !== scopeEpoch || !groupMode || currentWorkspace !== "discovery") return;
           const catalogue = await groupPost("list",{}).catch(() => null);
+          if (catalogue && catalogue.revision !== suiteCatalogue.membership?.groupRevision) {
+            try { await refreshSuiteCatalogue(); }
+            catch (error) { groupControls.status.textContent = error.message; return; }
+          }
           if (!catalogue || epoch !== scopeEpoch || !groupMode || currentWorkspace !== "discovery") return;
           keepGroupDraft();
           showGroups(catalogue);
-          if (activeGroupPage && activeGroupPage.groupId !== groupControls.select.value) { activeGroupPage = undefined; renderGroupPages(); }
+          if (activeGroupPage && activeGroupPage.groupId !== sourceGroupId) { activeGroupPage = undefined; clearFound(); renderGroupPages(); }
         }
         if (epoch !== scopeEpoch || !groupMode || currentWorkspace !== "discovery") return;
         if (!$("manual-flow-editor").hidden) document.dispatchEvent(new Event("discovery-open-group-flow"));
       });
-      $("suite-first-page").onclick = () => editGroup(undefined,false,suiteCatalogue.suites.find(s => s.id === activeSuiteId));
+      $("suite-first-page").onclick = () => {
+        if (suiteCatalogue.groupAssignments?.some(link => link.suiteId === activeSuiteId)) groupControls.addUrls.click();
+        else editGroup(undefined,false,namedSuites().find(s => s.id === activeSuiteId));
+      };
       groupModes.single.onclick = () => {
         scopeEpoch++;
         void setGroupMode(false);
+        if (groupMode) return;
+        const dialog = $("single-scan-dialog"), form = $("element-scan-form");
+        dialog.append(form);
+        $("single-review-return").hidden = !scan && !saved;
+        dialog.showModal();
         url.focus();
       };
+      const singleDialog = $("single-scan-dialog");
+      function dismissSingleDialog() {
+        $("single-review-return").hidden = true;
+        if (singleDialog.open) singleDialog.close();
+        singleDialog.after($("element-scan-form"));
+      }
+      $("single-review-return").onclick = () => { dismissSingleDialog(); $("inventory-" + pageReview.dataset.inventory).focus(); };
+      singleDialog.oncancel = event => { event.preventDefault(); groupModes.group.click(); };
       groupModes.group.onclick = async () => {
+        dismissSingleDialog();
         await setGroupMode(true);
-        if (elementsVisible() && groupMode && document.activeElement === document.body) groupControls.select.focus();
+        if (elementsVisible() && groupMode && document.activeElement === document.body) $("discovery-open-suite").focus();
       };
-      groupControls.select.onchange = () => {
+      function editedDraft(draft) {
+        return draft.selected.length || draft.elements.some(item => draft.names.get(item.id) !== item.name);
+      }
+      function hasPendingElements(address) {
+        if ((!address || activeGroupPage?.url === address) && foundElements.some(item => !savedAtPosition(item) && (selected.has(item.id) ||
+            (activeGroupPage ? originalGroupNames?.get(item.id) : singleScanNames.get(item)) !== item.name))) return true;
+        return [...groupDrafts].some(([key,draft]) => (!address || key.endsWith('|'+address)) && key !== (activeGroupPage && pageKey(activeGroupPage.groupId,activeGroupPage.url)) && editedDraft(draft));
+      }
+      async function resolvePending(address) {
+        if (!hasPendingElements(address)) return true;
+        const dialog = $("pending-elements");
+        if (dialog.open) return false;
+        $("pending-elements-note").textContent = "Save selected elements before leaving. If a page still needs selection or confirmation, review it first.";
+        dialog.returnValue = "cancel";
+        const choice = await new Promise(resolve => {
+          dialog.addEventListener("close", () => resolve(dialog.returnValue), {once:true});
+          dialog.showModal();
+        });
+        if (choice === "cancel") return false;
+        if (choice === "discard") {
+          for (const key of groupDrafts.keys()) if (!address || key.endsWith("|"+address)) groupDrafts.delete(key);
+          selected.clear();
+          for (const item of foundElements) item.name = originalGroupNames?.get(item.id) ?? singleScanNames.get(item) ?? item.name;
+          renderFound();
+          return true;
+        }
         keepGroupDraft();
-        activeGroupPage = undefined;
-        const assigned = suiteCatalogue.groupAssignments?.find(a => a.groupId === groupControls.select.value);
-        if (assigned) setActiveSuite(assigned.suiteId);
-        groupControls.status.textContent = "";
-        renderGroupPages();
+        if (!activeGroupPage && !save.disabled) await save.onclick();
+        for (const [key,draft] of groupDrafts) {
+          if ((address && !key.endsWith("|"+address)) || !editedDraft(draft)) continue;
+          const pos = key.indexOf("|"), groupId = key.slice(0,pos), targetUrl = key.slice(pos+1);
+          if (activeGroupPage?.groupId !== groupId || activeGroupPage.url !== targetUrl) await openGroupPage(groupId,targetUrl);
+          if (save.disabled) { saveStatus.textContent = "Select and review the edited elements before leaving."; return false; }
+          await save.onclick();
+          if (saveStatus.hasAttribute("data-error")) return false;
+          keepGroupDraft();
+          if (editedDraft(groupDrafts.get(key))) return false;
+        }
+        return !hasPendingElements(address);
+      }
+      window.addEventListener("beforeunload", event => {
+        if (elementsVisible() && hasPendingElements()) { event.preventDefault(); event.returnValue = ""; }
+      });
+      let leaving = false;
+      document.addEventListener("click", async event => {
+        const target = event.target.closest("nav [data-view], #show-manual-flows");
+        if (!target || target.id === "nav-discovery" || !elementsVisible() || leaving || !hasPendingElements()) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!await resolvePending()) return;
+        leaving = true;
+        try { target.click(); } finally { leaving = false; }
+      }, true);
+      const retainedDialog = $("suite-retained");
+      const retainedSources = () => (suiteCatalogue.membership?.pages ?? []).flatMap(p => p.sources
+        .filter(s => s.retained && (!activeSuiteId || s.suiteId === activeSuiteId)).map(s => ({...s,url:p.url})));
+      async function changeLink(action, page) {
+        if (busy || groupRunning || (action === "detach" && !await resolvePending(page.url))) return;
+        keepGroupDraft();
+        const request = {action, suiteId:activeSuiteId, url:page.url, expectedRevision:suiteCatalogue.revision,
+          expectedGroupRevision:groupCatalogue.revision, ...(action === "restore" && {groupId:page.groupId})};
+        const restoring = action === "restore";
+        try {
+          const preview = await lifecycleRequest(request);
+          if (!await confirmDeletion(restoring ? "Restore page" : "Detach page",
+              (restoring ? "Restore this source for " : "Detach all observations of ") + page.url + " in this suite? " + impactText(preview.summary))) return;
+          setBusy(true);
+          await lifecycleRequest({...request,confirmation:preview.confirmation});
+          activeGroupPage = lastGroupPage = undefined;
+          clearFound();
+          await refreshSuiteCatalogue({browse:true});
+          showGroups(await groupPost("list",{}));
+          groupControls.status.textContent = restoring ? "Page restored. Rescan to save new elements." : "Page detached. Its saved assets are still available by URL.";
+        } catch (error) { groupControls.status.textContent = error.message; }
+        finally { setBusy(false); }
+      }
+      $("detach-page").onclick = () => activeGroupPage && changeLink("detach",activeGroupPage);
+      function renderRetained() {
+        const term = $("retained-search").value.trim().toLowerCase();
+        const list = $("retained-list");
+        list.replaceChildren();
+        for (const source of retainedSources()) {
+          const title = [source.url, source.groupName, source.groupId.slice(0,8), source.retained, source.observation?.observedAt || "Not scanned"].join(" · ");
+          if (!title.toLowerCase().includes(term)) continue;
+          const item = make("p"), read = make("button",title,"secondary");
+          read.onclick = async () => {
+            const result = await groupPost("page",{groupId:source.groupId,url:source.url});
+            const catalogue = await post("recall",{url:source.url});
+            const inventory = make("div");
+            inventory.append(make("p","Retained observation · Read-only"),make("p","Found: "+(result.report?.elements.map(e => e.description?.text || e.name).join(", ") || "None")),
+              make("p","Saved: "+(catalogue.elements.map(e=>e.name).join(", ") || "None")),
+              make("p","In Flows, select All suites and choose this exact URL under Pages for flows."));
+            item.querySelector("div")?.remove();
+            item.append(inventory);
+          };
+          item.append(read);
+          if (source.retained === "detached" && activeSuiteId === source.suiteId) {
+            const restore = make("button","Restore page");
+            restore.onclick = () => { retainedDialog.close(); void changeLink("restore", source); };
+            item.append(restore);
+          }
+          list.append(item);
+        }
+        if (!list.childElementCount) list.textContent = "No matching retained pages.";
+      }
+      $("retained-pages").onclick = () => { $("retained-search").value = ""; renderRetained(); retainedDialog.showModal(); };
+      $("retained-search").oninput = renderRetained;
+      groupControls.manage.onclick = () => {
+        const sources = groupsForSuite();
+        if (sources.length === 1) return editGroup(sources[0]);
+        chooseSource("Choose pages to edit", sources.map(g => ({id:g.id,label:g.name+" · "+g.pages.map(p => p.url).join(", ")})),
+          id => editGroup(sources.find(g => g.id === id)));
       };
-      groupControls.manage.onclick = () => editGroup(groupSelected());
-      groupControls.create.onclick = () => editGroup(undefined);
-      groupControls.addUrls.onclick = () => editGroup(groupSelected(), true);
+      const suitePickerDialog = $("discovery-suite-picker"), suiteChoice = $("discovery-suite-choice");
+      const suiteSearchInput = $("discovery-suite-search");
+      // Native search inputs otherwise consume the first Escape to clear a filter.
+      suiteSearchInput.onkeydown = event => {
+        if (event.key === "Escape") { event.preventDefault(); suitePickerDialog.close("cancel"); }
+      };
+      let pickerRequest = 0;
+      function filterSuiteChoices() {
+        const term = suiteSearchInput.value.trim().toLowerCase();
+        const suites = namedSuites().filter(s => (suiteLabel(s)+" "+projectedPages(s.id).map(p=>p.url).join(" ")).toLowerCase().includes(term));
+        suiteChoice.replaceChildren(new Option(suites.length ? "Choose a saved suite" : term ? "No matching suites" : "No saved suites",""),
+          ...suites.map(s => new Option(suiteLabel(s), s.id)));
+        suiteChoice.value = term ? "" : activeSuiteId;
+        $("discovery-suite-confirm").disabled = !suiteChoice.value;
+      }
+      suiteSearchInput.oninput = filterSuiteChoices;
+      $("discovery-open-suite").onclick = async () => {
+        const request = ++pickerRequest;
+        suiteChoice.replaceChildren(new Option("Loading suites…", ""));
+        suiteSearchInput.value = "";
+        suiteSearchInput.disabled = $("discovery-suite-confirm").disabled = true;
+        suitePickerDialog.returnValue = "";
+        suitePickerDialog.showModal();
+        try {
+          await refreshSuiteCatalogue({ browse: true });
+          if (!suitePickerDialog.open || request !== pickerRequest) return;
+          suiteSearchInput.disabled = false;
+          filterSuiteChoices();
+          suiteSearchInput.focus();
+        } catch {
+          if (request === pickerRequest) suiteChoice.replaceChildren(new Option("Could not load suites. Close and try again.", ""));
+        }
+      };
+      suiteChoice.onchange = () => { $("discovery-suite-confirm").disabled = !suiteChoice.value; };
+      suitePickerDialog.onclose = async () => {
+        const id = suiteChoice.value;
+        if (suitePickerDialog.returnValue !== "open" || !id || !elementsVisible()) return;
+        if (id !== activeSuiteId && !await resolvePending()) return;
+        if (elementsVisible()) applyWorkspaceSuite(id);
+      };
+      groupControls.create.onclick = async () => { if (await resolvePending()) editGroup(undefined); };
+      groupControls.addUrls.onclick = () => {
+        const links = suiteCatalogue.groupAssignments?.filter(a => a.suiteId === activeSuiteId) ?? [];
+        const destination = links.find(a => a.designated) ?? (links.length === 1 ? links[0] : undefined);
+        const target = destination && groupCatalogue.groups.find(g => g.id === destination.groupId);
+        editGroup(target,true,target ? undefined : namedSuites().find(s => s.id === activeSuiteId));
+      };
       groupControls.scanAdded.onchange = () => {
-        groupControls.submit.textContent = groupControls.scanAdded.checked ? "Add and scan" : "Add to group";
+        groupControls.submit.textContent = groupControls.scanAdded.checked ? "Add and scan" : "Add to suite";
       };
       groupControls.closeEditor.onclick = $("element-group-close").onclick = () => groupControls.editor.close();
       groupControls.editor.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
@@ -9080,18 +9649,22 @@ const elementImageDialog = $("element-image-preview");
         if (draftScan?.pending) return;
         const name = groupControls.name.value.trim();
         if (!name) {
-          groupEditorError.textContent = "Enter a group name.";
+          groupEditorError.textContent = "Enter a suite name.";
           groupControls.name.focus();
           return;
         }
-        const pages = addingUrls ? groupSelected().pages.map(pageFields) : [];
+        const destination = groupsForSuite().find(g => g.id === editingGroup);
+        if (editingGroup && !destination) { groupEditorError.textContent = "Suite membership changed. Reopen the page editor."; return; }
+        const pages = addingUrls && destination ? destination.pages.map(pageFields) : [];
         for (const row of groupPageRows()) {
           const address = row.querySelector("input[type=url]"), labelInput = row.querySelector("input[type=text]");
           const raw = address.value.trim(), label = labelInput.value.trim();
           const parsed = pageAddress(raw);
           const error = !parsed ? "Enter an HTTP or HTTPS page URL without sign-in information, sensitive query values, or a fragment." :
-            pages.some(page => page.url === parsed) ? "This URL is already in the group. Enter a different page URL." :
-              pages.length && new URL(parsed).origin !== new URL(pages[0].url).origin ? "Use URLs from the same website and port." : "";
+            pages.some(page => page.url === parsed) || (addingUrls && projectedPages(activeSuiteId).some(p => p.url === parsed)) ?
+              "This URL is already in the suite. Enter a different page URL." :
+              activeSuiteId && (addingUrls || editingGroup || suiteForFirstPage) && retainedSources().some(p => p.url === parsed) ?
+                "Use Retained pages to restore this URL and its observation." : "";
           if (error) {
             groupEditorError.textContent = error;
             address.focus();
@@ -9101,19 +9674,23 @@ const elementImageDialog = $("element-image-preview");
         }
         const newSuite = !editingGroup && !suiteForFirstPage;
         if (newSuite) pages.push(...draftPicker.selected().map(({url,label}) => ({url,label,startingPage:false})));
-        void changeGroup("save", { groupId: editingGroup, name:name.slice(0,120), ...(newSuite && {newSuiteName:name}), pages });
+        void saveSuitePages({ groupId: editingGroup, name:name.slice(0,120), ...(newSuite && {newSuiteName:name}), pages });
       };
-      groupControls.remove.onclick = async () => {
-        const group = groupCatalogue?.groups.find(item => item.id === editingGroup);
-        if (group && await confirmDeletion("Delete group", `Delete the page group “${group.name}”? Saved elements and flows stay available.`) && editingGroup === group.id)
-          void changeGroup("remove", { groupId: group.id, confirmed: true });
+      groupControls.scan.onclick = () => {
+        const available = groupsForSuite();
+        const start = id => {
+          const group = available.find(g => g.id === id);
+          if (!group) return;
+          chooseScanPages(group, group.pages);
+        };
+        if (available.length === 1) start(available[0].id);
+        else chooseSource("Choose pages to scan",available.map(g => ({id:g.id,label:g.name + " · " + g.pages.map(p=>p.url).join(", ")})),start);
       };
-      groupControls.scan.onclick = () => { const group = groupSelected(); if (group) chooseScanPages(group, group.pages, { replaceReview: true }); };
       groupControls.rescan.onclick = () => {
         const group = groupSelected();
         const page = group?.pages.find(p => p.url === activeGroupPage?.url && activeGroupPage.groupId === group.id);
-        if (page && (page.scanError || ["blocked","unavailable"].includes(page.status))) {
-          const payload = {groupId:group.id,url:page.url,capturePreview:capturePreview.checked};
+        if (page && !page.canSave && (page.scanError || ["blocked","unavailable"].includes(page.status))) {
+          const payload = {...suiteWriteContext(),groupId:group.id,url:page.url,capturePreview:capturePreview.checked};
           groupControls.rescan.disabled = true;
           void groupPost("queue",payload).then(result => showGroups(result)).catch(error => {
             groupControls.status.textContent = error.message;
@@ -9155,64 +9732,49 @@ const elementImageDialog = $("element-image-preview");
       function renderTargetReview(element, cell) {
         if (!canSave() || !element.identityFingerprint ||
             positionsFor(element).some(item => item.identityFingerprint === element.identityFingerprint)) return;
-        if (targetReview?.id !== element.id) {
-          const review = make("button", "Review as new target", "secondary");
-          review.type = "button";
-          review.onclick = () => {
-            targetReview = { id: element.id, name: "", confirmed: false };
-            renderFound();
-            $("discovery-new-target-name").focus();
+        const review = make("button", "Review as new target", "secondary");
+        review.type = "button";
+        review.onclick = () => {
+          const dialog = $("target-review-dialog"), name = $("discovery-new-target-name"), consent = $("discovery-target-confirm");
+          const submit = $("discovery-target-save"), catalog = saved, snapshot = scan;
+          $("target-review-context").textContent = "Saved here: " + positionsFor(element).map(item => item.name).join(", ") +
+            " · Current observation: " + (element.description?.text || element.name);
+          name.value = "";
+          consent.checked = false;
+          submit.disabled = true;
+          name.oninput = consent.onchange = () => { submit.disabled = !name.value.trim() || !consent.checked; };
+          $("discovery-target-result").textContent = "";
+          submit.onclick = async () => {
+            if (busy || !canSave() || scan !== snapshot || catalog !== saved || submit.disabled) return;
+            setBusy(true);
+            submit.disabled = true;
+            try {
+              const result = await post("reviewTarget", {
+                ...snapshot, expectedRevision: catalog.revision, observedId: element.id, name: name.value, confirmed: consent.checked
+              });
+              showSaved(result, false);
+              dialog.close();
+              saveStatus.textContent = "New target saved. Select it by name in Flows and approve a new test from the updated flow.";
+            } catch (error) {
+              $("discovery-target-result").textContent = error.message || "Could not save the reviewed target.";
+            } finally { setBusy(false); renderFound(); }
           };
-          cell.append(review);
-          return;
-        }
-        const nameLabel = make("label", "Name for new target"), name = make("input");
-        const consentLabel = make("label"), consent = make("input");
-        const saveTarget = make("button", "Save new target", "secondary"), cancel = make("button", "Cancel", "secondary");
-        name.id = nameLabel.htmlFor = "discovery-new-target-name";
-        name.type = "text";
-        name.maxLength = 120;
-        name.value = targetReview.name;
-        consent.type = "checkbox";
-        consent.checked = targetReview.confirmed;
-        consentLabel.append(consent, " I reviewed this control on the page");
-        saveTarget.type = cancel.type = "button";
-        const update = () => {
-          targetReview.name = name.value;
-          targetReview.confirmed = consent.checked;
-          saveTarget.disabled = !name.value.trim() || !consent.checked;
+          dialog.showModal();
+          name.focus();
         };
-        name.oninput = consent.onchange = update;
-        cancel.onclick = () => {
-          targetReview = null;
-          renderFound();
-          $("element-scan-rows").querySelector(`tr[data-element-id="${element.id}"] button`)?.focus();
-        };
-        saveTarget.onclick = async () => {
-          if (busy || saveTarget.disabled || !canSave()) return;
-          setBusy(true);
-          try {
-            const result = await post("reviewTarget", {
-              ...scan, expectedRevision: saved.revision, observedId: element.id, name: name.value, confirmed: consent.checked,
-            });
-            targetReview = null;
-            showSaved(result, false);
-            saveStatus.textContent = "New target saved. Select it by name in Flows and approve a new test from the updated flow.";
-          } catch (error) {
-            saveStatus.textContent = error.message || "Could not save the reviewed target.";
-          } finally { setBusy(false); renderFound(); }
-        };
-        update();
-        cell.append(make("p", "Check the live page to confirm your intended control at this position. Existing flows keep their saved targets."),
-          nameLabel, name, consentLabel, saveTarget, cancel);
-        return name;
+        cell.append(review);
       }
       const found = paginateDiscoveryRows("element-scan", element => {
         const row = make("tr"), selectCell = make("td"), nameCell = make("td");
         let nameInput;
         row.dataset.elementId = element.id;
         const existing = savedAtPosition(element);
-        if (element.nativeGetAction) nameCell.append(make("small","GET " + element.nativeGetAction));
+        const cells = discoveryElementCells(element);
+        if (element.nativeGetAction) {
+          const destination = make("details", null, "inventory-get");
+          destination.append(make("summary", "GET destination"), make("code", "GET " + element.nativeGetAction));
+          cells[2].append(destination);
+        }
         if (existing) {
           const matchesIdentity = element.identityFingerprint && element.identityFingerprint === existing.identityFingerprint;
           const badgeText = matchesIdentity ? "Already saved" : elementTargetReviewEnabled ? "Saved position overlap" : "Position in use";
@@ -9220,20 +9782,23 @@ const elementImageDialog = $("element-image-preview");
           savedBadge.toggleAttribute("data-overlap", !matchesIdentity);
           selectCell.append(savedBadge);
           const namePrefix = matchesIdentity ? "Saved as " : elementTargetReviewEnabled ? "Previously saved here as " : "Saved entry at this position · ";
-          nameCell.append(make("span", namePrefix + existing.name));
+          const identity = make("span");
+          identity.append(make("span", namePrefix, matchesIdentity ? "suite-sr" : "muted"), existing.name);
+          nameCell.append(identity);
           if (elementTargetReviewEnabled) {
             showFoundTargetNotices(element, matchesIdentity ? existing : undefined, nameCell);
-            nameInput = renderTargetReview(element, nameCell);
+            renderTargetReview(element, nameCell);
           }
           const reviewLink = existing?.type === "link" && element.flowClickEligibility &&
             (!existing.flowClickEligibility || existing.flowClickEligibility === "fragment" && element.sameDocumentLinkFingerprint);
           const reviewNativeGet = existing?.type === "button" && element.nativeGetActionFingerprint && !existing.nativeGetActionFingerprint;
-          if (matchesIdentity && reviewNativeGet) savedBadge.textContent = "Click review needed";
+          if (matchesIdentity && reviewNativeGet) { savedBadge.textContent = "Click review needed"; savedBadge.dataset.review = ""; }
           if (matchesIdentity && canSave() && (reviewLink || reviewNativeGet)) {
             const review = make("button", "Review Click eligibility", "secondary");
             review.type = "button";
-            review.onclick = () => {
-              if (window.confirm(clickReviewPrompt(existing.name,element)))
+            review.onclick = async () => {
+              const before = saved, snapshot = scan;
+              if (await confirmDeletion("Review Click eligibility", clickReviewPrompt(existing.name,element)) && saved === before && scan === snapshot)
                 void changeSaved("reviewClick", existing, {scanId:scan.scanId, observedId:element.id, confirmed:true});
             };
             nameCell.append(review);
@@ -9243,8 +9808,10 @@ const elementImageDialog = $("element-image-preview");
             const refresh = make("button", "Update saved options", "secondary");
             refresh.type = "button";
             refresh.disabled = busy;
-            refresh.onclick = () => {
-              if (window.confirm("Save this option observation for " + existing.name + "?"))
+            refresh.onclick = async () => {
+              const before = saved, snapshot = scan;
+              const choices = element.selectOptions.entries.map(option => option.label);
+              if (await confirmDeletion("Update saved options", "Save this option observation for " + existing.name + "?\n" + choices.join("\n")) && saved === before && scan === snapshot)
                 void changeSaved("refreshOptions", existing, { observedId: element.id });
             };
             nameCell.append(refresh);
@@ -9290,7 +9857,9 @@ const elementImageDialog = $("element-image-preview");
           };
           nameCell.append(review);
         }
-        row.append(selectCell, nameCell, discoveryDescriptionCell(element, nameInput), ...discoveryElementCells(element),
+        const description = discoveryDescriptionCell(element, nameInput);
+        for (const action of nameCell.querySelectorAll("button")) { action.classList.add("inventory-name-action"); cells[2].append(action); }
+        row.append(selectCell, nameCell, description, ...cells,
           previewCell(element, scanPreview, scan?.scanId && elementReview?.id));
         return row;
       }, updateActions);
@@ -9326,10 +9895,11 @@ const elementImageDialog = $("element-image-preview");
           const status = existing ? (element.identityFingerprint && element.identityFingerprint === existing.identityFingerprint
             ? "saved" : "overlap") : canAdd ? "available" : "unavailable";
           return !savedFilter || status === savedFilter;
-        });
+        }).sort((left, right) => Number(right.visible === true) - Number(left.visible === true));
         const count = "Showing " + matching.length + " of " + foundElements.length + " elements";
         if (filterCount.textContent !== count) filterCount.textContent = count;
         clearFilters.disabled = !filterFields.some(field => field.value);
+        $("filter-dialog-clear").disabled = clearFilters.disabled;
         clearFilters.hidden = groupMode && clearFilters.disabled;
         const filterTotal = filterFields.filter(field => field.type !== "search" && field.value).length;
         $("element-filter-toggle").textContent = filterTotal ? "Filters (" + filterTotal + ")" : "Filters";
@@ -9343,11 +9913,60 @@ const elementImageDialog = $("element-image-preview");
         renderFound(true);
         foundFilter.search.focus();
       };
+      const savedSelection = new Set();
+      let selectionCatalog;
+      $("saved-reload").onclick = async () => {
+        if (busy || !saved) return;
+        setBusy(true);
+        try { await loadSaved(saved.url); } finally { setBusy(false); renderFound(); }
+      };
+      function updateSavedSelection() {
+        $("saved-delete-selection").textContent = "Delete selected (" + savedSelection.size + ")";
+        $("saved-delete-selection").disabled = busy || !readable || !savedSelection.size;
+        $("saved-clear-selection").disabled = busy || !savedSelection.size;
+        $("saved-select-shown").disabled = busy || !readable;
+      }
+      $("saved-select-shown").onclick = () => {
+        for (const element of recalled.current()) savedSelection.add(element.id);
+        recalled.render();
+      };
+      $("saved-clear-selection").onclick = () => { savedSelection.clear(); recalled.render(); };
+      $("saved-delete-selection").onclick = async () => {
+        const catalog = saved;
+        const targets = catalog.elements.filter(element => savedSelection.has(element.id));
+        if (busy || !readable || !targets.length) return;
+        const names = targets.map(element => element.name);
+        const confirmed = await confirmDeletion("Delete selected elements", "Delete " + targets.length +
+          " selected from " + catalog.url + "?\n" + names.join("\n"));
+        if (!confirmed || busy || !readable || catalog !== saved) return;
+        setBusy(true);
+        let deleted = 0, latest = catalog;
+        try {
+          for (const element of targets) {
+            latest = await post("remove", { url: catalog.url, id: element.id, expectedRevision: latest.revision, confirmed: true });
+            deleted++;
+          }
+          showSaved(latest, false);
+          savedStatus.textContent = deleted + " saved elements deleted.";
+        } catch (error) {
+          showSaved(latest, false);
+          readable = false;
+          $("saved-reload").hidden = false;
+          savedStatus.textContent = "Confirmed deletions: " + deleted + " of " + targets.length +
+            ". Stopped at " + names[deleted] + ". " + error.message + " Recall this page before editing again.";
+          recalled.render();
+        } finally {
+          if (deleted && !elementReview) clearFound();
+          setBusy(false);
+          renderFound();
+        }
+      };
       const recalled = paginateDiscoveryRows("element-saved", element => {
         const row = make("tr"), observedAt = make("time", new Date(element.observedAt).toLocaleString()), timeCell = make("td"), controls = make("td");
         const nameCell = make("td", element.name);
         row.dataset.elementId = element.id;
-        if (element.sharedFrom) nameCell.append(make("p", "Reviewed shared binding from " + element.sharedFrom.sourceUrl, "muted"));
+        if (element.sharedFrom) nameCell.append(make("p", "Reviewed shared binding from " + element.sharedFrom.sourceUrl +
+              (element.sharedFrom.sourceRevision ? " · source revision " + element.sharedFrom.sourceRevision : ""), "muted"));
         observedAt.dateTime = element.observedAt;
         timeCell.append(observedAt);
         if (savedEdit?.id === element.id) {
@@ -9359,8 +9978,18 @@ const elementImageDialog = $("element-image-preview");
           input.oninput = () => { savedEdit.name = input.value; };
           apply.type = cancel.type = "button";
           apply.disabled = !readable;
-          apply.onclick = () => changeSaved("rename", element, { name: savedEdit.name });
-          cancel.onclick = () => { savedEdit = null; recalled.render(); };
+          input.onkeydown = event => {
+            if (event.key === "Enter" || event.key === "Escape") {
+              event.preventDefault();
+              (event.key === "Enter" ? apply : cancel).click();
+            }
+          };
+          const focusName = () => {
+            const liveRow = Array.from($("element-saved-rows").rows).find(row => row.dataset.elementId === element.id);
+            liveRow?.querySelector('input[type=text],button[data-edit-name]')?.focus();
+          };
+          apply.onclick = async () => { await changeSaved("rename", element, { name: savedEdit.name }); focusName(); };
+          cancel.onclick = () => { savedEdit = null; recalled.render(); focusName(); };
           nameCell.replaceChildren(input);
           controls.append(apply, cancel);
         } else {
@@ -9375,7 +10004,11 @@ const elementImageDialog = $("element-image-preview");
             if (await confirmDeletion("Delete element", `Delete “${element.name}” from the saved elements for ${catalog.url}?`) && saved === catalog)
               void changeSaved("remove", element, { confirmed: true });
           };
-          controls.append(edit, remove);
+          edit.dataset.editName = "";
+          edit.textContent = element.name;
+          nameCell.firstChild?.remove();
+          nameCell.prepend(edit);
+          controls.append(remove);
           if (manualCredentialDiscoveryEnabled && element.flowUsernameInput) {
             const classify = make("button", element.credentialField ? "Classify as Standard text" : "Classify as Username", "secondary");
             classify.type = "button";
@@ -9396,9 +10029,19 @@ const elementImageDialog = $("element-image-preview");
           message.setAttribute("role", "alert");
           controls.append(message);
         }
+        const check = make("input");
+        check.type = "checkbox";
+        check.checked = savedSelection.has(element.id);
+        check.disabled = !readable;
+        check.setAttribute("aria-label", "Select saved element " + element.name);
+        check.onchange = () => {
+          if (check.checked) savedSelection.add(element.id); else savedSelection.delete(element.id);
+          updateSavedSelection();
+        };
+        nameCell.prepend(check);
         row.append(nameCell, ...discoveryElementCells(element), timeCell, controls);
         return row;
-      });
+      }, updateSavedSelection);
       const eligibleOnPage = () => found.current().filter(element => !savedAtPosition(element));
       function updateActions() {
         const count = foundElements.length;
@@ -9439,10 +10082,25 @@ const elementImageDialog = $("element-image-preview");
       }
       const filterToggle = $("element-filter-toggle"), filterOptions = $("element-filter-options");
       filterToggle.onclick = () => {
-        filterOptions.hidden = !filterOptions.hidden;
-        filterToggle.setAttribute("aria-expanded",String(!filterOptions.hidden));
+        filterOptions.showModal();
+        filterToggle.setAttribute("aria-expanded","true");
       };
-      viewSaved.onclick = () => $("element-saved-heading").focus();
+      filterOptions.onclose = () => { filterToggle.setAttribute("aria-expanded","false"); filterToggle.focus(); };
+      $("filter-done").onclick = () => filterOptions.close();
+      $("filter-dialog-clear").onclick = () => { clearFilters.click(); filterOptions.close(); };
+      $("explorer-toggle").onclick = event => {
+        const collapsed = groupLayout.toggleAttribute("data-explorer-collapsed");
+        event.currentTarget.setAttribute("aria-expanded", String(!collapsed));
+        event.currentTarget.textContent = collapsed ? "Show explorer" : "Hide explorer";
+      };
+      function showInventory(view) {
+        pageReview.dataset.inventory = view;
+        for (const key of ["found", "saved"]) $("inventory-" + key).setAttribute("aria-pressed", String(key === view));
+      }
+      $("inventory-found").onclick = () => showInventory("found");
+      $("inventory-saved").onclick = () => showInventory("saved");
+      viewSaved.onclick = () => { showInventory("saved"); $("element-saved-heading").focus(); };
+      showInventory("found");
       addPage.onclick = () => {
         if (addPage.disabled) return;
         for (const element of eligibleOnPage()) selected.add(element.id);
@@ -9451,6 +10109,8 @@ const elementImageDialog = $("element-image-preview");
       };
       function setBusy(value) {
         busy = value;
+        $("workspace-suite").disabled = value && elementsVisible();
+        updateSavedSelection();
         if (!value && deferredScope && !groupRunning) {
           deferredScope = false;
           queueMicrotask(() => document.dispatchEvent(new Event("restore-suite-pages")));
@@ -9461,6 +10121,10 @@ const elementImageDialog = $("element-image-preview");
         updateActions();
       }
       function showSaved(result, resetPage = true) {
+        savedStatus.removeAttribute("data-error");
+        $("saved-reload").hidden = true;
+        if (selectionCatalog?.url !== result.url || selectionCatalog?.revision !== result.revision) savedSelection.clear();
+        selectionCatalog = result;
         saved = result;
         readable = true;
         storedPositions = new Map();
@@ -9480,7 +10144,7 @@ const elementImageDialog = $("element-image-preview");
       }
       async function loadSaved(address) {
         try { showSaved(await post("recall", { url: address })); }
-        catch (error) { readable = false; savedStatus.textContent = error.message || "Could not recall saved elements."; recalled.render(); }
+        catch (error) { readable = false; savedStatus.setAttribute("data-error",""); savedStatus.textContent = error.message || "Could not recall saved elements."; recalled.render(); }
       }
       async function changeSaved(action, element, fields) {
         if (busy || !readable) return;
@@ -9522,11 +10186,11 @@ const elementImageDialog = $("element-image-preview");
       function clearFound() {
         scan = null;
         scanPreview = undefined;
-        targetReview = null;
         foundElements = [];
         selected.clear();
         confirmNew.checked = false;
         restoreFoundView();
+        scanStatus.removeAttribute("data-partial");
         scanStatus.textContent = scanSummary.textContent = saveStatus.textContent = "";
         saveStatus.removeAttribute("data-error");
         groupRecall.hidden = true;
@@ -9535,6 +10199,8 @@ const elementImageDialog = $("element-image-preview");
       url.addEventListener("input", event => {
         if (event.isTrusted && !groupMode && scan?.scanId) { syncHistorySelection(); return; }
         saved = null;
+        $("saved-reload").hidden = true;
+        savedSelection.clear();
         savedEdit = null;
         savedError = null;
         readable = false;
@@ -9554,17 +10220,26 @@ const elementImageDialog = $("element-image-preview");
       recall.onclick = recallCurrentPage;
       async function recallCurrentPage() {
         if (busy) return;
+        dismissSingleDialog();
         const address = url.value.trim();
         let normalized;
         try { normalized = new URL(address).href; } catch {}
         if (scan && normalized !== scan.url) clearFound();
         setBusy(true);
-        try { await loadSaved(address); }
+        try { await loadSaved(address); showInventory("saved"); }
         finally { setBusy(false); renderFound(); }
       }
       $("element-scan-form").addEventListener("submit", async event => {
         event.preventDefault();
         if (busy || groupMode) return;
+        dismissSingleDialog();
+        const edited = foundElements.some(item => singleScanNames.has(item) && !savedAtPosition(item) && singleScanNames.get(item) !== item.name);
+        if (selected.size || edited) {
+          const priorScan = scan;
+          if (!await confirmDeletion("Rescan page", "Replace this review's unsaved names and selections with a fresh scan?")) return;
+          if (busy || groupMode || priorScan !== scan) return;
+        }
+        showInventory("found");
         clearFound();
         const originalAddress = url.value.trim();
         let address = originalAddress;
@@ -9591,6 +10266,8 @@ const elementImageDialog = $("element-image-preview");
             await loadSaved(scan.url);
           }
           foundElements = report.elements;
+          for (const item of foundElements) singleScanNames.set(item, item.name);
+          scanStatus.toggleAttribute("data-partial", report.status === "partial");
           const scanned = report.status === "observed" || report.status === "partial";
           const message = report.status === "observed" ? "" : report.status === "partial" ? "Partial scan." : "Could not scan the page.";
           const empty = scanned && !foundElements.length ? "No standard interactive elements found." : "";
@@ -9640,8 +10317,9 @@ const elementImageDialog = $("element-image-preview");
         groupRecall.hidden = true;
         try {
           const result = await post("save", payload);
-          targetReview = null;
           showSaved(result);
+          for (const item of items) originalGroupNames?.set(item.id,item.name);
+          keepGroupDraft();
           saveStatus.textContent = `Saved ${items.length} ${items.length === 1 ? "element" : "elements"}.`;
         } catch (error) {
           saveStatus.setAttribute("data-error", "");
@@ -9968,8 +10646,8 @@ const elementImageDialog = $("element-image-preview");
       const segmentInput = page => ({ destination: page.catalog?.url ?? page.destination,
         destinationRevision: page.catalog?.elementRevision ?? page.savedElementRevision, draftId: page.id,
         steps: page.steps, windowMs: page.windowMs });
-      const reviewKey = page => JSON.stringify([entrySelection(), previousDestinations(page).map(segmentInput)]);
-      const entryReviewed = (page = lastDestination()) => !!draft?.id && !sourceDirty() && !!page?.reviewedKey &&
+      const reviewKey = page => JSON.stringify([entrySelection(),draft.steps,page.destination,previousDestinations(page).map(segmentInput)]);
+      const entryReviewed = (page = lastDestination()) => (page?.confirmedHere || !!draft?.id && !sourceDirty()) && !!page?.reviewedKey &&
         page.reviewedKey === reviewKey(page);
       const prefixReviewed = page => [...previousDestinations(page), page].every(segment => segment.catalog && entryReviewed(segment));
       const canReplayDestination = page => !!draft?.id && !sourceDirty() && !journey.entryStale &&
@@ -9985,6 +10663,84 @@ const elementImageDialog = $("element-image-preview");
         journeyRequest?.abort();
         journeyRequest = journeyObservation = undefined;
       };
+
+      function configureOrdinary(page, following, trigger) {
+        const before = page ? [false,...previousDestinations(page),page] : [false];
+        const current = () => before.flatMap(p => (p ? p.steps : draft.steps).map(step=>({
+          kind:"step",url:executionUrl(p),step,
+        })));
+        const item = elementForStep(trigger);
+        const snapshot = () => ({
+          anchorUrl:loaded.url, groupId:null, suiteId:null, ...(activeSuiteId && {contextId:activeSuiteId}),
+          catalogUrls:[...new Set(current().flatMap(n=>[n.url,n.step.targetSourceUrl].filter(Boolean)))],
+          nodes:current()
+        });
+        configureTransition({
+          snapshot,from:executionUrl(page),initial:following?.destination,locked:!!following?.steps.length,
+          fingerprint:item.linkDestinationFingerprint ?? item.nativeGetActionFingerprint,
+          choices:[...projectedPages(activeSuiteId).map(p=>p.url),...Array.from(history.options,o=>o.value)],
+          labels:current().map(n=>n.step.action+" · "+(elementForStep(n.step)?.name || n.step.value || "")+" · "+n.url),
+          apply:async (review,body,count)=>{
+            const catalog = await post("recall",{url:review.url});
+            clearJourneyObservation();
+            clearVerification();
+            const visit = following || {id:crypto.randomUUID(),steps:[]};
+            if (!following) {
+              if (!journey) journey = Object.assign(visit,{revision:0,following:[]});
+              else journey.following.push(visit);
+            }
+            Object.assign(visit,{destination:review.url,catalog,stepsUrl:review.url,
+              savedElementRevision:catalog.elementRevision,windowMs:body.windowMs});
+            if (loaded.url === review.url) Object.assign(loaded,catalog);
+            for (const p of [...previousDestinations(visit),visit]) {
+              if (p.destination === review.url) {
+                p.catalog = catalog;
+                p.savedElementRevision = catalog.elementRevision;
+              }
+              p.reviewedKey=reviewKey(p);
+              p.confirmedHere=true;
+            }
+            disclosureState.set("switch-"+visit.id,false);
+            render();
+            status.textContent = "Transition reviewed · "+review.url+(count ? " · "+count+" controls saved" : "")+". Save the flow to keep this change.";
+          }
+        });
+      }
+
+      function attachOrdinaryBands() {
+        if (draft.account || journey?.suspended) return;
+        const visits = [false,...destinations()];
+        visits.forEach((p,i)=>{
+          const segment = p ? p.steps : draft.steps;
+          const trigger = segment.at(-1);
+          if (!trigger) return;
+          const next = visits[i+1];
+          const cell = rowDisclosures.get(trigger.id)?.disclosure.parentElement;
+          if (!cell) return;
+          if (next) {
+            const from=executionUrl(p), to=next.destination || "Choose a destination";
+            const state = switchIssue(next) ? "Incompatible" : entryReviewed(next) ? "Reviewed" : "Unverified";
+            cell.append(transitionBand(from,to,state));
+            const details = rowDisclosures.get("switch-"+next.id)?.disclosure;
+            if (state==="Reviewed" && details && !details.classList.contains("transition-details")) {
+              details.closest("tr").hidden=true;
+              details.classList.add("transition-details");
+              cell.append(details);
+            }
+            if (next.steps.length) {
+              const first = rowDisclosures.get(next.steps[0].id)?.disclosure;
+              first?.before(transitionBand(from,to,state,true));
+            }
+          }
+          if (!next && elementForStep(trigger)?.crossOriginLink)
+            cell.append(make("div","Unverified · Configure transition to the linked website before execution.","transition-action error"));
+          if (entryCanSwitch(p)) {
+            const configure = observationButton("Configure transition",()=>configureOrdinary(p,next,trigger));
+            configure.className = "secondary transition-action";
+            cell.append(configure);
+          }
+        });
+      }
 
       switchPage.onclick = () => {
         const previous = activeJourney() && lastDestination();
@@ -10027,9 +10783,12 @@ const elementImageDialog = $("element-image-preview");
         const source = new URL(loaded.url);
         const preceding = currentAddress(pageBefore(page)?.destination ?? source.href);
         if (!page.destination.trim()) return "Enter the expected destination URL.";
-        if (!destination || destination === preceding || new URL(destination).origin !== source.origin ||
+        const members = projectedPages(activeSuiteId);
+        const crossSite = preceding && destination && new URL(destination).origin !== new URL(preceding).origin;
+        if (!destination || destination === preceding || crossSite &&
+            ![preceding,destination].every(url=>members.some(member=>member.url===url)) ||
             new URL(destination).username || new URL(destination).password || destination.includes("#"))
-          return "Enter a URL different from the preceding page on the same origin, without sign-in information or a fragment.";
+          return "Enter a URL different from the preceding page on the same origin or in the same suite, without sign-in information or a fragment.";
         if (page.steps.length && page.stepsUrl && page.stepsUrl !== destination)
           return "Restore the original destination or remove this page’s steps before choosing a different page.";
         return "";
@@ -10523,6 +11282,8 @@ const elementImageDialog = $("element-image-preview");
         scope.hidden = !matches || !draft;
         if (!draft) return;
         for (const item of rowDisclosures.values()) item.update();
+        steps.querySelectorAll(".transition-band,.transition-action").forEach(item=>item.remove());
+        attachOrdinaryBands();
         if (journeyObservation && (!entryReviewed(journeyObservation.page) || !journeyObservation.page.catalog ||
             JSON.stringify(journeyObservation.prefix) !== JSON.stringify(journeyPrefix(journeyObservation.page)))) {
           closeFlowImageReview(journeyObservation.previewReviewId);
@@ -10643,7 +11404,7 @@ const elementImageDialog = $("element-image-preview");
             url: loaded.url, id: draft.id, expectedRevision: loaded.revision,
             expectedElementRevision: loaded.elementRevision, stepId: prefix.at(-1).id, steps: structuredClone(prefix),
           };
-          pendingDiscovery = { payload, index, number, destination, opener: rescan, groupId:$("element-review-layout").hasAttribute("data-group-mode") ? $("element-group-select").value : "" };
+          pendingDiscovery = { payload, index, number, destination, opener: rescan, groupId:$("element-review-layout").hasAttribute("data-group-mode") ? ($("element-review-layout").dataset.sourceGroup || "") : "" };
           observationMode(true);
           $("manual-element-observation-preview-heading").textContent = number === 1 ? "Run step 1 and scan for elements" : `Run steps 1–${number} and scan for elements`;
           $("manual-element-observation-window-help").textContent = destination
@@ -10821,7 +11582,7 @@ const elementImageDialog = $("element-image-preview");
         if (result.sourceUrl && result.sourceUrl !== result.url)
           discoveryStatus.textContent += " Save selected controls to " + result.url + " to continue on the reached page.";
         if (result.observedUrl && result.observedUrl !== result.url)
-          discoveryStatus.textContent += " To save controls under the exact results URL, add that URL to the source page’s URL Group and repeat Rescan here.";
+          discoveryStatus.textContent += " To save controls under the exact results URL, add that URL to the source page’s collection in Discovery and repeat Rescan here.";
         if (result.previewStatus) discoveryStatus.textContent += " " + previewStatusText(result, result.elements.length) + ".";
         if (result.limitations.length) discoveryStatus.textContent += " " + result.limitations.join(" ");
       }
@@ -11327,9 +12088,15 @@ const elementImageDialog = $("element-image-preview");
         $("manual-flow-navigation-reviews").replaceChildren(...Array.from(targets.values(),item =>
           submitReviewControl(item.name,item.navigationReview,refreshReviewedButton)));
       }
+      function inFlowSuite(flow) {
+        return !activeSuiteId || !flow.groupId ||
+          (flow.suiteId ?? suiteCatalogue.groupAssignments?.find(link => link.groupId === flow.groupId)?.suiteId) === activeSuiteId;
+      }
       function visibleSuiteFlows() {
-        return (loaded?.suiteFlows ?? []).filter(f => !activeSuiteId ||
-          (f.suiteId ?? suiteCatalogue.groupAssignments?.find(link => link.groupId === f.groupId)?.suiteId) === activeSuiteId);
+        return (loaded?.suiteFlows ?? []).filter(inFlowSuite);
+      }
+      function visibleBinding(id) {
+        return loaded.componentBindings?.find(f => f.sourceId === id && inFlowSuite(f));
       }
       function renderFlowChoices() {
         showPendingReviews();
@@ -11337,11 +12104,21 @@ const elementImageDialog = $("element-image-preview");
         prompt.disabled = true;
         const suiteFlows = visibleSuiteFlows();
         selection.replaceChildren(prompt, ...(loaded?.flows ?? []).map(item =>
-          new Option(loaded.componentBindings?.find(f => f.sourceId === item.id)?.name ?? item.name, item.id)),
+          new Option(visibleBinding(item.id)?.name ?? item.name, item.id)),
           ...(loaded?.pageCompositions ?? []).map(f => new Option(f.name + " (page composition)", f.id)),
           ...suiteFlows.map(f => new Option(f.name, f.id)));
-        selection.value = draft?.id ?? "";
+        // A retained ordinary draft must never look like the newly visible composition.
+        selection.value = draft?.id && !visibleBinding(draft.id) ? draft.id : "";
       }
+      // The exact URL and its draft survive organisational changes. Only commit
+      // the new option set after the suite switch has passed the editor guard.
+      document.addEventListener("flow-suite-context", () => {
+        if (!loaded) return;
+        renderFlowChoices();
+        updateControls();
+        if (!draft && !busy && currentAddress() === loaded.url)
+          status.textContent = selection.options.length > 1 ? "Choose a saved flow or start a new flow." : "No saved flows for this page.";
+      });
       function adopt(flow, keepJourney = false) {
         if (!keepJourney) {
           disclosureState.clear();
@@ -11371,7 +12148,7 @@ const elementImageDialog = $("element-image-preview");
           ...(currentPage ? currentPage.steps.length ? [rescanControls(currentPage.steps.length, currentPage)] : [] :
             !draft.account && draft.steps.length ? [rescanControls(draft.steps.length)] : []));
         const last = (currentPage ? currentPage.steps : draft.steps).at(-1);
-        const activeGroup = $("element-group-select").value;
+        const activeGroup = ($("element-review-layout").dataset.sourceGroup || "");
         if (!journey?.suspended && last && entryCanSwitch(currentPage) && activeGroup) {
           const source = executionUrl(currentPage), target = elementForStep(last);
           const controls = destinationShortcuts({catalogue:authoringGroupCatalogue,groupId:activeGroup,source,
@@ -11761,20 +12538,42 @@ const elementImageDialog = $("element-image-preview");
         if (refinementStepId) $("manual-flow-assertion-observation-" + refinementStepId)?.append(refinementPanel);
         updateControls();
       }
+      let historyRequest = 0, historySuite;
       async function loadHistory() {
-        try {
-          const { urls } = await requestJSON("/api/discovery-elements/history", {
-            method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
-          });
-          const members = (suiteCatalogue.pageGroups ?? []).filter(group => !activeSuiteId ||
-            suiteCatalogue.groupAssignments?.some(link => link.groupId === group.id && link.suiteId === activeSuiteId));
-          const addresses = new Set([...urls, ...members.flatMap(group => group.urls)]);
-          history.replaceChildren(new Option("Choose a page", ""), ...Array.from(addresses, address => new Option(address, address)));
-          syncHistory();
-        } catch {
-          $("manual-flow-history").title = "Previously scanned pages could not be read. Enter the page URL directly.";
+        const requestId = ++historyRequest, suiteId = activeSuiteId;
+        const warning = $("manual-flow-history-warning");
+        if (historySuite !== suiteId) {
+          historySuite = suiteId;
+          history.replaceChildren(new Option("Loading pages…", ""));
+          warning.hidden = true;
         }
+        const query = suiteId ? "?" + new URLSearchParams({suiteId}) : "";
+        const [membership, recent] = await Promise.allSettled([
+          requestJSON("/api/test-suites/pages" + query),
+          requestJSON("/api/discovery-elements/history", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+          }),
+        ]);
+        if (requestId !== historyRequest || suiteId !== activeSuiteId) return;
+        const members = new Set(membership.status === "fulfilled" ? membership.value.pages.map(page => page.url) : []);
+        const otherUrls = recent.status === "fulfilled" ? recent.value.urls.filter(url => !members.has(url)) : [];
+        history.replaceChildren(new Option("Choose a page", ""));
+        function addOptions(label, urls) {
+          const group = document.createElement("optgroup");
+          group.label = label;
+          for (const url of urls) group.append(new Option(url, url));
+          if (group.children.length) history.append(group);
+        }
+        addOptions(suiteId ? "Active suite pages" : "Saved pages", members);
+        addOptions(membership.status === "fulfilled" ? "Other previously scanned pages" : "Previously scanned pages", otherUrls);
+        const incomplete = membership.status === "fulfilled" && membership.value.missingGroupIds.length > 0;
+        warning.hidden = !incomplete && membership.status === "fulfilled" && recent.status === "fulfilled";
+        warning.textContent = warning.hidden ? "" : "Some page choices are unavailable. Enter the exact URL directly.";
+        syncHistory();
       }
+      document.addEventListener("restore-suite-pages", () => {
+        if (!panel.hidden) void loadHistory();
+      });
       async function change(operation) {
         busy = true;
         updateControls();
@@ -11882,6 +12681,8 @@ const elementImageDialog = $("element-image-preview");
             source.elements = fresh.elements;
             source.elementRevision = fresh.elementRevision;
             source.pageCompositions = fresh.pageCompositions;
+            source.componentBindings = fresh.componentBindings;
+            source.suiteFlows = fresh.suiteFlows;
             if (journey && source.revision !== fresh.revision) journey.entryStale = true;
             for (const page of pages) {
               const catalog = catalogs.get(page.catalog.url);
@@ -11891,9 +12692,8 @@ const elementImageDialog = $("element-image-preview");
             }
             for (const address of alternateCatalogs.keys()) alternateCatalogs.set(address, catalogs.get(address));
             controlsNeedRefresh = false;
-            showPendingReviews();
-            if (!draft) renderFlowChoices();
-            status.textContent = draft ? "" : source.flows.length || source.pageCompositions?.length
+            renderFlowChoices();
+            status.textContent = draft ? "" : selection.options.length > 1
               ? "Choose a saved flow or start a new flow." : "No saved flows for this page.";
             if (draft) await loadFlowAccounts();
           } catch (error) {
@@ -11981,18 +12781,20 @@ const elementImageDialog = $("element-image-preview");
       selection.onchange = () => {
         if (selection.disabled) return;
         const requested = loaded.flows.find(item => item.id === selection.value);
-        const composition = loaded.pageCompositions?.find(item => item.id === selection.value) ?? loaded.suiteFlows?.find(item => item.id === selection.value);
-        selection.value = draft?.id ?? "";
+        const composition = loaded.pageCompositions?.find(item => item.id === selection.value) ?? visibleSuiteFlows().find(item => item.id === selection.value);
+        selection.value = draft?.id && !visibleBinding(draft.id) ? draft.id : "";
         if (!requested && !composition) return;
         void change(async () => {
           if (!await canReplaceDraft()) return;
           if (composition) {
+            if (!inFlowSuite(composition)) return;
             adopt();
             document.dispatchEvent(new CustomEvent("edit-group-flow",{detail:composition}));
             return;
           }
-          const binding=loaded.componentBindings?.find(f=>f.sourceId===requested.id);
-          if(binding) {
+          const binding = visibleBinding(requested.id);
+          if (binding) {
+            adopt();
             document.dispatchEvent(new CustomEvent("edit-group-flow",{detail:binding}));
             return;
           }
@@ -12140,8 +12942,8 @@ const elementImageDialog = $("element-image-preview");
         if (saved) {
           saveStatus.textContent ||= status.textContent;
           if (!draft.account) {
-            const groups = new Set((suiteCatalogue.pageGroups ?? []).filter(group => group.urls?.includes(loaded.url)).map(group => group.id));
-            const owners = new Set((suiteCatalogue.groupAssignments ?? []).filter(link => groups.has(link.groupId)).map(link => link.suiteId));
+            const member = projectedPages("").find(page => page.url === loaded.url);
+            const owners = new Set(member?.sources.map(source => source.suiteId));
             const names = suiteCatalogue.suites.filter(suite => owners.has(suite.id)).map(suite => suite.name);
             saveStatus.textContent += names.length ? " Available in New Test under " + names.join(", ") + "."
               : " In New Test, enter this flow’s starting URL to use it.";
@@ -12223,6 +13025,7 @@ const elementImageDialog = $("element-image-preview");
           feedback.textContent = "Give the flow a name and at least one complete step. Enter text requires a value. Select option requires its exact label. Enter number requires a number. Legacy text checks require expected text.";
           return false;
         }
+        const newlyReviewed = destinations().filter(p=>p.confirmedHere && entryReviewed(p));
         const editing = copy ? undefined : draft.id;
         let result;
         try {
@@ -12242,6 +13045,7 @@ const elementImageDialog = $("element-image-preview");
         }
         Object.assign(loaded, result);
         adopt(editing ? loaded.flows.find(flow => flow.id === editing) : loaded.flows.at(-1), true);
+        for (const p of newlyReviewed) p.reviewedKey=reviewKey(p);
         if (feedback === status) status.textContent = "Flow saved as an authored draft.";
         return true;
       }

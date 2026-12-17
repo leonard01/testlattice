@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { errors, type BrowserContext, type ElementHandle, type JSHandle, type Locator, type Page, type Route } from "playwright";
+import { safeTransitionAddress } from "./browser-request-policy.js";
+import { errors, request as http, type BrowserContext, type ElementHandle, type JSHandle, type Locator, type Page, type Route } from "playwright";
 import { setTimeout as delay } from "node:timers/promises";
 import { readPinnedDiscoveryIdentity } from "./application-discovery.js";
 import type { SavedButtonPosition } from "./discovery-button-position.js";
@@ -206,6 +207,7 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
       attemptedUrl = attempted.href;
   }
   let activeURL = url;
+  let resourceOrigin = new URL(url).origin;
   let scopeURL = url;
   let document = Promise.resolve();
   type DocumentDelivery = { requested: boolean; committed: boolean; ok: boolean; remaining: () => number; onTimeout?: () => void };
@@ -224,6 +226,28 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
   const startupTimeoutMessage = `Could not open the saved page ${displayUrl} within ${startupTimeout / 1000} seconds. Execution stopped before step 1.`;
   let documentError: string | undefined;
   async function deliverDocument(route: Route, limit: number, reviewed?: DocumentDelivery) {
+    // An exact reviewed GET is the only document request that may cross sites.
+    // Use a fresh client without browser cookies, Referer or authorisation headers.
+    if (reviewed && new URL(route.request().url()).origin !== new URL(activeURL).origin) {
+      if (reviewed !== transition || route.request().url() !== transition.url ||
+          !safeTransitionAddress(scopeURL,transition.url)) throw new DiscoveryRunFailure("transition");
+      const client = await http.newContext();
+      try {
+        await context.clearCookies();
+        const response = await client.get(transition.url,{maxRedirects:0,maxRetries:0,timeout:limit});
+        if (!response.ok()) {
+          blocked = true;
+          documentError = "The reviewed website did not return the exact document. Redirects between websites are blocked.";
+          return await route.abort("blockedbyclient");
+        }
+        reviewed.ok = true;
+        await route.fulfill({response});
+      } catch {
+        blocked = true;
+        await route.abort("failed").catch(()=>{});
+      } finally { await client.dispose(); }
+      return;
+    }
     // Only opening the saved page or following its reviewed native link is a repeatable read.
     const deadline = performance.now() + limit;
     const mayRetry = (attempt: number) => attempt === 0 && !blocked && !page.isClosed() && performance.now() < deadline &&
@@ -334,7 +358,10 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
     void authoredInputs?.dispose().catch(() => {});
     authoredInputs = undefined;
     const reviewed = transition ?? nativeAction;
-    if (reviewed?.requested && !reviewed.committed && frame.url() === reviewed.url) reviewed.committed = true;
+    if (reviewed?.requested && !reviewed.committed && frame.url() === reviewed.url) {
+      reviewed.committed = true;
+      resourceOrigin = new URL(reviewed.url).origin;
+    }
     else if (transition?.exactAnchor && !transition.requested && !transition.routedInPlace &&
         frame.url() === transition.url) transition.routedInPlace = true;
     else if (reviewed?.committed || frame.url() !== activeURL) blocked = true;
@@ -418,6 +445,7 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
     beginClick(id:string) { activeClick = id; },
     endClick() { activeClick = undefined; },
     async windowEvidence() { await Promise.allSettled(closingWindows); return windowEvents; },
+    resourceOrigin: () => resourceOrigin,
     url: () => activeURL,
     scope: () => scopeURL,
     blocked: () => blocked,
@@ -567,10 +595,10 @@ export async function restrictFlowPage(context: BrowserContext, page: Page, url:
     async follow(destination: string, click: (timeoutMs?: number, noWaitAfter?: boolean) => Promise<void>, remaining: () => number, source = url, entry = destination,
       anchor?: ElementHandle) {
       await check();
-      const origin = new URL(url).origin;
+      const origin = new URL(source).origin;
       if (scopeURL !== source || canonicalDiscoveryPageURL(destination) !== destination || destination === source ||
           canonicalDiscoveryPageURL(entry) !== entry || entry === source ||
-          new URL(destination).origin !== origin || new URL(entry).origin !== origin ||
+          !safeTransitionAddress(source,destination) || (new URL(destination).origin !== origin && entry !== destination) ||
           !matchesReviewedLinkEntry(entry, destination)) throw new DiscoveryRunFailure("transition");
       // An exact native anchor can also be handled by the site's router.
       // Retain the source document and prove the trusted click on that anchor.
@@ -685,7 +713,7 @@ export async function reviewedTransitionEntry(target: ElementHandle | undefined,
     return node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement ? node.href : undefined;
   }, url);
   if (href === undefined) return destination;
-  if (!href || canonicalDiscoveryPageURL(href) !== href || new URL(href).origin !== new URL(url).origin ||
+  if (!href || canonicalDiscoveryPageURL(href) !== href || !safeTransitionAddress(url,href) ||
       !matchesReviewedLinkEntry(href, destination)) {
     throw new DiscoveryRunFailure("transition");
   }
@@ -822,7 +850,7 @@ export async function pinFlowTarget(locator: Locator, target: FlowTarget,
           const source = new URL(url), entry = new URL(link.href), expected = new URL(destination);
           const parent = entry.pathname.replace(/\/$/, "");
           const reviewedEntry = entry.href === expected.href || !entry.search && !expected.search && !!parent && expected.pathname.startsWith(parent + "/");
-          return reviewedEntry && entry.origin === source.origin && entry.href !== source.href &&
+          return reviewedEntry && entry.origin === expected.origin && entry.href !== source.href &&
             !entry.username && !entry.password && !entry.hash ? true : "transition" as const;
         }
         if (sameDocumentLinkFingerprint) return kind === "click" && link instanceof HTMLAnchorElement;

@@ -16,7 +16,7 @@ import { requiresExactText } from "./assertion-repair-policy.js";
 import { assertCredentialsReviewed } from "./credential-guard.js";
 import { coverageWarnings } from "./requirement-preservation.js";
 import { ensureAllowedNavigation } from "./inspect.js";
-import { installBrowserRequestPolicy } from "./browser-request-policy.js";
+import { installBrowserRequestPolicy, safeTransitionAddress } from "./browser-request-policy.js";
 import { AmbiguousIntentError, discoverTarget, findLocatorAlternatives, findAssertionAlternatives, captureAssertionSearchIndex, captureElementSearchIndex, type ElementSearchEntry, type AssertionSearchEntry } from "./discovery.js";
 import type { RunReport, TestAction, StepResult } from "./domain.js";
 import { makeControlObservation, resolvedIntentLocator, type ControlObservation } from "./control-memory.js";
@@ -24,7 +24,6 @@ import { captureExecutionDiscovery, type ApplicationDiscovery } from "./applicat
 import { makeExecutionTransition, type ExecutionTransition } from "./execution-transition-memory.js";
 import { attachFlowDemoFile, clickReviewedButtonPosition, DiscoveryRunFailure, discoveryStepTimeout, fillNativeFlowValue, flowRunMessage, pinFlowTarget, reviewedDiscoveredLink, reviewedTransitionEntry, restrictFlowPage, selectFlowOption, setFlowCheckbox, setFlowDisclosure, validateFlowNumber, type FlowTarget } from "./discovery-flow-run-policy.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
-import { canonicalDiscoveryPageURL } from "./discovery-element-store.js";
 import type { PreviewCapture } from "./discovery-element-previews.js";
 import { captureVisibleFlowText, observeFlowText, type DiscoveryTextObservation } from "./discovery-visible-text.js";
 import type { TextRegionLocator } from "./discovery-text-region.js";
@@ -180,7 +179,7 @@ async function executeTest(
       if (index <= precedingBoundary || definition.steps[index]?.action.kind !== "click" ||
           !target?.identityFingerprint || target.positionTarget || !["link", "button"].includes(target.type) ||
           source !== precedingPage || destination === source ||
-          canonicalDiscoveryPageURL(destination) !== destination || new URL(destination).origin !== base.origin)
+          !safeTransitionAddress(source, destination))
         throw new DiscoveryRunFailure("transition");
       precedingPage = destination;
       precedingBoundary = index;
@@ -204,7 +203,7 @@ async function executeTest(
     signal?.throwIfAborted();
     context.setDefaultTimeout(timeout);
     context.setDefaultNavigationTimeout(timeout);
-    await installBrowserRequestPolicy(context, base.origin);
+    await installBrowserRequestPolicy(context, () => flowPage?.resourceOrigin() ?? base.origin);
     if (outputDir) {
       await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
       tracing = true;

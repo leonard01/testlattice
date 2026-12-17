@@ -1,12 +1,11 @@
-# Public release candidate workflow
+# Public release checks
 
-1. Test the principal private development branch in Codex. Record its commit, commands, counts and failures. Obtain approval to disclose the selected source.
-2. Export the reviewed file inventory onto `release/v0.3.9`. Check the manifest, redactions, docs, screenshots and links. Record the private SHA, export comparison and public head in the PR template.
-3. Once hosted validation is authorized, open a PR from this repository's candidate branch into `main`. Opening, reopening or updating the PR tests the prospective merge. Draft PRs count. Pushing the candidate before opening the PR consumes no run. A newer revision cancels the older run. Changing draft status alone consumes no run.
-4. Inspect the `release-regression` job, recorded checkout SHA and JUnit/Playwright reports. The job validates the source branch, installs locked dependencies on Node 22, type-checks, builds, runs units, checks both capability fixtures, verifies browser inventory and runs smoke and full Chromium regression. TypeScript is the project's static check. The fixtures and providers are deterministic.
-5. Investigate the first failed command and its evidence. Fix in private, repeat focused tests and update the same candidate branch and manifest. Verify the new head and checkout SHA. After an infrastructure-only failure, rerun the failed job on the same revision when authorized.
-6. Public main requires a PR and an up-to-date `release-regression` check. If main advances, incorporate it and retest the merge result. After independent acceptance, documentation review and explicit maintainer approval, merge, compare the resulting tree with the tested checkout and tag the merged commit. Record the private SHA, tag SHA, PR and run URL together.
+Use the [release workflow](../.github/workflows/public-release-regression.yml) on a same-repository release branch. Confirm the exact checkout and tree with Node 22 and the locked dependencies. A pull request tests its generated merge checkout. Keep decisions and their digest outside source control. Preserve the required release-regression check and original results. Release publication requires separate approval.
 
-For an approved local reproduction, use Node 22, run `npm ci`, `npx playwright install chromium` and the test commands in the [gate workflow](../.github/workflows/public-release-regression.yml) in order. During routine development build and run a relevant spec, for example `npm test -- tests/discovery.spec.ts`.
+## Deterministic developer checks
 
-Inspect results in the repository's Actions tab. Check account **Settings → Billing and licensing → Usage** for metered usage and budgets. The gate uses a standard public Ubuntu runner. Storage allowances are separate. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+Run `npm run test:smoke` for six cases or build and run `npm run test:smoke:extended` for twenty. For a named pack, use a clean checkout, build once, run `npm run qa:inventory -- qa-audit/example` and `npm run qa:batch -- suites qa-audit/example`. Other focused selections include journeys, previews, flows, discovery and multipage. Choose a fresh output directory for each new attempt. Use `node scripts/qa-run-batch.mjs suites qa-audit/example qa-audit/example/suites recheck` for previous failures or replace `recheck` with `continue` for cases that never started. Interrupted attempts require separate review. Keep original outcomes alongside further evidence.
+
+## Release checks
+
+Unfiltered browser runs require a clean, approved release batch. Inventory listing and focused tests remain available. Public release checks bind the actual checkout, tree, tool versions, profile and case inventory to external maintainer approval. Changed candidates require renewed approval. A recovery run cannot certify a complete first pass.

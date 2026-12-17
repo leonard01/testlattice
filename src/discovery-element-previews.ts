@@ -8,7 +8,8 @@ export type PreviewReason = "available" | "disabled" | "historical" | "sensitive
   "hidden" | "outside" | "no-area" | "timeout" | "capture-failed" | "size" | "budget" | "no-eligible" | "expired" | "evicted" | "replaced";
 type PreviewRegion = { bounds: PreviewBounds; redacted?: boolean };
 export type PreviewGeometry = (PreviewRegion & { selector: string })[];
-export type PreviewDetail = "viewport" | "mask-limit" | "mask-geometry" | "mask-moved" | "mask-style" | "browser" | "top-layer" | "review";
+export type PreviewDetail = "viewport" | "mask-limit" | "mask-geometry" | "mask-moved" | "mask-style" | "browser" | "top-layer" | "review" |
+  "mask-animation" | "mask-change" | "viewport-change" | "mutation-limit" | "fonts" | "target-change" | "document-change";
 export type PreviewCoverage = { type: "viewport" | "document" | "bounded"; height: number; startY: number; fallback?: "geometry" };
 export type PreviewAvailability = { reason: PreviewReason; scanned: number; available: number; targets: Record<string, PreviewReason>; detail?: PreviewDetail; coverage?: PreviewCoverage };
 export type PreviewStatus = { reason: PreviewReason; targets?: Record<string, PreviewReason>; detail?: PreviewDetail; coverage?: PreviewCoverage };
@@ -43,10 +44,21 @@ export async function observeWithPreview<T>(
     report("sensitive");
     return observe();
   }
-  await page.evaluate(async () => {
+  await page.evaluate(async selector => {
+    // Wait before observation, never reuse pre-animation coordinates.
+    const pending = document.getAnimations().slice(0, 64).filter(animation => {
+      const effect = animation.effect;
+      if (!(effect instanceof KeyframeEffect) || !effect.target || !Number.isFinite(effect.getComputedTiming().endTime)) return false;
+      return (animation.playState === "running" || animation.pending) &&
+        (effect.target.matches(selector) || effect.target.querySelector(selector));
+    });
+    if (pending.length) await Promise.race([
+      Promise.allSettled(pending.map(a=>a.finished)),
+      new Promise(resolve=>setTimeout(resolve,450)),
+    ]);
     if (document.fonts.status === "loading")
       await Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 180))]);
-  }).catch(() => {});
+  }, baseMaskSelector).catch(() => {});
   const guard = await page.evaluateHandle(({ protectedPage, baseMaskSelector, privateMaskSelector, maxFramePixels, maxCaptureHeight }) => {
     const mutations: MutationRecord[] = [];
     const scrollers: Element[] = [];
@@ -84,6 +96,12 @@ export async function observeWithPreview<T>(
       if (overflow || viewportMoved || document.fonts.status === "loading") return "unstable";
     }
 
+    function viewportDetail(): PreviewDetail | undefined {
+      if (overflow) return "mutation-limit";
+      if (viewportMoved) return "viewport-change";
+      if (document.fonts.status === "loading") return "fonts";
+      return undefined;
+    }
     function maskNodes() {
       const nodes = document.querySelectorAll("*");
       if (nodes.length > 20000) return;
@@ -144,7 +162,12 @@ export async function observeWithPreview<T>(
     const runningAnimations = () => document.getAnimations().filter(animation => animation.playState === "running" || animation.pending);
     const masksMove = (redactions: Map<Element, DOMRect>, animations: Animation[]) => animations.some(animation => {
       const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
-      return target && Array.from(redactions.keys()).some(mask => target.contains(mask));
+      if (!target || !Array.from(redactions.keys()).some(mask => target.contains(mask))) return false;
+      // Only ancestor colour changes qualify. Treat unknown properties,
+      // including custom properties and transforms, as possible movement.
+      const frames = (animation.effect as KeyframeEffect).getKeyframes();
+      return redactions.has(target) || !frames.length || frames.some(frame =>
+        Object.keys(frame).some(key=>!["offset","computedOffset","easing","composite","color","backgroundColor"].includes(key)));
     });
     let before = viewport();
     let coverage: PreviewCoverage = { type: "viewport", height: before.height, startY: before.scrollY };
@@ -154,10 +177,14 @@ export async function observeWithPreview<T>(
     let captureMutationStart = 0;
     let pinned: { selector: string; bounds: PreviewBounds; node: Element }[] = [];
     const movedTargets = new Set<Element>();
+    let maskMoved = false;
     let watchFrame: number | undefined;
     function watchTargetBounds() {
       viewportMoved ||= innerWidth !== before.width || innerHeight !== before.height || devicePixelRatio !== before.dpr ||
         visualViewport?.scale !== 1 || visualViewport.offsetLeft !== 0 || visualViewport.offsetTop !== 0;
+      for (const [node,bounds] of originalMasks) {
+        if (!node.isConnected || getComputedStyle(node).opacity !== "0" || !sameBounds(node.getBoundingClientRect(), bounds)) maskMoved = true;
+      }
       for (const { node, bounds } of pinned) {
         if (!sameBounds(node.getBoundingClientRect(), bounds)) movedTargets.add(node);
       }
@@ -176,7 +203,7 @@ export async function observeWithPreview<T>(
     return {
       prepare(targets: PreviewGeometry, extend: boolean) {
         const issue = safeViewport();
-        if (issue) return { issue, detail: issue === "unsupported" ? "viewport" as const : undefined };
+        if (issue) return { issue, detail: issue === "unsupported" ? "viewport" as const : viewportDetail() };
         before = viewport();
         const documentHeight = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
         const remaining = Math.floor(documentHeight - before.scrollY);
@@ -198,7 +225,7 @@ export async function observeWithPreview<T>(
         pinned = [];
         reasons = Object.create(null);
         const animations = runningAnimations();
-        if (masksMove(redactions, animations)) return { issue: "unstable" as const };
+        if (masksMove(redactions, animations)) return { issue: "unstable" as const, detail:"mask-animation" as const };
         for (const target of targets) {
           const node = document.querySelector(target.selector);
           const issue = targetReason(node, target.bounds);
@@ -250,14 +277,18 @@ export async function observeWithPreview<T>(
       finish() {
         stopWatchingBounds();
         const issue = safeViewport();
-        if (issue) return { issue };
-        if (JSON.stringify(viewport()) !== JSON.stringify(before)) return { issue: "unstable" as const };
+        if (issue) return { issue, detail:viewportDetail() };
+        if (JSON.stringify(viewport()) !== JSON.stringify(before)) return { issue: "unstable" as const, detail:"viewport-change" as const };
         const region = maskNodes();
         const redactions = region && rectangles(region.masks);
         const redactionChanged = mutations.slice(captureMutationStart).some(record => {
           if (record.target === maskStyle || maskStyle?.contains(record.target) || record.target === maskOverlay) return true;
           if (record.type === "attributes" && record.target instanceof Element)
-            return record.target.matches(baseMaskSelector) && originalMasks.has(record.target);
+            // A native input is always masked independently of aria-busy.
+            // Its own target stays ineligible. Geometry and opacity are
+            // checked during capture and at both boundaries.
+            return originalMasks.has(record.target) &&
+              !(record.attributeName === "aria-busy" && record.target instanceof HTMLInputElement);
           if (record.type !== "childList") return false;
           return Array.from([...record.addedNodes, ...record.removedNodes]).some(node => {
             if (!(node instanceof Element) || node === maskStyle) return false;
@@ -268,13 +299,13 @@ export async function observeWithPreview<T>(
           });
         });
         if (!maskStyle?.isConnected || !maskOverlay?.isConnected || !region || !region.masks.every(node => getComputedStyle(node).opacity === "0") ||
-            redactionChanged) return { issue: "unstable" as const };
+            redactionChanged) return { issue: "unstable" as const, detail:"mask-change" as const };
         maskStyle.remove();
         maskOverlay.remove();
-        if (!redactions || !sameMasks(redactions)) return { issue: "unstable" as const, detail: "mask-moved" as const };
+        if (maskMoved || !redactions || !sameMasks(redactions)) return { issue: "unstable" as const, detail: "mask-moved" as const };
 
         const animations = runningAnimations();
-        if (masksMove(redactions, animations)) return { issue: "unstable" as const };
+        if (masksMove(redactions, animations)) return { issue: "unstable" as const, detail:"mask-animation" as const };
         const targets: PreviewGeometry = [];
         for (const { selector, bounds, node } of pinned) {
           const current = document.querySelector(selector);
@@ -362,12 +393,12 @@ export async function observeWithPreview<T>(
       });
       const after = await guard.evaluate(state => state.finish());
       const layersAfter = await layerSession.send("DOM.getTopLayerElements");
-      if (layerChanged || layersAfter.nodeIds.length || page.url() !== url) report("unstable");
+      if (layerChanged || layersAfter.nodeIds.length || page.url() !== url) report("unstable", undefined, page.url() !== url ? "document-change" : "top-layer");
       else if (after.issue) report(after.issue, undefined, after.detail);
       else if (coverage.type !== "viewport" && !await validDocumentClip(layerSession, viewport, coverage).catch(() => false))
-        report("unstable");
+        report("unstable", undefined, "viewport-change");
       else if (!validFrame(image, viewport, coverage)) report("size");
-      else if (!after.targets?.length) report("unstable", after.reasons);
+      else if (!after.targets?.length) report("unstable", after.reasons, "target-change");
       else {
         capture({ image, viewport, coverage, targets: after.targets });
         report("available", after.reasons, undefined, coverage);

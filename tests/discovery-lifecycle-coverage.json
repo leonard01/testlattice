@@ -434,11 +434,22 @@
     },
     {
       "family": "Four-page practice site",
-      "routes": ["/", "/catalog", "/details", "/review"],
+      "routes": [
+        "/",
+        "/catalog",
+        "/details",
+        "/review"
+      ],
       "status": "covered",
-      "evidence": ["tests/multi-page-discovery.spec.ts", "tests/multi-page-fixture.spec.ts"],
+      "evidence": [
+        "tests/multi-page-discovery.spec.ts",
+        "tests/multi-page-fixture.spec.ts"
+      ],
       "note": "The full product journey reaches each reviewed page in order and independently confirms the preserved project and cart selection.",
-      "scenarios": ["four-page-stateful-journey", "return-visits-share-controls-and-preserve-ordered-steps"]
+      "scenarios": [
+        "four-page-stateful-journey",
+        "return-visits-share-controls-and-preserve-ordered-steps"
+      ]
     },
     {
       "family": "Capability lab",
@@ -800,5 +811,2319 @@
     "unitPassed": 424,
     "smokePassed": 15,
     "regressionPassed": 431
+  },
+  "candidate0310": {
+    "browserCases": 604,
+    "browserFiles": 67,
+    "releasedCasesRetained": 573,
+    "added": 31,
+    "coreSmoke": 6,
+    "extendedSmoke": 20,
+    "mapping": {
+      "suites": "membership, sharing and retained asset retrieval",
+      "journeys": "transitions, timing and reusable flows",
+      "previews": "visual association, privacy and review persistence"
+    }
+  },
+  "releasedBrowserInventory": {
+    "tag": "v0.3.9",
+    "commit": "a580249ca323bd1dc513ca0bf2e31f1a70674309",
+    "mode": "discovery only",
+    "unitFiles": 67,
+    "browserFiles": 62,
+    "cases": [
+      {
+        "id": "application-discovery.spec.ts › independent discovery inventories a page, blocks writes and saves only structural fingerprints @sanity",
+        "line": 27
+      },
+      {
+        "id": "application-discovery.spec.ts › discovery reports limits and HTTP errors rather than implying complete knowledge",
+        "line": 101
+      },
+      {
+        "id": "application-discovery.spec.ts › Elements retains visible controls after a large hidden menu reaches the inventory cap",
+        "line": 124
+      },
+      {
+        "id": "application-discovery.spec.ts › a bounded inventory retains late form controls and verifies unique attributes outside the scan window",
+        "line": 138
+      },
+      {
+        "id": "application-discovery.spec.ts › a rendered action anchor without href is reported without offering an unsupported interaction",
+        "line": 184
+      },
+      {
+        "id": "application-discovery.spec.ts › a named ARIA checkbox has a unique pinned identity independent of its checked state",
+        "line": 198
+      },
+      {
+        "id": "application-discovery.spec.ts › repeated links can use a distinct same-origin destination as identity evidence",
+        "line": 231
+      },
+      {
+        "id": "application-discovery.spec.ts › an empty initial scan observes delayed main-document controls without allowing writes",
+        "line": 263
+      },
+      {
+        "id": "application-discovery.spec.ts › native checkbox and radio in a protected form fail before the page receives an interaction",
+        "line": 282
+      },
+      {
+        "id": "application-discovery.spec.ts › page-list validation normalizes exact same-origin routes before discovery",
+        "line": 307
+      },
+      {
+        "id": "application-discovery.spec.ts › user-supplied pages are discovered separately, without learning redirected or blocked pages",
+        "line": 317
+      },
+      {
+        "id": "application-discovery.spec.ts › guided discovery observes manually authenticated pages and distinct same-URL states without persisting session data @sanity",
+        "line": 364
+      },
+      {
+        "id": "application-discovery.spec.ts › discovery memory supplies relevant historical state hints to review-only generation and honors opt-out @sanity",
+        "line": 475
+      },
+      {
+        "id": "application-discovery.spec.ts › automatic name candidates are transient and bulk approval saves only selected labels @sanity",
+        "line": 541
+      },
+      {
+        "id": "application-discovery.spec.ts › opt-in guided recorder proposes one click and requires explicit confirmation before generation @sanity",
+        "line": 583
+      },
+      {
+        "id": "application-discovery.spec.ts › discovery memory benchmark seeds real observations and matches all three conditions without live inference @sanity",
+        "line": 627
+      },
+      {
+        "id": "application-discovery.spec.ts › successful live intent execution teaches a reusable exact locator without learning expectations @sanity",
+        "line": 678
+      },
+      {
+        "id": "application-discovery.spec.ts › approved locator repair requires explicit memory retention after rerun and is reused by generation @sanity",
+        "line": 721
+      },
+      {
+        "id": "application-discovery.spec.ts › execution memory benchmark isolates explicitly approved training evidence from the cold conditions @sanity",
+        "line": 810
+      },
+      {
+        "id": "application-discovery.spec.ts › approved guided memory cannot bypass a changed downstream route or new prerequisite @sanity",
+        "line": 853
+      },
+      {
+        "id": "application-discovery.spec.ts › approved execution memory cannot bypass a changed downstream route or new prerequisite @sanity",
+        "line": 853
+      },
+      {
+        "id": "application-discovery.spec.ts › mutation benchmark records runtime separately from generation fidelity and rejects unrequested drafts @sanity",
+        "line": 948
+      },
+      {
+        "id": "application-discovery.spec.ts › Discovery inventories visible controls while a parser-blocking script is still loading",
+        "line": 979
+      },
+      {
+        "id": "application-memory.spec.ts › legacy login memory is withheld even with site memory enabled @sanity",
+        "line": 59
+      },
+      {
+        "id": "application-memory.spec.ts › unknown website or non-shopping instructions do not gain prerequisite hints",
+        "line": 93
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › assertion verdict: visible element",
+        "line": 59
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › assertion verdict: hidden element",
+        "line": 59
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › assertion verdict: missing element",
+        "line": 59
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › assertion verdict: two matching elements",
+        "line": 59
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › assertion verdict: incorrect count",
+        "line": 59
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › assertion verdict: delayed text",
+        "line": 59
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › assertion verdict: URL query mismatch",
+        "line": 59
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › ambiguous action never clicks either candidate and skips later assertions",
+        "line": 65
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › explicit indexed action selects the second candidate",
+        "line": 74
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › cookies and browser storage do not leak between independent runs",
+        "line": 81
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › existential visibility: duplicate exact text with a visible match",
+        "line": 96
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › existential visibility: multiple visible elements",
+        "line": 96
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › existential visibility: all matches hidden",
+        "line": 96
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › existential visibility: a later match becomes visible",
+        "line": 96
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › existential visibility: explicit missing indexed match",
+        "line": 96
+      },
+      {
+        "id": "assertion-execution-regression.spec.ts › existential visibility does not relax unique text assertions or explicit counts",
+        "line": 104
+      },
+      {
+        "id": "assertion-target-review.spec.ts › visible task text offers a verified locator repair for incorrect heading role",
+        "line": 81
+      },
+      {
+        "id": "assertion-target-review.spec.ts › visible task text offers a verified locator repair for unresolvable heading intent",
+        "line": 81
+      },
+      {
+        "id": "assertion-target-review.spec.ts › unverified locator still offers direct manual edit of the failing assertion",
+        "line": 136
+      },
+      {
+        "id": "assertion-target-review.spec.ts › same target after DOM search permits explicitly confirmed expectation correction",
+        "line": 179
+      },
+      {
+        "id": "browser-actions.spec.ts › runner executes dropdown, checkbox, radio, keyboard and URL/count assertions",
+        "line": 120
+      },
+      {
+        "id": "browser-actions.spec.ts › wrong counts and URLs are assertion failures with expected/observed evidence",
+        "line": 138
+      },
+      {
+        "id": "browser-actions.spec.ts › UI renders and allows editing of generated new action fields without manual JSON",
+        "line": 163
+      },
+      {
+        "id": "browser-request-policy.spec.ts › public HTTPS CDN script can populate page controls while local cross-origin scripts stay blocked",
+        "line": 12
+      },
+      {
+        "id": "browser-request-policy.spec.ts › blocked background cross-origin requests are diagnostics, not draft-quality failures",
+        "line": 46
+      },
+      {
+        "id": "control-memory.spec.ts › default release ignores populated memory and rejects client attempts to reactivate it @sanity",
+        "line": 28
+      },
+      {
+        "id": "control-memory.spec.ts › approved browser execution learns unique controls and generation honors memory opt-out @sanity",
+        "line": 136
+      },
+      {
+        "id": "control-memory.spec.ts › passed steps in failed repaired runs teach only after explicit learning approval @sanity",
+        "line": 243
+      },
+      {
+        "id": "control-memory.spec.ts › approved memory survives data-only changes but cannot hide a changed result or replace an absent control @sanity",
+        "line": 318
+      },
+      {
+        "id": "credential-guard.spec.ts › sanitizes model-authored username and password but not unrelated inputs",
+        "line": 40
+      },
+      {
+        "id": "credential-guard.spec.ts › model placeholder variations are not executable",
+        "line": 69
+      },
+      {
+        "id": "credential-guard.spec.ts › AI-generation output cannot retain fabricated login values",
+        "line": 76
+      },
+      {
+        "id": "credential-guard.spec.ts › incremental regeneration scrubs only new credentials, preserving approved prefix",
+        "line": 96
+      },
+      {
+        "id": "credential-guard.spec.ts › server rejects executable placeholder but permits partial working draft",
+        "line": 134
+      },
+      {
+        "id": "discovery-auth.spec.ts › exact approvals, role-scoped states, explicit retention, generation and logout @sanity",
+        "line": 88
+      },
+      {
+        "id": "discovery-auth.spec.ts › suggestions, multi-page login and approval invalidation after edits and rotation @sanity",
+        "line": 141
+      },
+      {
+        "id": "discovery-auth.spec.ts › public or transient outcomes and chained cross-origin credential redirects fail closed @sanity",
+        "line": 169
+      },
+      {
+        "id": "discovery-auth.spec.ts › the editor separates reviewing, running and retaining verification and shows the prerequisite in the draft @sanity",
+        "line": 188
+      },
+      {
+        "id": "discovery-auth.spec.ts › paused authentication is unavailable by default even with retained evidence; ordinary generation remains available @sanity",
+        "line": 226
+      },
+      {
+        "id": "discovery-button-position.spec.ts › reviewed-button-position",
+        "line": 20
+      },
+      {
+        "id": "discovery-button-position.spec.ts › reviewed positions fail closed when the group, count, availability or order changes",
+        "line": 155
+      },
+      {
+        "id": "discovery-flow-editor.spec.ts › edit reusable authentication flow and multiple accounts through independent discovery UI @sanity",
+        "line": 9
+      },
+      {
+        "id": "discovery-flow-editor.spec.ts › manage separate write-only credentials for saved Discovery accounts @sanity",
+        "line": 67
+      },
+      {
+        "id": "discovery-flow-storage.spec.ts › discovery flow workspace API saves and restores drafts and multiple account profiles @sanity",
+        "line": 9
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › task-list · add a task and verify the fixture count",
+        "line": 17
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › task-list-multiple · create two distinct tasks and verify list growth",
+        "line": 26
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › dynamic-elements · discover a delayed field and replay the explicitly authored interaction @sanity",
+        "line": 41
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › delayed discovery · use a five-second Rescan and replay with explicit readiness evidence",
+        "line": 58
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › element-identification · select the intended Save button and replay its distinct effect",
+        "line": 75
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › scan-pagination · save controls from separate result pages and click in order",
+        "line": 88
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › expanded-flow · long mixed flow with a late mismatch and skipped action",
+        "line": 104
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › order-controls · select exact option, radio and number",
+        "line": 126
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › order-limit · reject an out-of-range number before changing it",
+        "line": 141
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › prototype-controls · extended flow with value, state and file checks",
+        "line": 156
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › heading-shown · distinguish a heading from matching status text",
+        "line": 179
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › heading-absent · distinguish a heading from matching status text",
+        "line": 179
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › scoped-area · observe text and promote the selected results area",
+        "line": 192
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › scoped-area-mismatch · reject exact text shown only outside Tasks",
+        "line": 205
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › target-identity · execute the intended original control",
+        "line": 220
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › target-identity-pair · keep distinct saved controls in order",
+        "line": 231
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › bundled Discovery fixture › other-page · scope the saved flow to its original URL",
+        "line": 245
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › standalone-inputs · fill and clear five HTML input types",
+        "line": 257
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › native-editable · fill and clear a textarea and editable content",
+        "line": 277
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › native-form-refusal · block a text field in a password form before filling it",
+        "line": 291
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › lab-home · capability laboratory /",
+        "line": 319
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › widget-accordion · capability laboratory /widgets",
+        "line": 319
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › covered-action · capability laboratory /interactions",
+        "line": 319
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › load-records · capability laboratory /contexts",
+        "line": 319
+      },
+      {
+        "id": "discovery-lifecycle.spec.ts › Discovery full UI lifecycle › same-page-link · activate a link with an observable in-page effect",
+        "line": 326
+      },
+      {
+        "id": "discovery-previews.spec.ts › one scan serves distinct repeated captions, an icon and masked values without additional page requests",
+        "line": 173
+      },
+      {
+        "id": "discovery-previews.spec.ts › a delayed in-view thumbnail settles before the link region is captured",
+        "line": 246
+      },
+      {
+        "id": "discovery-previews.spec.ts › a bounded scan previews below-fold cards in their original layout and masks below-fold values",
+        "line": 257
+      },
+      {
+        "id": "discovery-previews.spec.ts › unverified document geometry falls back before taking its single viewport screenshot",
+        "line": 284
+      },
+      {
+        "id": "discovery-previews.spec.ts › a document clip retains CSS coordinates, fixed and sticky controls at DPR 2 from a settled scroll",
+        "line": 298
+      },
+      {
+        "id": "discovery-previews.spec.ts › preview dialog follows crop size and keeps its close action and whole image in the viewport (#260)",
+        "line": 346
+      },
+      {
+        "id": "discovery-previews.spec.ts › group previews retain their page ownership, isolate replacement and fail closed on unsafe or moving pages",
+        "line": 429
+      },
+      {
+        "id": "discovery-previews.spec.ts › an explicit Flow Rescan offers one preview of the revealed state and releases it on close",
+        "line": 489
+      },
+      {
+        "id": "discovery-previews.spec.ts › a queued scroll notification preserves an already settled viewport but a new scroll invalidates the image",
+        "line": 519
+      },
+      {
+        "id": "discovery-previews.spec.ts › stable targets survive unrelated animation and a same-bounds replacement is rejected",
+        "line": 546
+      },
+      {
+        "id": "discovery-previews.spec.ts › boxless private regions and private top-layer content prevent image retention",
+        "line": 573
+      },
+      {
+        "id": "discovery-previews.spec.ts › advisory crops retain exact coordinates through occlusion, clipping, transforms and cosmetic animations",
+        "line": 615
+      },
+      {
+        "id": "discovery-previews.spec.ts › a compositor movement restored before the final observation still rejects the affected preview",
+        "line": 673
+      },
+      {
+        "id": "discovery-previews.spec.ts › redaction refusals show the enforced check without capturing any image",
+        "line": 702
+      },
+      {
+        "id": "discovery-previews.spec.ts › one layout shift recovers previews from a fresh observation on the same visit",
+        "line": 718
+      },
+      {
+        "id": "discovery-previews.spec.ts › preview reports a protected-region reflow without retaining a shifted image",
+        "line": 730
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › verifies and replays one native same-page submit with its confirmation and next pinned target",
+        "line": 107
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › refuses unreviewed documents, changed payloads and redirects, and preserves timeout and identity checks",
+        "line": 161
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › follows one reviewed link redirect to the exact destination and rejects other hops",
+        "line": 219
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › clicks a verified self-link on Page C once and blocks an unreviewed reload or redirect",
+        "line": 288
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › finds the submitted textarea text in authoring and verification after a reviewed page switch",
+        "line": 416
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › allows authored textarea line breaks and rejects prefilled, changed, replaced and reloaded fields",
+        "line": 489
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › popup diagnostics after a native GET keep submitted values out of Verify, reports and History",
+        "line": 541
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › pins an incidental GET query and a reviewed native POST to one exact request",
+        "line": 591
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › reviews an exact native link handled in the same document and rejects an unexpected route",
+        "line": 676
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › reviews a real document click on a page that requests speculative navigation",
+        "line": 723
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › a reviewed link reaches its content before an unrelated script finishes",
+        "line": 761
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › identifies a uniquely captioned native select and uses an obscured input’s own label",
+        "line": 798
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › waits for a reviewed replacement only when the preceding step explicitly allows readiness time",
+        "line": 850
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › reports pointer interception and stops while the overlay still covers the saved button",
+        "line": 894
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › an unlabelled select uses a unique local heading",
+        "line": 926
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › an unlabelled select uses a unique local tab",
+        "line": 926
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › an explicit opening timeout gives asynchronous setup time without retrying clicks",
+        "line": 962
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › a reviewed catalogue link survives one transient document failure without a second click",
+        "line": 998
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › opening a Discovery page has its own deadline before the first authored step",
+        "line": 1048
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › table pagination retains its reviewed table identity when page size changes the button position",
+        "line": 1077
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › reviewed single-document links pin the exact href and refuse other navigation",
+        "line": 1109
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › a reviewed native search submits one cross-path GET and preserves result state",
+        "line": 1178
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › Find text waits for a committed search document to acquire a body",
+        "line": 1304
+      },
+      {
+        "id": "discovery-same-page-submit.spec.ts › reviewed navigation owns document parsing before the next target's action budget",
+        "line": 1329
+      },
+      {
+        "id": "discovery-select-options.spec.ts › observed dropdown options are reviewed metadata and the approved run uses the exact authored label",
+        "line": 20
+      },
+      {
+        "id": "discovery-select-options.spec.ts › a reviewed prefix refreshes a saved dropdown without rewriting its authored value",
+        "line": 160
+      },
+      {
+        "id": "discovery-shared-controls.spec.ts › reviewed shared controls bind only eligible scanned pages and retain independent target identity",
+        "line": 21
+      },
+      {
+        "id": "discovery-target-identity.spec.ts › normal Elements reviews leave an occupied position unavailable to save",
+        "line": 125
+      },
+      {
+        "id": "discovery-target-identity.spec.ts › saved flow and approved test reject a replacement at the saved position @sanity",
+        "line": 147
+      },
+      {
+        "id": "discovery-target-identity.spec.ts › a reviewed target requires explicit reselection and a fresh approval @sanity",
+        "line": 165
+      },
+      {
+        "id": "discovery-target-identity.spec.ts › review multiple changed targets from a single scan @sanity",
+        "line": 251
+      },
+      {
+        "id": "discovery-url-groups.spec.ts › URL Groups integrate page review and preserve per-page drafts across repeated saves",
+        "line": 19
+      },
+      {
+        "id": "discovery-url-groups.spec.ts › URL membership edits preserve active reviews, release removed scan slots and scan only added URLs",
+        "line": 254
+      },
+      {
+        "id": "discovery-url-groups.spec.ts › Found elements filters the entire inventory and saves only the selected identities",
+        "line": 380
+      },
+      {
+        "id": "discovery.spec.ts › dynamic form rejects unlabelled intent then runs with explicit reviewed locator",
+        "line": 57
+      },
+      {
+        "id": "discovery.spec.ts › assertion DOM search finds visible Products span, not absent heading",
+        "line": 105
+      },
+      {
+        "id": "discovery.spec.ts › text mismatch searches visible product-name div, not the Add to cart button",
+        "line": 131
+      },
+      {
+        "id": "discovery.spec.ts › explicit scoped cart action: exact product",
+        "line": 175
+      },
+      {
+        "id": "discovery.spec.ts › explicit scoped cart action: sold-out product",
+        "line": 175
+      },
+      {
+        "id": "discovery.spec.ts › explicit scoped cart action: missing product",
+        "line": 175
+      },
+      {
+        "id": "discovery.spec.ts › explicit scoped cart action: partial product title",
+        "line": 175
+      },
+      {
+        "id": "discovery.spec.ts › explicit scoped cart action: duplicate product",
+        "line": 175
+      },
+      {
+        "id": "discovery.spec.ts › explicit scoped cart action: duplicate controls",
+        "line": 175
+      },
+      {
+        "id": "discovery.spec.ts › explicit scoped cart action: disabled product control",
+        "line": 175
+      },
+      {
+        "id": "discovery.spec.ts › ambiguous intent stops safely without clicking a random button",
+        "line": 196
+      },
+      {
+        "id": "discovery.spec.ts › intent targets work for dynamically added task text in the existing demo",
+        "line": 226
+      },
+      {
+        "id": "discovery.spec.ts › two task checkboxes reject generic Complete but resolve exact intended task",
+        "line": 251
+      },
+      {
+        "id": "discovery.spec.ts › named task completion must not select the global completion checkbox",
+        "line": 291
+      },
+      {
+        "id": "discovery.spec.ts › wrong filter role must not trigger Clear completed",
+        "line": 311
+      },
+      {
+        "id": "discovery.spec.ts › generic item checkbox resolution rejects duplicate and missing item names",
+        "line": 335
+      },
+      {
+        "id": "discovery.spec.ts › generic item checkbox resolution rejects shared container and partial item title",
+        "line": 350
+      },
+      {
+        "id": "discovery.spec.ts › legacy button hint rejects exact link without changing page state",
+        "line": 364
+      },
+      {
+        "id": "discovery.spec.ts › role hint does not permit ambiguous or partial alternative actions",
+        "line": 375
+      },
+      {
+        "id": "discovery.spec.ts › explicit button role remains strict when only exact link exists",
+        "line": 383
+      },
+      {
+        "id": "discovery.spec.ts › role hint must not substitute a checkbox for a requested button",
+        "line": 389
+      },
+      {
+        "id": "discovery.spec.ts › explicit scoped cart action accepts interactive product title",
+        "line": 397
+      },
+      {
+        "id": "discovery.spec.ts › shopping intent rejects interactive titles when the named card has no cart action",
+        "line": 412
+      },
+      {
+        "id": "discovery.spec.ts › ambiguous role click fails until a concrete item locator is explicitly reviewed",
+        "line": 424
+      },
+      {
+        "id": "discovery.spec.ts › ambiguous role click rejects missing or duplicate item context",
+        "line": 456
+      },
+      {
+        "id": "discovery.spec.ts › ambiguous candidate context distinguishes repeated controls across cards and rows",
+        "line": 485
+      },
+      {
+        "id": "discovery.spec.ts › ambiguous candidate context excludes shared page and hidden content",
+        "line": 505
+      },
+      {
+        "id": "discovery.spec.ts › ambiguous candidate ranking prioritises instruction context without changing locator indexes",
+        "line": 519
+      },
+      {
+        "id": "discovery.spec.ts › ambiguous candidate ranking preserves DOM order for missing or tied contextual evidence",
+        "line": 536
+      },
+      {
+        "id": "discovery.spec.ts › generalised action suggestions include verified links without clicking them",
+        "line": 553
+      },
+      {
+        "id": "discovery.spec.ts › generalised action suggestions identify unnamed controls using verified attributes",
+        "line": 564
+      },
+      {
+        "id": "discovery.spec.ts › generalised action suggestions do not offer nonunique or hidden attribute locators",
+        "line": 579
+      },
+      {
+        "id": "discovery.spec.ts › icon action suggestions discover nonsemantic controls with explicit interaction evidence",
+        "line": 590
+      },
+      {
+        "id": "discovery.spec.ts › icon action suggestions reject decorative, disabled and nonunique controls",
+        "line": 608
+      },
+      {
+        "id": "discovery.spec.ts › contextual action suggestions discover framework-style icon controls without inline handlers",
+        "line": 620
+      },
+      {
+        "id": "discovery.spec.ts › contextual action suggestions do not infer interactivity from isolated attributes or inherited cursors",
+        "line": 640
+      },
+      {
+        "id": "discovery.spec.ts › generalised container relationships rank differently labelled links using their local record",
+        "line": 650
+      },
+      {
+        "id": "discovery.spec.ts › generalised container relationships rank nested unnamed controls by visible record context",
+        "line": 664
+      },
+      {
+        "id": "discovery.spec.ts › generalised container relationships never rank hidden or shared context as a unique record match",
+        "line": 678
+      },
+      {
+        "id": "discovery.spec.ts › partial assertion discovery suggests unique rendered paragraph without changing expected text",
+        "line": 691
+      },
+      {
+        "id": "discovery.spec.ts › partial assertion discovery prioritises exact matches and excludes hidden and shared wrappers",
+        "line": 700
+      },
+      {
+        "id": "discovery.spec.ts › partial assertion discovery does not invent matches from hidden or input content",
+        "line": 708
+      },
+      {
+        "id": "discovery.spec.ts › captured element picker includes uniquely identifiable controls and excludes sensitive input values",
+        "line": 715
+      },
+      {
+        "id": "discovery.spec.ts › captured element picker distinguishes duplicate controls using verified stable identifiers",
+        "line": 740
+      },
+      {
+        "id": "discovery.spec.ts › runner captures dynamic failure-time elements only through opt-in evidence callback",
+        "line": 758
+      },
+      {
+        "id": "discovery.spec.ts › text assertion uses visible rendered evidence: hidden-target",
+        "line": 788
+      },
+      {
+        "id": "discovery.spec.ts › text assertion uses visible rendered evidence: hidden-descendant",
+        "line": 788
+      },
+      {
+        "id": "discovery.spec.ts › text assertion uses visible rendered evidence: visible-target",
+        "line": 788
+      },
+      {
+        "id": "discovery.spec.ts › named deletion must not introduce an unapproved hover @sanity",
+        "line": 820
+      },
+      {
+        "id": "discovery.spec.ts › named deletion refuses duplicate item identities, unrelated controls and bulk actions @sanity",
+        "line": 831
+      },
+      {
+        "id": "discovery.spec.ts › approved exact locator must not be silently corrected: label-placeholder-fill",
+        "line": 846
+      },
+      {
+        "id": "discovery.spec.ts › approved exact locator must not be silently corrected: label-placeholder-press",
+        "line": 846
+      },
+      {
+        "id": "discovery.spec.ts › approved exact locator must not be silently corrected: ambiguous-cart-description",
+        "line": 846
+      },
+      {
+        "id": "discovery.spec.ts › explicit approved hover reveals only the intended record control; export preserves operation @sanity",
+        "line": 879
+      },
+      {
+        "id": "discovery.spec.ts › scoped role locator uses exact record identity and rejects ambiguous containers @sanity",
+        "line": 921
+      },
+      {
+        "id": "discovery.spec.ts › intent cannot borrow a missing action name from neighbouring text @sanity",
+        "line": 958
+      },
+      {
+        "id": "discovery.spec.ts › intent cannot pick a partial action name merely because it is unique @sanity",
+        "line": 963
+      },
+      {
+        "id": "discovery.spec.ts › intent resolves an exact unique action without borrowing context @sanity",
+        "line": 968
+      },
+      {
+        "id": "discovery.spec.ts › visible local deletion control is not inferred from a named intent @sanity",
+        "line": 976
+      },
+      {
+        "id": "discovery.spec.ts › named cart intent cannot infer a container and button @sanity",
+        "line": 982
+      },
+      {
+        "id": "discovery.spec.ts › resolved intent follows the approved name after DOM reordering @sanity",
+        "line": 989
+      },
+      {
+        "id": "discovery.spec.ts › resolved intent cannot click a replacement with a reused identifier @sanity",
+        "line": 997
+      },
+      {
+        "id": "discovery.spec.ts › resolved intent refuses newly ambiguous matching controls @sanity",
+        "line": 1011
+      },
+      {
+        "id": "draft-diagnostics.spec.ts › draft shows quality warnings and inspected-page evidence, then clears them on failure",
+        "line": 11
+      },
+      {
+        "id": "duplicate-repair.spec.ts › human-selected duplicate Delete button 1 is saved as an indexed role locator and reruns successfully",
+        "line": 38
+      },
+      {
+        "id": "duplicate-repair.spec.ts › human-selected duplicate Delete button 2 is saved as an indexed role locator and reruns successfully",
+        "line": 38
+      },
+      {
+        "id": "duplicate-repair.spec.ts › verified link action suggestion can be selected and rerun through UI",
+        "line": 140
+      },
+      {
+        "id": "duplicate-repair.spec.ts › verified unnamed action suggestion can be selected and rerun through UI",
+        "line": 140
+      },
+      {
+        "id": "duplicate-repair.spec.ts › TodoMVC fill repair followed by explicit Enter locator repair completes the task @sanity",
+        "line": 190
+      },
+      {
+        "id": "duplicate-search-click.spec.ts › identical Google Search buttons offer reviewed match 1 and rerun successfully",
+        "line": 71
+      },
+      {
+        "id": "duplicate-search-click.spec.ts › identical Google Search buttons offer reviewed match 2 and rerun successfully",
+        "line": 71
+      },
+      {
+        "id": "duplicate-search-click.spec.ts › pressing Enter on unique search combobox works without choosing duplicate submit buttons",
+        "line": 145
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › workspace controls share sizing and destructive actions stay distinct",
+        "line": 86
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › New Test defaults to saved flows and shows instructions only for AI",
+        "line": 103
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › TestLattice appearance follows preference while preserving a working draft",
+        "line": 131
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › appearance works without storage and navigation fits at 390 pixels",
+        "line": 171
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › reports remain independent after integrating AI usage with execution history",
+        "line": 207
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › the numbered workflow header is limited to the New Test journey",
+        "line": 236
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › New Test keeps the workflow header through draft and results",
+        "line": 296
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › pristine required fields use neutral styling and invalid submissions keep feedback",
+        "line": 317
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › existing error panels are readable and wrap long messages in both themes",
+        "line": 352
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › only the GroqCloud method shows the experimental authoring warning",
+        "line": 388
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › fixture draft → explicit approval → saved test → execution → history",
+        "line": 425
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › partially approved working draft survives reload without becoming executable",
+        "line": 490
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › navigation preserves instructions and approvals without invoking AI",
+        "line": 513
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › compact draft retains executable actions, approval controls and context across navigation",
+        "line": 534
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › New Test resets the editor only after explicit discard and preserves saved tests",
+        "line": 570
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › duplicate names are rejected at the API, including concurrent saves and draft promotion",
+        "line": 607
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › editor status tracks saved drafts and approved tests; catalog filters and resumes them",
+        "line": 630
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › suite, case, status and search compose without confusing same-name records",
+        "line": 676
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › unified catalog refresh updates both record types and preserves active filters",
+        "line": 744
+      },
+      {
+        "id": "e2e-smoke.spec.ts › @e2e-smoke application smoke › two saved scripts can execute as a website suite",
+        "line": 779
+      },
+      {
+        "id": "element-discovery.spec.ts › scan one rendered page for editable sequential element names and transient locators @sanity",
+        "line": 31
+      },
+      {
+        "id": "element-discovery.spec.ts › the scanner reports partial coverage and clears found results after an HTTP error @sanity",
+        "line": 155
+      },
+      {
+        "id": "element-discovery.spec.ts › text observations exclude protected captions and referenced region names #343",
+        "line": 189
+      },
+      {
+        "id": "element-discovery.spec.ts › password label status stays out of whole-page verification suggestions #343",
+        "line": 204
+      },
+      {
+        "id": "element-discovery.spec.ts › found descriptions separate observed labels from aliases and saved data @sanity",
+        "line": 238
+      },
+      {
+        "id": "element-discovery.spec.ts › the login fixture displays its visible field labels without submitting the form @sanity",
+        "line": 357
+      },
+      {
+        "id": "element-discovery.spec.ts › capability lab descriptions use local item captions and native button captions @sanity",
+        "line": 383
+      },
+      {
+        "id": "element-discovery.spec.ts › 23 discovered controls paginate 10, 10 and 3 and retain a rename @sanity",
+        "line": 419
+      },
+      {
+        "id": "element-discovery.spec.ts › save across found pages, recall offline after restart, and review additions on rediscovery @sanity",
+        "line": 455
+      },
+      {
+        "id": "element-discovery.spec.ts › an all-saved rescan shows overlapping positions without adding or replacing saved records @sanity",
+        "line": 617
+      },
+      {
+        "id": "element-discovery.spec.ts › bulk selection is page-local and saved element management works after restart @sanity",
+        "line": 672
+      },
+      {
+        "id": "element-discovery.spec.ts › an active Elements review supports late saves on a large scan and closes on replacement or navigation",
+        "line": 769
+      },
+      {
+        "id": "export.spec.ts › portable TypeScript passes in a separate Playwright process with live intent targets",
+        "line": 69
+      },
+      {
+        "id": "export.spec.ts › portable export selects the correct product-scoped Add to cart button",
+        "line": 82
+      },
+      {
+        "id": "export.spec.ts › exported assertion mismatch fails independently without weakening the expectation",
+        "line": 120
+      },
+      {
+        "id": "export.spec.ts › export supports every action, escapes content and permits origin overrides",
+        "line": 138
+      },
+      {
+        "id": "export.spec.ts › export rejects cross-origin URL assertions, navigation and malformed input",
+        "line": 183
+      },
+      {
+        "id": "export.spec.ts › CLI exports a standalone spec without starting a browser",
+        "line": 198
+      },
+      {
+        "id": "export.spec.ts › review UI exports only approved saved tests and never creates an extra file @sanity",
+        "line": 210
+      },
+      {
+        "id": "export.spec.ts › portable export uses toContainText only when comparison mode is contains",
+        "line": 264
+      },
+      {
+        "id": "export.spec.ts › portable existential visibility passes on a later visible match",
+        "line": 279
+      },
+      {
+        "id": "export.spec.ts › portable existential visibility rejects all hidden matches",
+        "line": 279
+      },
+      {
+        "id": "export.spec.ts › portable scoped result assertion: approved result selector excludes matching unrelated record",
+        "line": 323
+      },
+      {
+        "id": "export.spec.ts › portable scoped result assertion: approved result selector accepts custom record markup",
+        "line": 323
+      },
+      {
+        "id": "export.spec.ts › portable scoped result assertion: missing approved selector cannot match other results",
+        "line": 323
+      },
+      {
+        "id": "export.spec.ts › portable scoped result assertion: exact rejects extra result text",
+        "line": 323
+      },
+      {
+        "id": "export.spec.ts › portable scoped result assertion: contains rejects wrong case",
+        "line": 323
+      },
+      {
+        "id": "export.spec.ts › portable scoped result assertion: exact accepts exact result text",
+        "line": 323
+      },
+      {
+        "id": "export.spec.ts › portable scoped result assertion: scoped table data",
+        "line": 323
+      },
+      {
+        "id": "export.spec.ts › portable scoped result assertion: repeated generic records",
+        "line": 323
+      },
+      {
+        "id": "export.spec.ts › portable scoped result assertion: hidden matching text",
+        "line": 323
+      },
+      {
+        "id": "export.spec.ts › portable scoped result assertion: query outside records",
+        "line": 323
+      },
+      {
+        "id": "export.spec.ts › portable visible text assertion: hidden target",
+        "line": 363
+      },
+      {
+        "id": "export.spec.ts › portable visible text assertion: hidden descendant",
+        "line": 363
+      },
+      {
+        "id": "export.spec.ts › portable visible text assertion: visible target with hidden diagnostic",
+        "line": 363
+      },
+      {
+        "id": "export.spec.ts › portable strict role: long HTML id must not redirect to prefix decoy",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: long test id must not redirect to prefix decoy",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: whitespace in HTML id must not redirect to normalized decoy",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: long name prefix must not execute",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: complete long name resolves",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: case mismatch must not execute",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: aria-hidden control must not execute",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: exact button with legacy hint",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: legacy hint rejects unique exact link",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: strict role",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: duplicate exact links",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable strict role: partial button decoy",
+        "line": 414
+      },
+      {
+        "id": "export.spec.ts › portable intent remains strict after DOM mutation: reorder",
+        "line": 453
+      },
+      {
+        "id": "export.spec.ts › portable intent remains strict after DOM mutation: reuse-id",
+        "line": 453
+      },
+      {
+        "id": "export.spec.ts › portable intent remains strict after DOM mutation: duplicate",
+        "line": 453
+      },
+      {
+        "id": "flow-library-ui.spec.ts › saved page flows survive copy and replacement and reopen as reusable subsets through the UI",
+        "line": 15
+      },
+      {
+        "id": "generation.spec.ts › page exception diagnostic is bounded and redacted, not sent to the model",
+        "line": 13
+      },
+      {
+        "id": "generation.spec.ts › creates a valid review-only draft using a live page snapshot",
+        "line": 51
+      },
+      {
+        "id": "generation.spec.ts › offline fixture mode generates a valid draft and it runs with no model",
+        "line": 65
+      },
+      {
+        "id": "generation.spec.ts › model cannot smuggle unverified CSS into an executable draft",
+        "line": 83
+      },
+      {
+        "id": "generation.spec.ts › rejects a model falsely claiming human confirmation",
+        "line": 94
+      },
+      {
+        "id": "generation.spec.ts › rejects AI-supplied traceability even when its requirement IDs and links are schema-valid",
+        "line": 100
+      },
+      {
+        "id": "generation.spec.ts › rejects generated cross-origin navigation",
+        "line": 111
+      },
+      {
+        "id": "generation.spec.ts › blocked initial HTTP 403 inspection aborts generation before any AI request",
+        "line": 122
+      },
+      {
+        "id": "generation.spec.ts › requirement-based assertion detects an intentional completed-count defect",
+        "line": 166
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › Discovery Flows edits multiple revision-pinned subsets inline",
+        "line": 8
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › each legacy group receives a distinct editable test suite and keeps its assignment across restart",
+        "line": 114
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › opening Discovery starts without a suite after navigation or reload",
+        "line": 203
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › suite pages keep scan progress, suggestions and selection with their suite",
+        "line": 245
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › a named suite's first page survives a failed scan and retries without adding a second suite",
+        "line": 329
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › a confirmed step rescan offers a newly revealed link in the originating suite",
+        "line": 364
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › identically named suites on two websites retain their groups and can add six suggested pages",
+        "line": 409
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › a draft discovers 73 pages, retains filtered selections and reuses the first scan on create",
+        "line": 495
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › changing the first URL discards a pending scan and a failed draft scan can be retried",
+        "line": 559
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › suite and suggestion tables page independently and retain source-aware selections",
+        "line": 617
+      },
+      {
+        "id": "group-flow-handoff.spec.ts › empty workspace composes three subsets in Flows, extracts a range and runs its approved revision",
+        "line": 697
+      },
+      {
+        "id": "group-flow-release.spec.ts › group flow verifies a page-scoped component, preserves revisions and transfers offline",
+        "line": 20
+      },
+      {
+        "id": "group-flow-timing.spec.ts › reusable step timing survives nesting, Verify, and immutable approved suite execution #320",
+        "line": 20
+      },
+      {
+        "id": "history-ui.spec.ts › Run trends › switches heatmap outcomes and charts, opens the recorded run and preserves day and scope",
+        "line": 57
+      },
+      {
+        "id": "history-ui.spec.ts › website suite dropdown paginates 10 executions and includes singles without duplicate run list",
+        "line": 190
+      },
+      {
+        "id": "history-ui.spec.ts › Delete All History requires confirmation, removes reports globally but keeps approved scripts and unrelated files",
+        "line": 251
+      },
+      {
+        "id": "history-ui.spec.ts › Delete All History rejects deletion while a script is running",
+        "line": 306
+      },
+      {
+        "id": "history.spec.ts › run/suite reports and failure evidence survive a full review-server restart",
+        "line": 65
+      },
+      {
+        "id": "history.spec.ts › failure summaries review only shareable evidence and return to the filtered history page @sanity",
+        "line": 197
+      },
+      {
+        "id": "history.spec.ts › suite triage keeps execution order and reviews a safe summary from restored History @sanity",
+        "line": 325
+      },
+      {
+        "id": "history.spec.ts › downloads the reviewed report for passing and failing historical runs and opens it offline @sanity",
+        "line": 410
+      },
+      {
+        "id": "history.spec.ts › restoration ignores incomplete, corrupt and unrecognized directories",
+        "line": 510
+      },
+      {
+        "id": "history.spec.ts › history rejects invalid pagination without changing saved tests",
+        "line": 561
+      },
+      {
+        "id": "history.spec.ts › passing run has a report but does not expose nonexistent failure screenshot",
+        "line": 583
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › response diagnostics automatically include successful output without saving raw responses",
+        "line": 95
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › failed initial generation displays both actual malformed responses without enabling capture @sanity",
+        "line": 107
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › automatic capture retains failed first response and successful retry",
+        "line": 131
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › single-step proposal preserves unaffected steps and confirmed approvals",
+        "line": 143
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › suffix proposal preserves prefix and strips requirement links to removed IDs",
+        "line": 162
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › continuation preserves original requirement and remaps new instruction independently",
+        "line": 183
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › adding another task maps new instructions and preserves unrelated requirements @sanity",
+        "line": 199
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › unsafe and malformed proposals cannot alter or approve a test",
+        "line": 223
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › automatic response diagnostics expose successful output and clear it on demand @sanity",
+        "line": 235
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › UI proposes suffix replacement, requires Apply and leaves replacement steps unapproved @sanity",
+        "line": 274
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › Groq intermittent JSON-mode failure is retried once without changing saved tests",
+        "line": 324
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › delete a named task uses a valid item-specific click and preserves approved prefix",
+        "line": 352
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › malformed click action is rejected with actionable explanation, no changes saved",
+        "line": 377
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › incremental panel shows clear progress and then hides it after output",
+        "line": 394
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › Help dialog explains the workflow and limitations without generating AI requests",
+        "line": 416
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › regeneration rejects initial navigation without calling provider",
+        "line": 448
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › regeneration rejects unknown approval without calling provider",
+        "line": 448
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › regeneration rejects blank instructions without calling provider",
+        "line": 448
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › replacing the final step retains all earlier steps and only their approvals",
+        "line": 456
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › single-step mode rejects multiple replacements without saving a test",
+        "line": 472
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › invalid new mapping availability does not discard valid executable continuation",
+        "line": 481
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › mapping availability may be omitted and new links stay unconfirmed",
+        "line": 495
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › UI explains malformed AI response and allows retry without editing instructions @sanity",
+        "line": 505
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › JSON-only malformed incremental response is recovered once and does not save a test",
+        "line": 538
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › JSON-only incremental recovery stops after two malformed responses without saving",
+        "line": 552
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › live reinterpretation is temporarily disabled at UI and API boundary",
+        "line": 566
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › continuation permits interaction-only replacement and withholds previous fill values",
+        "line": 590
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › continuation rejects assertion-free combined test and empty replacement",
+        "line": 612
+      },
+      {
+        "id": "incremental-regeneration.spec.ts › continuation rejects cross-origin navigation and discards only synthetic entry",
+        "line": 622
+      },
+      {
+        "id": "intercepted-search-click.spec.ts › unique Google Search button blocked by autocomplete offers human-approved Enter alternative",
+        "line": 81
+      },
+      {
+        "id": "intercepted-search-click.spec.ts › blocked submit button outside the query form never offers an unverified Enter change",
+        "line": 138
+      },
+      {
+        "id": "issue-338.spec.ts › ordinary flows appear in Suite flows Add Flow and run from a pinned composition #338",
+        "line": 31
+      },
+      {
+        "id": "json-response-recovery.spec.ts › initial generation falls back to text after explicit HTTP 400 JSON failure @sanity",
+        "line": 30
+      },
+      {
+        "id": "json-response-recovery.spec.ts › incremental text fallback preserves earlier and later steps and review gates @sanity",
+        "line": 49
+      },
+      {
+        "id": "json-response-recovery.spec.ts › unrecoverable fallback never requests a third completion or approves partial output",
+        "line": 69
+      },
+      {
+        "id": "json-response-recovery.spec.ts › initial generation never falls back on quota, authentication or unrelated 400",
+        "line": 84
+      },
+      {
+        "id": "json-response-recovery.spec.ts › JSON-only initial generation rejects provider JSON failure without text retry",
+        "line": 93
+      },
+      {
+        "id": "json-response-recovery.spec.ts › JSON-only incremental failure retries once in JSON and leaves definition unchanged",
+        "line": 100
+      },
+      {
+        "id": "json-response-recovery.spec.ts › mixed locator recovery preserves contextual intent across captured cart workflows",
+        "line": 121
+      },
+      {
+        "id": "json-response-recovery.spec.ts › mixed locator recovery rejects conflicting and unsupported fields",
+        "line": 137
+      },
+      {
+        "id": "json-response-recovery.spec.ts › JSON-only incremental retry repairs captured mixed locator shape and preserves prefix @sanity",
+        "line": 151
+      },
+      {
+        "id": "json-response-recovery.spec.ts › JSON-only initial generation corrects malformed completion once with original requirements @sanity",
+        "line": 166
+      },
+      {
+        "id": "json-response-recovery.spec.ts › JSON-only initial generation corrects missing assertion with actionable feedback",
+        "line": 184
+      },
+      {
+        "id": "json-response-recovery.spec.ts › initial correction is bounded and requires explicit opt-in",
+        "line": 197
+      },
+      {
+        "id": "locator-fallback.spec.ts › explicit testid selector passes and exports independently of Groq",
+        "line": 50
+      },
+      {
+        "id": "locator-fallback.spec.ts › explicit id selector passes and exports independently of Groq",
+        "line": 50
+      },
+      {
+        "id": "locator-fallback.spec.ts › explicit css selector passes and exports independently of Groq",
+        "line": 50
+      },
+      {
+        "id": "locator-fallback.spec.ts › explicit xpath selector passes and exports independently of Groq",
+        "line": 50
+      },
+      {
+        "id": "locator-fallback.spec.ts › missing and invalid CSS/XPath selectors produce reviewable preflight warnings",
+        "line": 66
+      },
+      {
+        "id": "locator-fallback.spec.ts › ambiguous XPath stays unapproved and fails closed at runtime",
+        "line": 83
+      },
+      {
+        "id": "manual-credential-flows.spec.ts › the default Discovery workspace manages write-only test accounts without a vault key @sanity",
+        "line": 25
+      },
+      {
+        "id": "manual-credential-flows.spec.ts › session credentials verify a protected outcome and can be restored to the same saved flow after restart @sanity",
+        "line": 73
+      },
+      {
+        "id": "manual-credential-flows.spec.ts › credential verification fails closed on changed identity, outbound requests, redirects and public outcomes",
+        "line": 268
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › an explicit step timeout is reviewed and pinned through verification and approved execution",
+        "line": 294
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › Wait for next step is reviewed and pinned in an approved test",
+        "line": 385
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › Wait for next step stops on readiness and respects the exact text and its budget",
+        "line": 460
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › Run Tests timeout waits for a delayed default-timed step in an approved flow",
+        "line": 493
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › a timed interaction rejects duplicates and same-position replacements before input",
+        "line": 541
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › find exact visible native heading text in a flow and an approved saved test @sanity",
+        "line": 571
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › text refinement replays the working prefix and returns reliable areas without saving",
+        "line": 690
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › cancelling assertion refinement closes the fresh browser context",
+        "line": 729
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › post-step discovery requires confirmation, refuses failed prefixes and reports incomplete coverage",
+        "line": 750
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › a catalog change during Rescan prevents stale results from becoming saveable",
+        "line": 778
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › Rescan rejects invalid windows and observes for the 15-second limit without replaying the prefix",
+        "line": 805
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › the Rescan preview fits both themes and cancellation during observation releases the browser",
+        "line": 831
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › Rescan preserves a working copy when the selected saved flow changed elsewhere",
+        "line": 877
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › cancelling post-step discovery closes its browser context before prefix effects",
+        "line": 924
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › Find text offers explicit text and area choices for an unsaved working assertion @sanity",
+        "line": 945
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › partial whole-page text evidence leads to an explicit bounded search area",
+        "line": 995
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › Find text keeps its editor and observation within the narrow flow viewport @sanity",
+        "line": 1046
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › choose a dynamically rendered results area and reject the same text in a toast @sanity",
+        "line": 1133
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › History preserves the executed scope and opens the current assertion without replay",
+        "line": 1277
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › long Find text expectations stay within the verification and observation panels in both themes @sanity",
+        "line": 1329
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › find text is a standalone step with searchable observation and correction @sanity",
+        "line": 1393
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › new text assertions exclude editable values and require a valid immediate action",
+        "line": 1515
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › an approved legacy linked check still requires a new occurrence on replay",
+        "line": 1545
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › an existing linked check can be deliberately converted after moving it",
+        "line": 1589
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › native dropdown, radio and number steps run through verification and approved saved-flow tests @sanity",
+        "line": 1639
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › invalid native control actions fail before mutation and skip later steps",
+        "line": 1704
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › verify a saved Discovery flow in the editor and rerun a manually corrected draft @sanity",
+        "line": 1742
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › verification directs a cross-page same-site link to a reviewed Switch page @sanity",
+        "line": 1829
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › verification pins saved definitions and stops safely on failure or navigation @sanity",
+        "line": 1857
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › the shared runner refuses multiple live matches without interacting",
+        "line": 1932
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › New Test reviews one exact-URL saved flow, saves an approved copy and runs it through History @sanity",
+        "line": 1948
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › saved-flow approval rejects stale, forged and unapproved tests and retains restricted runtime failures",
+        "line": 2068
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › rediscover three initially unavailable textboxes and a checkbox after saving a flow @sanity",
+        "line": 2141
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › a reviewed native button can enable and change caption without accepting a competing target",
+        "line": 2198
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › D40",
+        "line": 2240
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › Find text suggestions use reviewed evidence and require explicit replay and acceptance",
+        "line": 2323
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › failed verification suggestion refresh preserves the manual expectation",
+        "line": 2386
+      },
+      {
+        "id": "manual-discovery-flow-verification.spec.ts › updated suggestions sample through the preceding authored wait",
+        "line": 2409
+      },
+      {
+        "id": "manual-discovery-flow.spec.ts › Create/Edit Flows sits beside the URL and scanned pages open their own flow workspace @sanity",
+        "line": 22
+      },
+      {
+        "id": "manual-discovery-flow.spec.ts › New Flow starts a separate draft on the same URL without overwriting the selected flow @sanity",
+        "line": 128
+      },
+      {
+        "id": "manual-discovery-flow.spec.ts › flow switching keeps an incomplete or stale draft and ignores obsolete recall responses @sanity",
+        "line": 207
+      },
+      {
+        "id": "manual-discovery-flow.spec.ts › author and recall ordered single-page flow drafts and protect their saved elements @sanity",
+        "line": 298
+      },
+      {
+        "id": "manual-discovery-flow.spec.ts › rediscover ordinary controls on the expanded flow fixture while restricted controls remain blocked @sanity",
+        "line": 530
+      },
+      {
+        "id": "multi-page-discovery.spec.ts › four-page-stateful-journey",
+        "line": 116
+      },
+      {
+        "id": "multi-page-discovery.spec.ts › saved controls stay pinned to their catalog while steps run on the selected page",
+        "line": 274
+      },
+      {
+        "id": "multi-page-discovery.spec.ts › return-visits-share-controls-and-preserve-ordered-steps",
+        "line": 374
+      },
+      {
+        "id": "multi-page-discovery.spec.ts › verify and execute a 10-step saved suite flow",
+        "line": 452
+      },
+      {
+        "id": "multi-page-discovery.spec.ts › verify and execute a 20-step saved suite flow",
+        "line": 452
+      },
+      {
+        "id": "multi-page-discovery.spec.ts › verify and execute a 30-step saved suite flow",
+        "line": 452
+      },
+      {
+        "id": "multi-page-discovery.spec.ts › verify and execute a 40-step saved suite flow",
+        "line": 452
+      },
+      {
+        "id": "multi-page-discovery.spec.ts › verify and execute a 50-step saved suite flow",
+        "line": 452
+      },
+      {
+        "id": "multi-page-fixture.spec.ts › multi-page practice site carries reviewed items across four local pages @sanity",
+        "line": 5
+      },
+      {
+        "id": "named-suite-execution.spec.ts › runs exact ordinary and signed-flow suite members and retains their history after membership changes",
+        "line": 12
+      },
+      {
+        "id": "nested-navigation.spec.ts › a bare / navigates to the configured nested hash app, never the 404 origin root",
+        "line": 87
+      },
+      {
+        "id": "nested-navigation.spec.ts › generated draft uses the snapshot's exact TodoMVC URL, including /todomvc/#/",
+        "line": 140
+      },
+      {
+        "id": "nested-navigation.spec.ts › fresh AI scripts explicitly use placeholder for both fill and press Enter",
+        "line": 173
+      },
+      {
+        "id": "nested-navigation.spec.ts › ambiguous explicit placeholder fails safely instead of pressing on an arbitrary input",
+        "line": 208
+      },
+      {
+        "id": "new-test-suite-flows.spec.ts › New Test finds saved page and reusable flows by suite and keeps the selected start page and membership",
+        "line": 7
+      },
+      {
+        "id": "page-url-flow-picker.spec.ts › ordinary Add Flow finds exact page URLs without choosing a suite or group #338",
+        "line": 31
+      },
+      {
+        "id": "preflight.spec.ts › preflight identifies grounded alternatives, ambiguity and dynamic targets without clicking",
+        "line": 7
+      },
+      {
+        "id": "preflight.spec.ts › preflight refuses navigation outside configured origin before opening pages",
+        "line": 74
+      },
+      {
+        "id": "progressive-navigation.spec.ts › reviewed query identities keep ordered functional values and reject private destinations",
+        "line": 26
+      },
+      {
+        "id": "progressive-navigation.spec.ts › a saved terminal link works without a Switch page through Verify and approved replay",
+        "line": 40
+      },
+      {
+        "id": "progressive-navigation.spec.ts › native navigation from an empty workspace through progressive authoring #323 #325 #326",
+        "line": 142
+      },
+      {
+        "id": "progressive-navigation.spec.ts › native navigation from an empty workspace through reviewed results page authoring #323 #325 #326",
+        "line": 142
+      },
+      {
+        "id": "progressive-navigation.spec.ts › native navigation from an empty workspace through explicit query authoring #323 #325 #326",
+        "line": 142
+      },
+      {
+        "id": "progressive-navigation.spec.ts › native navigation from an empty workspace through remove switch authoring #323 #325 #326",
+        "line": 142
+      },
+      {
+        "id": "progressive-navigation.spec.ts › native navigation from an empty workspace through pending page script authoring #323 #325 #326",
+        "line": 142
+      },
+      {
+        "id": "progressive-navigation.spec.ts › native navigation from an empty workspace through existing submitter authoring #323 #325 #326",
+        "line": 142
+      },
+      {
+        "id": "prototype-discovery-controls.spec.ts › prototype native values are verified on the fixture and retained in an approved test @sanity",
+        "line": 93
+      },
+      {
+        "id": "prototype-discovery-controls.spec.ts › native disclosure and switch keep the requested state across repeated actions @sanity",
+        "line": 130
+      },
+      {
+        "id": "prototype-discovery-controls.spec.ts › bundled file attachment is approved and replayed without a user-supplied path @sanity",
+        "line": 150
+      },
+      {
+        "id": "prototype-discovery-controls.spec.ts › demo attachment rejects another page and a multiple-file input",
+        "line": 168
+      },
+      {
+        "id": "prototype-discovery-controls.spec.ts › native date and time with generated IDs replay only with matching unique test hooks and labels",
+        "line": 191
+      },
+      {
+        "id": "prototype-discovery-controls.spec.ts › a reviewed modal close reports hidden until the opening step is allowed to wait",
+        "line": 229
+      },
+      {
+        "id": "repair-edit-integrity.spec.ts › invalid edit cannot overwrite the approved script",
+        "line": 53
+      },
+      {
+        "id": "repair-edit-integrity.spec.ts › save as new preserves original and creates an independent copy",
+        "line": 63
+      },
+      {
+        "id": "repair-edit-integrity.spec.ts › replacement preserves original instructions despite attempted overwrite",
+        "line": 75
+      },
+      {
+        "id": "repair-edit-integrity.spec.ts › repair rejects nonexistent run evidence without modifying approved scripts",
+        "line": 88
+      },
+      {
+        "id": "repair-edit-integrity.spec.ts › repair-target rejects nonexistent run evidence without modifying approved scripts",
+        "line": 88
+      },
+      {
+        "id": "repair-edit-integrity.spec.ts › repair-assertion-target rejects nonexistent run evidence without modifying approved scripts",
+        "line": 88
+      },
+      {
+        "id": "repair-edit-integrity.spec.ts › repair-submit rejects nonexistent run evidence without modifying approved scripts",
+        "line": 88
+      },
+      {
+        "id": "repair-edit-integrity.spec.ts › repair-assertion rejects nonexistent run evidence without modifying approved scripts",
+        "line": 88
+      },
+      {
+        "id": "repair-edit-integrity.spec.ts › passing execution cannot be used as evidence to rewrite an assertion",
+        "line": 97
+      },
+      {
+        "id": "repair-edit-integrity.spec.ts › failed assertion repair requires confirmation and rejects invalid or unchanged expectations",
+        "line": 106
+      },
+      {
+        "id": "requirement-preservation.spec.ts › initial generation permits reviewed execution with explicitly acknowledged missing coverage @sanity",
+        "line": 8
+      },
+      {
+        "id": "requirement-preservation.spec.ts › first-open explanation is dismissible, persists across reload and remains accessible in Help",
+        "line": 42
+      },
+      {
+        "id": "requirement-preservation.spec.ts › AI reinterpretation explains invalidated requirement mappings and allows explicit step association",
+        "line": 66
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › generation rejects blank URL",
+        "line": 33
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › generation rejects blank instructions",
+        "line": 33
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › generation rejects oversized instructions",
+        "line": 33
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › generation rejects unknown provider",
+        "line": 33
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › generation rejects missing provider",
+        "line": 33
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › approved test name length 1",
+        "line": 43
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › approved test name length 200",
+        "line": 43
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › approved test name length 201",
+        "line": 43
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › suite rejects empty selection",
+        "line": 67
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › suite rejects duplicate selection",
+        "line": 67
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › suite rejects oversized selection",
+        "line": 67
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › suite rejects path traversal selection",
+        "line": 67
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › save rejects off-origin navigation without returning an approved ID",
+        "line": 74
+      },
+      {
+        "id": "review-api-boundaries.spec.ts › history deletion requires exact confirmation",
+        "line": 82
+      },
+      {
+        "id": "review.spec.ts › initial page JavaScript exception is explained separately from selector defects",
+        "line": 50
+      },
+      {
+        "id": "review.spec.ts › unverified login placeholders are critical blockers, not amber advisory warnings @sanity",
+        "line": 92
+      },
+      {
+        "id": "review.spec.ts › JavaScript page warnings stay advisory, never incorrectly labelled as blockers",
+        "line": 201
+      },
+      {
+        "id": "review.spec.ts › test-design issues panel highlights CSS/XPath brittleness and links to step editor",
+        "line": 252
+      },
+      {
+        "id": "review.spec.ts › read-only selector preflight suggests an Add button when generated label is wrong @sanity",
+        "line": 274
+      },
+      {
+        "id": "review.spec.ts › HTTP 403 target shows inspection error and no draft instead of a false-positive test",
+        "line": 306
+      },
+      {
+        "id": "review.spec.ts › plain-English input produces a readable review-only fixture draft",
+        "line": 340
+      },
+      {
+        "id": "review.spec.ts › Approve all steps explicitly confirms every proposed step without auto-saving or hiding individual review",
+        "line": 362
+      },
+      {
+        "id": "review.spec.ts › user edits a step using form fields, without editing JSON",
+        "line": 402
+      },
+      {
+        "id": "review.spec.ts › review warns when AI proposes generic checkbox intent across multiple items",
+        "line": 450
+      },
+      {
+        "id": "review.spec.ts › run approved test from browser and show per-step diagnostics without CLI",
+        "line": 465
+      },
+      {
+        "id": "review.spec.ts › failed UI run shows first assertion mismatch and screenshot/trace downloads",
+        "line": 488
+      },
+      {
+        "id": "review.spec.ts › tester reviews dynamic final text assertion, explicitly approves correction and reruns",
+        "line": 526
+      },
+      {
+        "id": "review.spec.ts › saved test can be loaded, edited and resaved entirely via the review UI",
+        "line": 635
+      },
+      {
+        "id": "review.spec.ts › editable DOM search works with no initial suggestions and cannot silently fix expectation",
+        "line": 683
+      },
+      {
+        "id": "review.spec.ts › wrong existing button text assertion searches product div and repairs selector via UI",
+        "line": 746
+      },
+      {
+        "id": "review.spec.ts › live DOM Products text repairs missing heading assertion through UI, then reruns",
+        "line": 880
+      },
+      {
+        "id": "review.spec.ts › missing Add label exposes live Add button for UI-only repair and complete rerun",
+        "line": 980
+      },
+      {
+        "id": "review.spec.ts › bulk locator repair previews later matching steps and preserves other actions",
+        "line": 1056
+      },
+      {
+        "id": "review.spec.ts › human chooses among live checkbox candidates; repaired copy reruns successfully @sanity",
+        "line": 1096
+      },
+      {
+        "id": "review.spec.ts › cannot run an unsaved or arbitrary path, or access nonexistent report",
+        "line": 1187
+      },
+      {
+        "id": "review.spec.ts › Test 1 repairs string-valued steps with one extra mocked Groq call @sanity",
+        "line": 1198
+      },
+      {
+        "id": "review.spec.ts › two malformed responses stop after one bounded retry with safe step diagnostics",
+        "line": 1254
+      },
+      {
+        "id": "review.spec.ts › Test 1 Groq upstream 400 is identified correctly in the generator UI without a real model call",
+        "line": 1292
+      },
+      {
+        "id": "review.spec.ts › review server rejects malformed instructions and off-origin writes",
+        "line": 1348
+      },
+      {
+        "id": "review.spec.ts › requires a human test name and offers previous application URLs",
+        "line": 1364
+      },
+      {
+        "id": "review.spec.ts › saving a new website test switches Run Tests from the previous suite to its own URL",
+        "line": 1388
+      },
+      {
+        "id": "review.spec.ts › save API rejects missing or whitespace-only tester names",
+        "line": 1452
+      },
+      {
+        "id": "review.spec.ts › reviewer selects Contains and saved assertion preserves its explicit comparison mode",
+        "line": 1463
+      },
+      {
+        "id": "review.spec.ts › draft and live execution identify DOM-wide assertions without treating them as failures",
+        "line": 1479
+      },
+      {
+        "id": "review.spec.ts › Save & Run persists once, focuses execution and reuses unchanged approved test",
+        "line": 1506
+      },
+      {
+        "id": "review.spec.ts › Save & Run is disabled for unreviewed drafts and does not run after a save failure",
+        "line": 1534
+      },
+      {
+        "id": "review.spec.ts › Save Draft is discoverable in the Test Management picker",
+        "line": 1551
+      },
+      {
+        "id": "review.spec.ts › working draft preserves partial approvals and original instructions without becoming runnable",
+        "line": 1590
+      },
+      {
+        "id": "review.spec.ts › approved test retains source instructions and Save as New keeps original",
+        "line": 1619
+      },
+      {
+        "id": "review.spec.ts › approval and save readiness require a test name before generation and confirmations before save",
+        "line": 1662
+      },
+      {
+        "id": "review.spec.ts › name entered before generation survives and save-area name enables approval and JSON save",
+        "line": 1682
+      },
+      {
+        "id": "review.spec.ts › all required inputs gate Generate Draft and update readiness before save @sanity",
+        "line": 1704
+      },
+      {
+        "id": "review.spec.ts › new test name entered before generation survives and permits saving and execution",
+        "line": 1737
+      },
+      {
+        "id": "review.spec.ts › failed regeneration removes prior successful draft and disables saving stale steps",
+        "line": 1767
+      },
+      {
+        "id": "review.spec.ts › invalid instructions disable generation without destroying the previously reviewed draft",
+        "line": 1807
+      },
+      {
+        "id": "review.spec.ts › URL input and recent website selector visually indicate only one active source",
+        "line": 1820
+      },
+      {
+        "id": "review.spec.ts › failed radio selection can open direct step editor and change action without AI @sanity",
+        "line": 1861
+      },
+      {
+        "id": "review.spec.ts › direct failed step editor supports fill recovery without suggestions @sanity",
+        "line": 1922
+      },
+      {
+        "id": "review.spec.ts › direct failed step editor supports assert-url recovery without suggestions @sanity",
+        "line": 1922
+      },
+      {
+        "id": "review.spec.ts › element search API retrieves only the selected failed run step evidence @sanity",
+        "line": 1996
+      },
+      {
+        "id": "review.spec.ts › element picker populates locator without silently changing action @sanity",
+        "line": 2042
+      },
+      {
+        "id": "review.spec.ts › element picker falls back to manual editing when retained evidence is unavailable @sanity",
+        "line": 2100
+      },
+      {
+        "id": "review.spec.ts › partial paragraph assertion recovery combines verified locator and confirmed comparison @sanity",
+        "line": 2159
+      },
+      {
+        "id": "review.spec.ts › explicit equality assertion recovery must not offer weaker comparison @sanity",
+        "line": 2219
+      },
+      {
+        "id": "review.spec.ts › search-result assertion recovery preserves scope and never promotes diagnostic text @sanity",
+        "line": 2271
+      },
+      {
+        "id": "review.spec.ts › action compatibility design warning links to editor and refreshes after correction @sanity",
+        "line": 2323
+      },
+      {
+        "id": "review.spec.ts › positional requirement warnings refresh after index correction @sanity",
+        "line": 2363
+      },
+      {
+        "id": "review.spec.ts › requirement mapping review starts concise and exposes linked step navigation @sanity",
+        "line": 2402
+      },
+      {
+        "id": "review.spec.ts › visibility assertion draft states existential matching and preserves explicit ordinal @sanity",
+        "line": 2436
+      },
+      {
+        "id": "runner.spec.ts › only page-root DOM assertions are flagged; URL checks are exempt",
+        "line": 17
+      },
+      {
+        "id": "runner.spec.ts › executes the complete task lifecycle and isolates the next run",
+        "line": 39
+      },
+      {
+        "id": "runner.spec.ts › reports incorrect expectations, skips later steps and captures failure evidence @sanity",
+        "line": 61
+      },
+      {
+        "id": "runner.spec.ts › final task count is reported as an assertion mismatch, not a 1ms locator timeout",
+        "line": 92
+      },
+      {
+        "id": "runner.spec.ts › reports missing targets as execution errors",
+        "line": 152
+      },
+      {
+        "id": "runner.spec.ts › CLI runs a JSON case and returns exit zero",
+        "line": 178
+      },
+      {
+        "id": "runner.spec.ts › CLI returns exit one for an assertion failure",
+        "line": 191
+      },
+      {
+        "id": "runner.spec.ts › contains text assertion accepts dynamic prefix while exact remains strict",
+        "line": 214
+      },
+      {
+        "id": "search-result-assertions.spec.ts › scoped search assertion accepts matching card",
+        "line": 57
+      },
+      {
+        "id": "search-result-assertions.spec.ts › scoped search assertion rejects query echoed outside unrelated result",
+        "line": 57
+      },
+      {
+        "id": "search-result-assertions.spec.ts › scoped search assertion rejects query in heading with no result cards",
+        "line": 57
+      },
+      {
+        "id": "search-result-assertions.spec.ts › AI draft missing a query fill restores type-then-Enter and actually searches",
+        "line": 90
+      },
+      {
+        "id": "search-result-assertions.spec.ts › AI draft matching the user search query is deterministically scoped to results",
+        "line": 138
+      },
+      {
+        "id": "search-result-assertions.spec.ts › ordinary text assertions and unrelated expected values remain unscoped",
+        "line": 168
+      },
+      {
+        "id": "search-result-assertions.spec.ts › generalised search-result containers: visible matching record in a labelled results table",
+        "line": 229
+      },
+      {
+        "id": "search-result-assertions.spec.ts › generalised search-result containers: visible matching record in an ARIA grid",
+        "line": 229
+      },
+      {
+        "id": "search-result-assertions.spec.ts › generalised search-result containers: matching repeated generic records in a labelled result region",
+        "line": 229
+      },
+      {
+        "id": "search-result-assertions.spec.ts › generalised search-result containers: query in result region heading but not in any record",
+        "line": 229
+      },
+      {
+        "id": "search-result-assertions.spec.ts › generalised search-result containers: query only in hidden content of a recognised result card",
+        "line": 229
+      },
+      {
+        "id": "search-result-assertions.spec.ts › generalised search-result containers: query only in a results table column heading",
+        "line": 229
+      },
+      {
+        "id": "search-result-assertions.spec.ts › generalised search-result containers: query only in an unrelated unscoped table",
+        "line": 229
+      },
+      {
+        "id": "site-suites.spec.ts › website suites group scripts by origin and retain exact source URL in separate safe folders",
+        "line": 58
+      },
+      {
+        "id": "site-suites.spec.ts › confirmed individual deletion only removes its approved script and preserves other suite members",
+        "line": 132
+      },
+      {
+        "id": "site-suites.spec.ts › deleting website suite removes scripts but retains completed run evidence",
+        "line": 158
+      },
+      {
+        "id": "site-suites.spec.ts › existing flat JSON scripts stay visible under unassigned suite and can be deleted",
+        "line": 195
+      },
+      {
+        "id": "site-suites.spec.ts › legacy script assignment needs confirmation, verifies URL and keeps original ID",
+        "line": 219
+      },
+      {
+        "id": "smoke.spec.ts › browser automation scaffold can interact with a page",
+        "line": 3
+      },
+      {
+        "id": "suite.spec.ts › suite executes each approved test independently and keeps running after failures",
+        "line": 65
+      },
+      {
+        "id": "suite.spec.ts › rejects unknown, duplicate, empty and overly large suites before running",
+        "line": 108
+      },
+      {
+        "id": "suite.spec.ts › suite holds the shared execution lock and forbids replacing queued cases",
+        "line": 136
+      },
+      {
+        "id": "suite.spec.ts › suite UI selects saved cases and drills into failure evidence",
+        "line": 161
+      },
+      {
+        "id": "suite.spec.ts › Run Tests panel contains both one-script tools and multi-script execution without a separate upper selector",
+        "line": 196
+      },
+      {
+        "id": "test-suite-management.spec.ts › Test Management groups approved tests by named suite and preserves the saved definitions",
+        "line": 27
+      },
+      {
+        "id": "test-suite-management.spec.ts › a suite edit uses the revision from when its dialog opened and requires explicit retry",
+        "line": 113
+      },
+      {
+        "id": "test-suite-management.spec.ts › a pending Run Tests refresh preserves the suite and test chosen while it loads",
+        "line": 145
+      },
+      {
+        "id": "traceability.spec.ts › reviewer maps requirements, sees gaps and persists only explicit links",
+        "line": 41
+      },
+      {
+        "id": "traceability.spec.ts › saved API rejects forged links and never treats legacy tests as covered",
+        "line": 116
+      },
+      {
+        "id": "two-page-discovery.spec.ts › two-page-stateful-journey",
+        "line": 70
+      },
+      {
+        "id": "two-page-discovery.spec.ts › page-b-authoring-parity",
+        "line": 314
+      },
+      {
+        "id": "two-page-discovery.spec.ts › a reviewed JavaScript button reaches only the declared destination and stale capture saves fail closed",
+        "line": 472
+      },
+      {
+        "id": "two-page-discovery.spec.ts › a reviewed transition rejects redirects, history, popup, reload, other origins, and a second document",
+        "line": 529
+      },
+      {
+        "id": "two-page-discovery.spec.ts › eleven-page discovery reopens and executes one reviewed visit per page",
+        "line": 573
+      },
+      {
+        "id": "two-page-discovery.spec.ts › search and save a late result in an 84-element rescan",
+        "line": 664
+      }
+    ]
   }
 }

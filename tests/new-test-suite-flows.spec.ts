@@ -1,5 +1,6 @@
+import {openDiscoverySuite} from "./open-discovery-suite.js";
 import { expect, test } from "@playwright/test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createReviewServer } from "../src/review-server.js";
@@ -27,7 +28,7 @@ test("New Test finds saved page and reusable flows by suite and keeps the select
       name: "Check catalogue", nodes: [{kind: "step", url: books, step: step()}] });
     await page.goto(base);
     await page.getByRole("button", {name: "Discovery", exact: true}).click();
-    await page.locator("#element-group-select").selectOption(groupId);
+    await openDiscoverySuite(page, groupId);
     await page.getByRole("button", {name: "Flows", exact: true}).click();
     await page.getByLabel("Flow page URL").fill(books);
     await page.getByRole("button", {name: "Create/Edit Flows"}).click();
@@ -74,5 +75,61 @@ test("New Test finds saved page and reusable flows by suite and keeps the select
     server.closeAllConnections();
     await new Promise<void>(done => server.close(() => done()));
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Pages for flows separates exact suite URLs from standalone history and clears a stale selection", async ({ browser, page, request }) => {
+  const root = await mkdtemp(join(tmpdir(), "membership-picker-"));
+  const server = await createReviewServer(root, browser);
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw Error("Missing port");
+  const base = "http://127.0.0.1:" + addr.port;
+  const origin = "https://books.example.test", paper = origin + "/books?edition=paper", digital = origin + "/books?edition=digital";
+  try {
+    const save = async (data: object) => {
+      const response = await request.post(base + "/api/discovery-url-groups/save", {data});
+      expect(response.ok(), await response.text()).toBe(true);
+      return response.json();
+    };
+    const first = await save({expectedRevision:0,name:"Books",pages:[{url:paper}]});
+    const books = first.groups[0].id;
+    await save({expectedRevision:1,name:"Editions",initialSuiteId:books,pages:[{url:paper},{url:digital}]});
+    const last = await save({expectedRevision:2,name:"Music",pages:[{url:origin + "/music"}]});
+    const music = last.groups.find((group: {name:string}) => group.name === "Music").id;
+    // Standalone scan history is an independent persisted catalogue.
+    const standalone = origin + "/standalone";
+    await writeFile(join(root, "discovery-scan-history.json"), JSON.stringify({schemaVersion:1,urls:[standalone,paper]}));
+    await page.goto(base);
+    await page.getByRole("button", {name:"Discovery",exact:true}).click();
+    const suite = page.locator("#workspace-suite"), history = page.locator("#manual-flow-history");
+    await openDiscoverySuite(page, books);
+    await page.locator("#show-manual-flows").click();
+    const members = history.locator('optgroup[label="Active suite pages"] option');
+    await expect(members).toHaveText([paper,digital]);
+    await expect(history.locator('optgroup[label="Other previously scanned pages"] option')).toHaveText([standalone]);
+    await history.selectOption(digital);
+    await expect(page.locator("#manual-flow-url")).toHaveValue(digital);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/test-suites/pages?suiteId=" + music, async route => {
+      await held;
+      await route.fulfill({status:503, json:{error:"Fixture read failure"}});
+    });
+    try {
+      await suite.selectOption(music);
+      await expect(members).toHaveCount(0);
+    } finally { release(); }
+    await expect(page.locator("#manual-flow-history-warning")).toBeVisible();
+    await expect(history.locator('optgroup[label="Previously scanned pages"] option')).toHaveText([standalone,paper]);
+    await history.selectOption(standalone);
+    await expect(page.locator("#manual-flow-url")).toHaveValue(standalone);
+    await suite.selectOption(books);
+    await expect(members).toHaveText([paper,digital]);
+    await expect(page.locator("#manual-flow-history-warning")).toBeHidden();
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(root, {recursive:true,force:true});
   }
 });

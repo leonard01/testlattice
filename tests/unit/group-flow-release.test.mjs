@@ -69,7 +69,7 @@ test("selected indirect consumers retain independent pins, later adopt all, and 
   assert.notEqual(source, variant);
   assert.equal((await list()).get(source).head, sourceHead);
   await assert.rejects(save("independent", [edited], { id: source, mode: "variant" }), /unique/i);
-  await assert.rejects(save("Foreign nested", [insert(top)], foreign), /group/i);
+  await assert.rejects(save("Foreign nested", [insert(top)], foreign), /selected suite pages/i);
   const unchanged = await graph.list(scope);
   await assert.rejects(save("Cycle", [insert(parent)], { id: source, mode: "all" }), /cyclic/i);
   await assert.rejects(
