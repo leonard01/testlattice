@@ -2,6 +2,8 @@
 
 [Version 0.3.10 release candidate and validation guide](docs/releases/v0.3.10.md)
 
+On the development branch, open **Discovery → Visual Test Builder (Experimental)** and choose a named suite. Add saved flows to a temporary canvas or inspect an approved test. Expand a flow to see its ordered actions, page switches, assertions and timing. Moving cards only changes the layout. Use Flows and New Test for editing, approval and execution through the existing workflow. [Try the two-page example](docs/manual-testing/visual-builder.md)
+
 I started TestLattice as an experiment in AI-assisted software testing. As it developed, I became more interested in the parts that could work reliably without AI: discovering controls, building reusable flows and checking explicit expectations against a real browser.
 
 I'm a QA engineer, and this is a personal project for exploring those ideas. I use AI development tools to help build it, but deterministic execution is the part I want to get right. Optional AI authoring is still available; the core workflow does not depend on it.
