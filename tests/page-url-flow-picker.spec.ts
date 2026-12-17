@@ -203,7 +203,12 @@ test("ordinary Add Flow finds exact page URLs without choosing a suite or group 
     await page.locator("#suite-site").selectOption(origin);
     await page.locator("#approved-tests").selectOption(approved.id);
     events.length = 0;
-    await operation(page, "run", () => button(page, "Run selected test").click());
+    const finished = page.waitForResponse(async response => response.url().startsWith(app+"/api/runs/") &&
+      response.ok() && (await response.json()).state !== "running");
+    const launched = await operation(page, "run", () => button(page, "Run selected test").click());
+    const report = await finished;
+    expect(report.url()).toBe(app+"/api/runs/"+launched.id);
+    expect((await report.json()).report.status).toBe("passed");
     await expect(page.locator("#run-status")).toContainText(/passed/i);
     expect(events).toEqual(expected);
     await button(page, "Test Execution History").click();

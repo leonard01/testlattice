@@ -173,9 +173,14 @@ reviewEnabledTest("a reviewed target requires explicit reselection and a fresh a
     const found = page.getByRole("table", { name: "Discovered elements" });
     const savedTable = page.getByRole("table", { name: "Saved elements" });
     const previous = savedTable.getByRole("row").filter({ hasText: "Reviewed save control" });
-    await scanPage.click();
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/discovery-elements/scan")),
+      scanPage.click()
+    ]);
     await expect(found.getByText("Target changed", { exact: true })).toBeVisible();
+    await page.locator("#inventory-saved").click();
     await expect(previous.getByText("Target changed", { exact: true })).toBeVisible();
+    await page.locator("#inventory-found").click();
     await page.getByRole("button", { name: "Review as new target", exact: true }).click();
     await page.getByLabel("Name for new target", { exact: true }).fill("Archive draft control");
     await expect(page.getByRole("button", { name: "Save new target", exact: true })).toBeDisabled();
@@ -186,13 +191,18 @@ reviewEnabledTest("a reviewed target requires explicit reselection and a fresh a
     ]);
     expect(reviewResponse.ok(), await reviewResponse.text()).toBe(true);
     const newName = savedTable.getByText("Archive draft control", { exact: true });
+    await page.locator("#inventory-saved").click();
     await expect(newName).toBeVisible();
-    await scanPage.click();
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/discovery-elements/scan")),
+      scanPage.click()
+    ]);
     await expect(found.getByText("Saved as Archive draft control", { exact: true })).toBeVisible();
     await expect(found.getByText("Target changed", { exact: true })).toBeVisible();
     await expect(found).toContainText("Reviewed save control");
     await expect(found).toContainText("Select Archive draft control in Flows and save the updated flow.");
     await expect(found.getByRole("button", { name: "Review as new target", exact: true })).toHaveCount(0);
+    await page.locator("#inventory-saved").click();
     await expect(previous.getByText("Target changed", { exact: true })).toBeVisible();
     await previous.getByRole("button", { name: "Delete saved element Reviewed save control", exact: true }).click();
     const [deleteResponse] = await Promise.all([
@@ -276,17 +286,20 @@ reviewEnabledTest("review multiple changed targets from a single scan @sanity", 
     const review = row.getByRole("button", { name: "Review as new target", exact: true });
     await expect(review).toBeVisible();
     await review.click();
-    await row.getByLabel("Name for new target", { exact: true }).fill(newName);
-    const save = row.getByRole("button", { name: "Save new target", exact: true });
+    const dialog = page.getByRole("dialog", {name:"Review as new target"});
+    await dialog.getByLabel("Name for new target", { exact: true }).fill(newName);
+    const save = dialog.getByRole("button", { name: "Save new target", exact: true });
     await expect(save).toBeDisabled();
-    await row.getByLabel("I reviewed this control on the page", { exact: true }).check();
+    await dialog.getByLabel("I reviewed this control on the page", { exact: true }).check();
     const [response] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith("/discovery-elements/reviewTarget")), save.click(),
     ]);
     expect(response.ok(), await response.text()).toBe(true);
     expect(response.request().postDataJSON().scanId).toBe(scan.scanId);
     await expect(found.getByText(`Saved as ${newName}`, { exact: true })).toBeVisible();
+    await page.locator("#inventory-saved").click();
     await expect(saved.getByText(newName, { exact: true })).toBeVisible();
+    await page.locator("#inventory-found").click();
     return response.request().postDataJSON();
   }
 

@@ -1277,6 +1277,16 @@ test("a reviewed native search submits one cross-path GET and preserves result s
       nodes:[...([searchFlow,selectFlow].map(flow=>({kind:"flow",id:randomUUID(),flowId:flow.id,revision:1}))),
         {kind:"step",url:destination,step:step("find-text",{value:"Book selected"})}]});
     const pick={...scope,id:composed.id,expectedRevision:composed.revision};
+    // Verifying the search component alone does not verify the composed boundary.
+    docs.length = 0;
+    const premature = await request.post(reviewURL + "/api/components/draft", {data:pick});
+    expect(premature.status()).toBe(409);
+    expect((await premature.json()).error).toContain("Unverified transition to " + destination);
+    expect(docs).toEqual([]);
+    const checked = await api("components/verify", pick);
+    expect(checked.status, JSON.stringify(checked.steps)).toBe("passed");
+    expect(docs).toEqual(["GET /", "GET /search?q=Health+Book", "clicked result"]);
+    docs.length = 0;
     const draft=await api("components/draft",pick);
     const approved=await api("saved-flow-tests/approve",{draftId:draft.draftId,testName:"Approved book search",
       approvedStepIds:draft.definition.steps.map((s:{id:string})=>s.id)});

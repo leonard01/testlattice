@@ -1,3 +1,4 @@
+import { safeTransitionAddress } from "./browser-request-policy.js";
 import { createHash } from "node:crypto";
 import { lstat, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
@@ -48,7 +49,7 @@ const savedDraft = z.object({ schemaVersion: z.literal(1), revision: revision.mi
 
 export { savedDraft as journeyDraftFileSchema };
 function correctPages(from: string, to: string) {
-  return from !== to && canonicalDiscoveryPageURL(to) === to && new URL(from).origin === new URL(to).origin;
+  return from !== to && safeTransitionAddress(from, to);
 }
 
 function reviewedClick(flow: ResolvedManualFlow) {
@@ -64,6 +65,20 @@ function validJourneySequence(source: ResolvedManualFlow, continuation: readonly
     continuation.every((page, index) => correctPages(pages[index].url, page.url) && reviewedClick(pages[index])) &&
     steps.length <= maxDiscoveryAuthoredSteps && new Set(steps.map(({ step }) => step.id)).size === steps.length &&
     steps.every(item => !("element" in item) || !!item.element.identityFingerprint);
+}
+
+// External anchors have no implicit terminal navigation. Check the actual
+// approved pair even when the ordinary editor has no journey draft.
+export function requireExternalBoundaries(pages: readonly ResolvedManualFlow[]) {
+  for (const [i, page] of pages.entries()) {
+    for (const [j, item] of page.steps.entries()) {
+      if (!("element" in item) || !item.element.crossOriginLink) continue;
+      const next = pages[i+1];
+      if (!next || j !== page.steps.length-1 ||
+          createHash("sha256").update(next.url).digest("hex") !== item.element.linkDestinationFingerprint)
+        throw new DiscoveryElementStoreError(400, "Configure transition to the exact linked website before running or approving this flow.");
+    }
+  }
 }
 
 export function validJourneySnapshot(source: ResolvedManualFlow, continuation: readonly ResolvedManualFlow[]) {
@@ -102,7 +117,17 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
     const segments = [...(value.preceding ?? []), value];
     if (new Set(segments.map(segment => segment.draftId)).size !== segments.length ||
         pages.slice(1).some((page, index) => !correctPages(pages[index], page)))
-      throw new DiscoveryElementStoreError(400, "Choose a URL different from the preceding page on the same origin, without sign-in information, sensitive query values, or a fragment.");
+      throw new DiscoveryElementStoreError(400, "Choose a URL different from the preceding page on the same origin or an authorised suite website, without sign-in information, sensitive query values, or a fragment.");
+  }
+
+  async function authorise(addresses: string[]) {
+    for (const [i, to] of addresses.entries()) {
+      if (!i) continue;
+      const from = addresses[i - 1];
+      if (new URL(from).origin !== new URL(to).origin &&
+          (!safeTransitionAddress(from,to) || !await reviewedPage?.(from,to)))
+        throw new DiscoveryElementStoreError(400, "Add both exact URLs to the same active suite before reviewing a different website.");
+    }
   }
 
   function checkSource(value: Prefix, source: ResolvedManualFlow) {
@@ -132,6 +157,7 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
 
   async function catalogFor(value: Prefix) {
     const preceding = value.preceding ?? [];
+    await authorise([value.entry.url,...preceding.map(p=>p.destination),value.destination]);
     const catalogs = await Promise.all([...preceding, value].map(async segment => {
       const catalog = await elements.recall({ url: segment.destination });
       if (catalog.revision !== segment.destinationRevision) throw stale();
@@ -180,7 +206,55 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
     });
   }
 
+  function captureCandidates(destination:string, workingPrefix:string,
+      {report, observed, saved}:Awaited<ReturnType<typeof discoverDestinationElements>>, recordArrival = false) {
+      if (!observed || report.status !== "passed") return {report,elements:[]};
+      const catalog = {elements:saved};
+      const candidates = observed.stable ? observed.elements.flatMap(candidate => {
+        if (!candidate.identityFingerprint || candidate.flowNativeFormControl === false ||
+            candidate.type === "textbox" && !candidate.flowTextEntry) return [];
+        const overlaps = catalog.elements.filter(saved => saved.locator.selector === candidate.locator.selector ||
+          saved.identityFingerprint === candidate.identityFingerprint);
+        if (!overlaps.length) return [candidate];
+        const saved = overlaps.find(item => item.type === "dropdown" && item.locator.selector === candidate.locator.selector &&
+          item.identityFingerprint === candidate.identityFingerprint);
+        return saved && candidate.selectOptions
+          ? [{ ...candidate, refreshOptionsFor: saved.name }]
+          : [];
+      }) : [];
+      const scan = elements.registerScan(destination, { ...observed, elements: candidates.map(candidate => {
+        if (!("refreshOptionsFor" in candidate)) return candidate;
+        const { refreshOptionsFor: _refreshOptionsFor, ...element } = candidate;
+        return element;
+      }) }, workingPrefix, undefined, recordArrival);
+      return { report, ...scan, elements: candidates, captureStatus: observed.status, observedAt: observed.observedAt };
+  }
+
   return {
+    authorise,
+    async probePrefix(pages:ResolvedManualFlow[], signal:AbortSignal) {
+      const [flow,...rest] = pages;
+      if (!reviewedClick(pages.at(-1)!))
+        throw new DiscoveryElementStoreError(400,"End the prefix with a reviewed click.");
+      // Without an expected target the normal runner can only report an
+      // existing permitted arrival or a sanitized blocked attempt.
+      const report = await runMappedManualFlow(flow,{id:flow.flowId,title:flow.title,version:1},browser,undefined,{signal},rest);
+      return {report};
+    },
+    async observePrefix(pages:ResolvedManualFlow[], destination:string, workingPrefix:string, windowMs:number, signal:AbortSignal) {
+      const [flow,...rest] = pages;
+      if (!reviewedClick(pages.at(-1)!) || !correctPages(pages.at(-1)!.url,destination))
+        throw new DiscoveryElementStoreError(400,"End the prefix with a reviewed click and choose another page.");
+      const catalog = await elements.recall({url:destination});
+      const result = await discoverDestinationElements(flow,destination,catalog.elements,windowMs,browser,signal,rest);
+      signal.throwIfAborted();
+      return captureCandidates(destination,workingPrefix,result,true);
+    },
+    async finishPrefix(destination:string, workingPrefix:string, scanId:string, expectedRevision:number,
+        selected:unknown, checkFlow:()=>Promise<void>) {
+      if (elements.observedScanPage(scanId,workingPrefix) !== destination) throw stale();
+      if (selected) await elements.save({url:destination,scanId,expectedRevision,selected,confirmNew:true},{workingPrefix,checkFlow});
+    },
     async recallDraft(input: unknown) {
       const parsed = recallDraftInput.safeParse(input);
       if (!parsed.success) throw new DiscoveryElementStoreError(400, "Choose the source flow of the saved journey draft.");
@@ -318,24 +392,7 @@ export function createTwoPageDiscovery(root: string, flows: ReturnType<typeof cr
       await sourceFor(value);
       await catalogFor(value);
       signal?.throwIfAborted();
-      const candidates = observed.stable ? observed.elements.flatMap(candidate => {
-        if (!candidate.identityFingerprint || candidate.flowNativeFormControl === false ||
-            candidate.type === "textbox" && !candidate.flowTextEntry) return [];
-        const overlaps = catalog.elements.filter(saved => saved.locator.selector === candidate.locator.selector ||
-          saved.identityFingerprint === candidate.identityFingerprint);
-        if (!overlaps.length) return [candidate];
-        const saved = overlaps.find(item => item.type === "dropdown" && item.locator.selector === candidate.locator.selector &&
-          item.identityFingerprint === candidate.identityFingerprint);
-        return saved && candidate.selectOptions
-          ? [{ ...candidate, refreshOptionsFor: saved.name }]
-          : [];
-      }) : [];
-      const scan = elements.registerScan(value.destination, { ...observed, elements: candidates.map(candidate => {
-        if (!("refreshOptionsFor" in candidate)) return candidate;
-        const { refreshOptionsFor: _refreshOptionsFor, ...element } = candidate;
-        return element;
-      }) }, key(value));
-      return { report, ...scan, elements: candidates, captureStatus: observed.status, observedAt: observed.observedAt };
+      return captureCandidates(value.destination, key(value), {report, observed, saved:catalog.elements});
     },
     async saveElements(input: unknown) {
       const parsed = saveInput.safeParse(input);

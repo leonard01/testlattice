@@ -1,8 +1,12 @@
 # TestLattice
 
-**Discover elements. Build reusable flows. Run approved tests. Investigate results.**
+[Version 0.3.10 release candidate and validation guide](docs/releases/v0.3.10.md)
 
-TestLattice v0.3.9 is an experimental, locally operated, Playwright-powered browser testing proof of concept. Build tests through the interface without writing automation code or calling an AI model. AI-assisted authoring is available as an experimental option.
+I started TestLattice as an experiment in AI-assisted software testing. As it developed, I became more interested in the parts that could work reliably without AI: discovering controls, building reusable flows and checking explicit expectations against a real browser.
+
+I'm a QA engineer, and this is a personal project for exploring those ideas. I use AI development tools to help build it, but deterministic execution is the part I want to get right. Optional AI authoring is still available; the core workflow does not depend on it.
+
+The project is a locally operated Playwright proof of concept, not a finished testing platform. There are rough edges, and I'm interested in finding where the approach works and where it breaks.
 
 **Use trusted applications, fixtures and synthetic data only.** Ordinary heading observation can reveal marked-private text. The local POC has a known runtime dependency advisory and intermittent execution, Search and Rescan failures. Long flows can stop during destination capture. Avoid sensitive production data, untrusted imports, public deployment and security-critical testing. [Release limitations and validation results](CHANGELOG.md)
 
@@ -36,7 +40,7 @@ If the live site has changed or a link lacks a usable identity, review the scan 
 
 ### 2. Build two reusable flows
 
-Open **Discovery → Flows → Saved suite flows**. Choose the Books to Scrape page group and its associated suite. In **Saved group flow**, choose **New flow**, enter a name and open **Add step**. For each row, select **Page for the next step**, the saved element or **Visible page text**, and the interaction, then select **Insert step**.
+Open **Discovery → Flows → Saved suite flows**. Choose the Books to Scrape suite and relevant saved pages. In **Saved group flow**, choose **New flow**, enter a name and open **Add step**. For each row, select **Page for the next step**, the saved element or **Visible page text**, and the interaction, then select **Insert step**.
 
 Create these two flows separately:
 
@@ -55,7 +59,7 @@ Save each with **Save flow**, reopen the editor and saved definition if necessar
 1. Choose **New flow** and name it `Browse and check travel book`. Choose **Add Flow**, then select **Open Travel**.
 2. Choose **Add Flow** again and select **Check travel book**. Expand an inserted flow to inspect its steps and pinned revision.
 3. Add an individual step on Book details: **Visible page text → Find text**, with expected value `Product Information`. Save the composed flow.
-4. Reopen the flow and select **Verify with test run**. Inspect both page transitions and the explicit assertions. For ordinary navigation within the suite, the following authored step or nested flow supplies the reviewed page expectation; no separate manual Switch page is necessary for every click. Use **Finish on page** or an explicit reviewed Switch page when arrival alone is the final outcome.
+4. Reopen the flow and select **Verify with test run**. Inspect both page transitions and the explicit assertions. Use **Configure transition** on the departing step to review navigation where required; verify the complete composition before approval. Use **Finish on page** or an explicit reviewed Switch page when arrival alone is the final outcome.
 
 The composed journey uses a single browser session. A wrong destination stops dependent steps before they can interact with controls on an unintended page.
 
@@ -86,11 +90,11 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What is available in v0.3.9 |
+| Area | What is available in v0.3.10 |
 | --- | --- |
-| **Discovery** | Create named Test Suites from a starting page, discover suggested linked pages, choose pages to scan, filter found controls, review optional redacted previews and save controls in separate batches. |
+| **Discovery** | Create named Test Suites with pages from one or more sites, discover suggested linked pages, choose pages to scan, review optional redacted previews and save controls in separate batches. |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
-| **Discovery — Flows** | Build single- or multi-page flows using saved controls from suite pages. Verify actual destinations in one run; refine exact text assertions and review scope. |
+| **Discovery — Flows** | Build single- or multi-page flows using saved controls from suite pages, including reviewed cross-domain transitions. Verify actual destinations in one run; refine exact text assertions and review scope. |
 | **Reusable flow composition** | Insert saved flows alongside individual steps, inspect pinned revisions, verify the composed journey and control which dependent flows receive later edits. |
 | **Experimental Click suggestions** | While adding a Flow step, review a suggested eligible saved Click target, choose another saved target or dismiss the suggestion without changing the draft. A suggestion is advisory, not an executed or approved step. |
 | **Flow verification** | Execute a saved flow directly from Discovery, inspect step outcomes, correct the flow and verify again. |
@@ -110,7 +114,7 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 
 | Element | Supported interaction |
 | --- | --- |
-| Button and eligible link | Click within the saved page or before a reviewed same-origin switch |
+| Button and eligible link | Click within the saved page or before a reviewed page transition |
 | Eligible ordinary textbox | Enter text, clear text |
 | Checkbox | Check, uncheck |
 | Native radio button | Select radio |
@@ -124,10 +128,10 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 
 ## Quick start
 
-Requires Node.js 22+, npm and Playwright Chromium. After publication, use the tagged source for a reproducible installation. To evaluate the public candidate before tagging, use the branch `release/v0.3.9` instead. Run in Git Bash on Windows or a shell on macOS/Linux:
+Requires Node.js 22+, npm and Playwright Chromium. The example below checks out the release candidate. Run in Git Bash on Windows or a shell on macOS/Linux:
 
 ```bash
-git clone --depth 1 --branch v0.3.9 https://github.com/leonard01/testlattice.git
+git clone --depth 1 --branch release/v0.3.10 https://github.com/leonard01/testlattice.git
 cd testlattice
 npm ci
 npx playwright install chromium
@@ -155,8 +159,8 @@ Press **Ctrl+C** in the terminal to stop the demo servers. Use `npm start` to st
 Use the bundled practice site to try reviewed navigation without an external website.
 
 1. Open **Discovery → Elements → New suite**. Name it `Practice shop`, enter `http://127.0.0.1:3203/` and choose **Find linked pages**. Add the catalog suggestion, create the suite and scan `http://127.0.0.1:3203/catalog`.
-2. Save **Open catalog** on Home. In **Discovery → Flows → Saved suite flows**, select the suite's page group and create a new flow. Add **Open catalog → Click** on Home.
-3. Choose the catalog in **Finish on page** to assert terminal arrival, or add a reviewed action or check on the catalog page. Save and reopen the flow, then select **Verify with test run** and inspect the reached URL.
+2. Save **Open catalog** on Home. In **Discovery → Flows → Saved suite flows**, select the suite and create a new flow. Add **Open catalog → Click** on Home.
+3. Use **Configure transition** to review the catalog destination, then assert terminal arrival or add a reviewed action or check on the catalog page. Save and reopen the flow, then select **Verify with test run** and inspect the reached URL.
 4. Use **Review as test** or **New Test → Use saved flow** with Practice shop selected. Approve, save, run and reopen the result in History.
 
 See the [bundled suite-page walkthrough](docs/manual-testing/v0.3.7-suite-pages.md) for more detail.
@@ -187,8 +191,8 @@ If a control is already saved, use its existing saved name. When repeating the t
 
 ### 2. Build a reusable flow
 
-1. Open **Discovery → Flows**.
-2. Choose `http://127.0.0.1:3000/` in **Scanned pages for flows**. You can also enter it in **Flow page URL** and click **Create/Edit Flows**.
+1. Close the single-page scan with **Back to suite pages**, then open **Discovery → Flows**.
+2. Choose `http://127.0.0.1:3000/` in **Pages for flows**. You can also enter it in **Flow page URL** and click **Create/Edit Flows**.
 3. Click **New Flow** and name it `Add task and verify`.
 4. Use **Add step** to create these steps in order:
 
@@ -304,24 +308,24 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 - **Local Chromium POC:** no API, mobile or load testing, manual interaction recorder or graphical test builder yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
 - **History retention.** Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
-See the [v0.3.9 release notes](CHANGELOG.md) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+See the [v0.3.10 candidate notes](CHANGELOG.md) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
 
 ## What's next
 
-Small, independently validated releases expand the complete test lifecycle:
+These are the directions I'm working towards. Some are experiments, and the order can change as I learn more:
 
 | Stage | Planned capability |
 | --- | --- |
 | v0.3.7 | Unified suite pages, reusable flows, reviewed navigation and offline workspace transfer |
 | v0.3.8 | Authoring usability, text verification refinements, experimental Click suggestions and focused compatibility fixes |
 | v0.3.9 | Reusable flow composition, explicit copy and replace, experimental verification suggestions |
-| v0.3.10 (planned) | Application-wide UI overhaul preserving current functionality |
-| v0.4.0 (planned) | Basic graphical test builder and dependable composition; target at least 95% eligible website compatibility and functional testability on a defined benchmark |
+| v0.3.10 (candidate) | Multi-domain suites, shared controls, reviewed transitions and improved previews |
+| v0.4.0 (planned) | Free-form graphical builder, reusable components, basic branching and execution feedback; compatibility improves incrementally |
 | Around stable composition — number unassigned | Reviewed deterministic sign-in using configured accounts and secure credential references |
 | Early v0.4.x — numbers unassigned | Experimental manual interaction recording into ordinary saved flows, with graphical authoring and execution/results improvements in separate increments |
-| Later increments | Integrated recording within Flows (record a full flow, insert recorded steps or re-record a step), screenshot playback, richer components, static parameters, safe test editing with version history and suite automation; dynamic execution, optional intelligence and REST API testing follow the longer-term plan |
+| Later increments | Integrated recording within Flows (record a full flow, insert recorded steps or re-record a step), screenshot playback, richer components, static parameters, safe test editing with version history and suite automation; deterministic test effectiveness, API discovery and testing, and optional advisory assistance follow the longer-term plan |
 
-Authentication is paused in the current product. The first composition milestone can ship independently of sign-in. Recording is an early priority and does not depend on full screenshot playback or an expanded graphical editor.
+Authentication is paused in the current product. The graphical builder can ship independently of sign-in. Recording is an early priority and does not depend on full screenshot playback or an expanded graphical editor.
 
 Planned features and compatibility targets are not claims of current support. The [roadmap](ROADMAP.md) explains the release sequence, authentication scope, execution/results work and capabilities awaiting a release assignment. Published functionality is recorded in the [changelog](CHANGELOG.md).
 
@@ -340,19 +344,7 @@ The current execution backend is Playwright. Export applies to supported ordinar
 
 ## Regression testing
 
-```bash
-npm run typecheck
-npm run build
-npm run test:unit
-npm run test:smoke
-npm test
-```
-
-The deterministic checks use controlled fixtures. For the v0.3.9 case results and maintainer disposition, see the [release notes](CHANGELOG.md).
-
-
-
-Local regression concurrency can be selected with `npm run test:low-spec`, `npm run test:parallel` or `npm run test:performance`. Run history is retained under `regression-history/`.
+Run the focused smoke checks with `npm run test:smoke` or build and use `npm run test:smoke:extended`. The [validation guide](docs/releases/v0.3.10.md) explains focused packs and [the release procedure](docs/public-release-pipeline.md) covers approval and recovery.
 
 ## Documentation
 

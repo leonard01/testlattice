@@ -43,8 +43,10 @@ test("Create/Edit Flows sits beside the URL and scanned pages open their own flo
     await button("Discovery").click();
     await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(first);
+    await button("Back to suite pages").click();
+    await expect(page.locator("#single-scan-dialog")).toBeHidden();
     await button("Flows").click();
-    const history = page.getByLabel("Pages for flows"), picker = page.getByLabel("Saved flow", { exact: true });
+    const history = page.getByLabel("Pages for flows", { exact: true }), picker = page.getByLabel("Saved flow", { exact: true });
     const flowUrl = page.getByLabel("Flow page URL", { exact: true });
     const openFlows = button("Create/Edit Flows");
     const workspace = page.getByRole("region", { name: "Create or edit a flow" });
@@ -254,11 +256,21 @@ test("flow switching keeps an incomplete or stale draft and ignores obsolete rec
     await expect(picker).toHaveValue(stored.id);
     await expect(name).toHaveValue("My working edit");
 
-    await apply(first + "?query=1");
+    const distinct = first + "?query=1";
+    await apply(distinct);
     await dialog.getByRole("button", { name: "Discard changes" }).click();
-    await expect(status).toContainText("page URL");
+    await expect(status).toHaveText("No saved flows for this page.");
+    await expect(address).toHaveValue(distinct);
     await expect(picker).toBeDisabled();
-    await expect(page.getByRole("region", { name: "Create or edit a flow" })).toBeHidden();
+    await expect(picker.locator("option")).toHaveText(["Choose a saved flow"]);
+    const editor = page.getByRole("region", { name: "Create or edit a flow" });
+    await expect(editor).toBeVisible();
+    await expect(button("New Flow")).toBeEnabled();
+    await expect(name).toBeHidden();
+    await apply(first + "?token=blocked");
+    await expect(status).toHaveText("Use an HTTP or HTTPS flow page URL without sign-in information, sensitive query parameters, or a fragment.");
+    await expect(picker).toBeDisabled();
+    await expect(editor).toBeHidden();
     await expect(name).toBeHidden();
 
     let releaseOld!: () => void;
@@ -348,10 +360,11 @@ test("author and recall ordered single-page flow drafts and protect their saved 
       ]);
       expect(response.ok()).toBe(true);
     }
-    async function saveFlow() {
+    async function saveFlow(action: "Save flow" | "Replace original" = "Save flow") {
+      await expect(button(action)).toBeEnabled();
       const [response] = await Promise.all([
         page.waitForResponse(response => response.url() === reviewURL + "/api/manual-discovery-flows/save"),
-        button("Save flow").click(),
+        button(action).click(),
       ]);
       expect(response.ok()).toBe(true);
       await expect(flowStatus).toHaveText("Flow saved as an authored draft.");
@@ -419,8 +432,11 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await expect(rows.first()).toHaveAttribute("data-step-id", first.steps[1].id);
     await button("Expand step 2").click();
     await stepValue(2).fill("Review draft");
-    await saveFlow();
-    const edited = (await recall()).flows[0];
+    await expect(button("Save as new flow")).toBeEnabled();
+    await saveFlow("Replace original");
+    const replaced = await recall();
+    expect(replaced.flows).toHaveLength(1);
+    const edited = replaced.flows[0];
     expect(edited).toEqual({
       ...first, name: "Edited task flow", steps: [first.steps[1], { ...first.steps[0], value: "Review draft" }],
     });
@@ -501,6 +517,8 @@ test("author and recall ordered single-page flow drafts and protect their saved 
     await expect(label("Saved flow").locator("option")).toHaveText(["Choose a saved flow", "Another draft"]);
     await button("Elements").click();
     await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
+    await label("Page URL").fill(url);
+    await button("Recall saved elements").click();
     await button("Delete saved element Task entry").click();
     await page.getByRole("dialog", { name: "Delete element", exact: true }).getByRole("button", { name: "Delete element", exact: true }).click();
     await expect(page.locator("#element-saved-status")).toContainText("Saved element deleted.");

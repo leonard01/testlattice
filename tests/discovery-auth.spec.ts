@@ -240,6 +240,8 @@ test("paused authentication is unavailable by default even with retained evidenc
     await expect(page.getByRole("button", { name: "Scan page" })).toBeVisible();
     await expect(page.locator("#authentication-discovery-editor")).toBeHidden();
     await expect(page.locator("#flow-account-add")).toBeHidden();
+    await page.getByRole("button", { name: "Back to suite pages", exact: true }).click();
+    await expect(page.locator("#single-scan-dialog")).toBeHidden();
     await page.locator("#nav-new").click();
     await expect(page.locator("#open-flow-discovery")).toBeHidden();
     for (const endpoint of ["discovery-flows/read", "discovery-flows/save", "discovery-credentials/status", "discovery-credentials/save", "discovery-credentials/remove", "discovery-auth/prepare", "discovery-auth/run", "discovery-auth/retain", "discovery-auth/list", "discovery-auth/quarantine", "discovery-auth/suggest"]) {

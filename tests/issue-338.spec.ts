@@ -1,3 +1,4 @@
+import {openDiscoverySuite} from "./open-discovery-suite.js";
 import { expect, test, type Page } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -175,7 +176,7 @@ test("ordinary flows appear in Suite flows Add Flow and run from a pinned compos
     app = await listen(server);
     await page.goto(app);
     await button(page, "Discovery").click();
-    await page.locator("#workspace-suite").selectOption(suite);
+    await openDiscoverySuite(page, suite);
     await button(page, "Flows").click();
     await button(page, "Saved suite flows").click();
     await gf("flow").selectOption({ label: "Complete Book Journey" });

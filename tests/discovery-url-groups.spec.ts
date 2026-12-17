@@ -1,3 +1,4 @@
+import {openDiscoverySuite} from "./open-discovery-suite.js";
 import { expect, test } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -40,8 +41,10 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     await btn("Discovery").click();
     const suitePanel = page.getByRole("region", { name: "Test suite pages", exact: true });
     const notice = page.locator("#element-group-poc-notice");
-    await expect(suitePanel.getByRole("button", { name: "Scan a single page" })).toBeVisible();
+    await expect(suitePanel).toBeVisible();
+    await expect(btn("Scan a single page")).toBeVisible();
     await expect(btn("Back to suite pages")).toBeHidden();
+    await page.getByText("Help with scanning and saving elements", {exact:true}).click();
     await expect(notice).toBeVisible();
     await expect(notice).toContainText("Experimental proof of concept. Element previews may be intermittent.");
     await expect(field("Page URL")).toBeHidden();
@@ -53,6 +56,7 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     await btn("Scan a single page").press("Enter");
     await expect(field("Page URL")).toBeFocused();
     await field("Page URL").fill(target + "/draft");
+    await btn("Back to suite pages").click();
     await btn("Flows").click();
     await btn("Elements").click();
     await expect(page.getByRole("heading", { name: "Test suite pages", exact: true })).toBeVisible();
@@ -60,9 +64,9 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     await btn("Scan a single page").click();
     await expect(field("Page URL")).toHaveValue(target + "/draft");
     await btn("Back to suite pages").press("Enter");
-    await expect(field("Saved page group")).toBeFocused();
+    await expect(page.locator("#discovery-open-suite")).toBeFocused();
     expect(reached).toEqual([]);
-    await expect(page.locator(".discovery-group-toolbar").getByLabel("Capture previews for this public or synthetic page")).toBeVisible();
+    await expect(page.locator(".discovery-scan-tools").getByLabel("Capture previews for this public or synthetic page")).toBeVisible();
     await btn("New suite").press("Enter");
     await expect(page.getByRole("dialog", { name: "New suite" })).toBeVisible();
     await expect(page.getByRole("dialog").getByLabel("Suite name",{exact:true})).toBeFocused();
@@ -75,9 +79,9 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     await expect(starts.nth(1)).not.toBeChecked();
     await starts.nth(1).check();
     await field("Page 2 label (optional)").fill("Broken");
-    await field("Page 2 URL").fill(home + "/broken");
+    await field("Page 2 URL").fill(home + "/broken#fragment");
     await btn("Create suite").click();
-    await expect(page.getByRole("alert").filter({ hasText: "Use URLs from the same website and port." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "or a fragment." })).toBeVisible();
     await field("Page 2 URL").fill(target + "/broken");
     await page.getByText("Paste URLs", { exact: true }).click();
     await field("One URL per line").fill(target + "/last\n" + target + "/remove-me");
@@ -87,7 +91,7 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     await btn("Remove page 4").click();
     await field("Page 3 label (optional)").fill("Last");
     await btn("Create suite").click();
-    await expect(page.getByText("URL group saved.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Suite pages saved.", { exact: true })).toBeVisible();
     const list = await (await post("discovery-url-groups/list", {})).json();
     const { id: groupId } = list.groups[0];
     expect((await post("discovery-url-groups/save", { expectedRevision: 0, name: "Stale", pages: [{ url: target + "/first" }] })).status()).toBe(409);
@@ -202,9 +206,9 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     expect(reached).toEqual(["/first", "/broken", "/last"]);
 
     await btn("Manage pages").click();
-    await field("Group name").fill("Renamed practice pages");
-    await btn("Save page group").click();
-    await expect(field("Saved page group").locator("option:checked")).toHaveText("Renamed practice pages");
+    await field("Page 1 label (optional)").fill("First updated");
+    await btn("Save pages").click();
+    await expect(page.locator("#workspace-suite").locator("option:checked")).toContainText("Practice pages");
     await expect(page.locator("#element-group-page-url")).toHaveText(target + "/last");
     await page.setViewportSize({ width: 390, height: 844 });
     await field("Appearance").selectOption("light");
@@ -222,7 +226,7 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     review = await serve();
     home = await listen(review);
     await openGroups();
-    await field("Saved page group").selectOption({ label: "Renamed practice pages" });
+    await openDiscoverySuite(page, groupId);
     await selectPage("Last", "/last");
     await expect(found.getByRole("row", { name: /Save item Visible text/ })).toBeVisible();
     await expect(page.getByText(/This observation is read-only/)).toBeVisible();
@@ -244,9 +248,7 @@ test("URL Groups integrate page review and preserve per-page drafts across repea
     expect(reached).toEqual(["/first", "/broken", "/last", "/last", "/first"]);
 
     await btn("Manage pages").click();
-    await btn("Delete group").click();
-    await page.getByRole("dialog", { name: "Delete group", exact: true }).getByRole("button", { name: "Delete group", exact: true }).click();
-    await expect(page.getByText("URL group deleted.", { exact: true })).toBeVisible();
+    await expect(btn("Delete group")).toHaveCount(0);
     expect((await recall("/first")).elements).toHaveLength(4);
   } finally { release?.(); await Promise.all([close(review), close(fixture)]); await rm(root, { recursive: true, force: true }); }
 });
@@ -272,9 +274,18 @@ test("URL membership edits preserve active reviews, release removed scan slots a
   const add = () => button("Add page").click();
   const remove = async (position: number) => {
     await button("Manage pages").click();
-    await button("Remove page " + position).click();
-    await button("Save page group").click();
-    await expect(page.getByText("URL group saved.", { exact: true })).toBeVisible();
+    await expect(button("Remove page " + position)).toBeDisabled();
+    await button("Cancel").click();
+    const catalogue = await (await request.post(home + "/api/discovery-url-groups/list", {data:{}})).json();
+    const record = catalogue.groups[0];
+    const result = await request.post(home + "/api/discovery-url-groups/save", {data:{expectedRevision:catalogue.revision, groupId:record.id, name:record.name, pages:record.pages.filter((_:unknown,i:number)=>i!==position-1).map(({url}:{url:string})=>({url}))}});
+    expect(result.status()).toBe(409);
+    const before = await page.locator("#element-group-results button").count();
+    await page.locator("#element-group-results button").nth(position-1).click();
+    await page.locator("#detach-page").click();
+    await page.locator("#delete-dialog-confirm").click();
+    await expect(page.locator("#element-group-results button")).toHaveCount(before - 1);
+    await reviewPage("/second").click();
   };
   try {
     const originalPages = ["/first", "/second", "/third", "/fourth"];
@@ -285,7 +296,7 @@ test("URL membership edits preserve active reviews, release removed scan slots a
     await page.setViewportSize({ width: 1280, height: 850 });
     await page.goto(home);
     await button("Discovery").click();
-    await field("Saved page group").selectOption({ label: "Existing group" });
+    await openDiscoverySuite(page, (await seeded.json()).savedGroupId);
     const groupScans = originalPages.map(scanResponse);
     await button("Scan pages").click();
     expect((await Promise.all(groupScans)).every(response => response.ok())).toBe(true);
@@ -299,7 +310,7 @@ test("URL membership edits preserve active reviews, release removed scan slots a
       return range.getClientRects().length;
     })).toBe(1);
     const suggestion = page.getByRole("row", { name: /Register/ }).getByRole("button", { name: "Use suggested name", exact: true });
-    expect((await suggestion.boundingBox())!.y).toBeGreaterThanOrEqual((await description.boundingBox())!.y + (await description.boundingBox())!.height);
+    expect.soft((await suggestion.boundingBox())!.y).toBeGreaterThanOrEqual((await description.boundingBox())!.y + (await description.boundingBox())!.height);
     await suggestion.press("Enter");
     await expect(field("Rename link1")).toHaveValue("Register");
     await field("Select Register").check();
@@ -307,15 +318,15 @@ test("URL membership edits preserve active reviews, release removed scan slots a
     await expect(page.getByText("Saved as Register", { exact: true })).toBeVisible();
 
     await add();
-    const dialog = page.getByRole("dialog", { name: "Add URLs to group" });
+    const dialog = page.getByRole("dialog", { name: "Add suite pages" });
     await expect(field("Page 1 URL")).toBeFocused();
     await expect(field("Scan newly added URLs immediately")).not.toBeChecked();
     await field("Page 1 URL").fill(target + "/first");
-    await button("Add to group").click();
-    await expect(dialog.getByRole("alert")).toContainText("This URL is already in the group");
+    await button("Add to suite").click();
+    await expect(dialog.getByRole("alert")).toContainText("This URL is already in the suite");
     await expect(field("Page 1 URL")).toHaveValue(target + "/first");
     await field("Page 1 URL").fill("not an HTTP URL");
-    await button("Add to group").click();
+    await button("Add to suite").click();
     await expect(dialog.getByRole("alert")).toContainText("Enter an HTTP or HTTPS page URL");
     await button("Cancel").click();
     await expect(page.getByRole("heading", { name: "Suite pages",exact:true })).toBeVisible();
@@ -325,7 +336,7 @@ test("URL membership edits preserve active reviews, release removed scan slots a
     await dialog.getByText("Paste URLs", { exact: true }).click();
     await field("One URL per line").fill(target + "/cart");
     await button("Add pasted URLs").click();
-    await button("Add to group").click();
+    await button("Add to suite").click();
     await expect(reviewPage("/cart").locator("xpath=ancestor::tr")).toContainText("Not scanned");
     await expect(page.locator("#element-group-page-url")).toHaveText(target + "/cart");
     expect(visits).toEqual(originalPages);
@@ -347,7 +358,7 @@ test("URL membership edits preserve active reviews, release removed scan slots a
     const newScan = scanResponse("/new");
     await button("Add and scan").click();
     expect((await newScan).ok()).toBe(true);
-    await expect(page.getByText("URLs added to this group.", {exact:true})).toBeVisible();
+    await expect(page.getByText("Pages added to this suite.", {exact:true})).toBeVisible();
     await expect(page.locator("#element-group-page-url")).toHaveText(target + "/second");
     await expect(field("Select Second page draft")).toBeChecked();
     await button("Save selected elements").click();
@@ -358,16 +369,18 @@ test("URL membership edits preserve active reviews, release removed scan slots a
     await remove(5);
     await expect(page.locator("#element-group-page-url")).toHaveText(target + "/second");
 
-    await add();
-    await field("Page 1 URL").fill(target + "/first");
-    await button("Add to group").click();
-    await expect(reviewPage("/first").locator("xpath=ancestor::tr")).toContainText("Not scanned");
+    await page.locator("#retained-pages").click();
+    await page.locator("#retained-list p").filter({hasText:"/first"}).getByText("Restore page").click();
+    await page.locator("#delete-dialog-confirm").click();
+    await expect(reviewPage("/first").locator("xpath=ancestor::tr")).toContainText("Scanned");
     await reviewPage("/first").click();
+    await page.locator("#inventory-saved").click();
     await expect(page.getByRole("table", { name: "Saved elements" })).toContainText("Register");
-    await expect(page.getByRole("table", { name: "Discovered elements" })).toBeHidden();
+    await page.locator("#inventory-found").click();
+    await expect(field("Select button1")).toBeDisabled();
     expect(visits).toEqual([...originalPages, "/cart", "/new"]);
     const firstScan = scanResponse("/first");
-    await button("Scan selected URL").click();
+    await button("Rescan page").click();
     expect((await firstScan).ok()).toBe(true);
     await field("Select button1").check();
     await confirmNew.check();
@@ -420,19 +433,24 @@ test("Found elements filters the entire inventory and saves only the selected id
     await field("Visibility").selectOption("true");
     await field("Availability").selectOption("true");
     await field("Saved status").selectOption("available");
+    await button("Done").click();
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText("Archive note");
     await field("Rename button53").fill("Reviewed archive");
     await field("Search found elements").fill("Reviewed archive");
     await field("Select Reviewed archive").check();
+    await page.locator("#element-filter-toggle").click();
     await field("Visibility").selectOption("false");
+    await button("Done").click();
     await expect(page.getByText("No found elements match these filters.", { exact: true })).toBeVisible();
     await expect(page.getByText(/1 selected across all pages.*1 outside this view/)).toBeVisible();
     await expect(button("Save selected elements")).toBeEnabled();
     await button("Clear filters").press("Enter");
     await expect(field("Search found elements")).toBeFocused();
+    await page.locator("#element-filter-toggle").click();
     await field("Visibility").selectOption("false");
     await field("Availability").selectOption("false");
+    await button("Done").click();
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText("Hidden");
     await button("Clear filters").click();
@@ -441,7 +459,9 @@ test("Found elements filters the entire inventory and saves only the selected id
     await button("Save selected elements").click();
     await expect(page.getByText("Saved 2 elements.", { exact: true })).toBeVisible();
     await button("Clear filters").click();
+    await page.locator("#element-filter-toggle").click();
     await field("Saved status").selectOption("saved");
+    await button("Done").click();
     await expect(rows).toHaveCount(2);
     const response = await request.post(home + "/api/discovery-elements/recall", { data: { url: target } });
     expect((await response.json()).elements.map((element: { name: string }) => element.name).sort()).toEqual(["Reviewed archive", "button25"]);

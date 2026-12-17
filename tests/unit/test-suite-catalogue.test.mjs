@@ -67,7 +67,7 @@ test("named suites override default membership without changing approved URLs or
   assert.deepEqual(suite.tests, []);
   assert.notEqual(suite.id, start);
   await change({ action: "create", expectedRevision: 1, name: start.toUpperCase(), origin }, 409);
-  await change({ action: "assign", expectedRevision: 1, testId: foreign, suiteId: suite.id }, 400);
+  // Mixed origins are supported for named suites with a known approved source URL.
   await change({ action: "assign", expectedRevision: 1, testId: legacy, suiteId: suite.id }, 400);
 
   const movedOne = await change({ action: "assign", expectedRevision: 1, testId: second, suiteId: suite.id });
@@ -96,6 +96,8 @@ test("named suites override default membership without changing approved URLs or
   assert.deepEqual(new Set(deleted.suites.find(item => item.id === defaultId).tests.map(item => item.id)),
     new Set([first, second]));
   assert.deepEqual(deleted.suites.find(item => item.id === secondSuite.id).tests, []);
+  const mixed = await change({action:"assign", expectedRevision:8, testId:foreign, suiteId:secondSuite.id});
+  assert.deepEqual(mixed.suites.find(item => item.id === secondSuite.id).tests.map(item => item.id), [foreign]);
   assert.deepEqual(await Promise.all(approvedFiles.map(file => readFile(file, "utf8"))), original);
 });
 

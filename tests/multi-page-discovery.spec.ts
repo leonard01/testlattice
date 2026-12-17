@@ -162,15 +162,31 @@ test("four-page-stateful-journey", async ({ browser, page }) => {
     await step("Save flow", "discovery-two-page/saveDraft");
     await button("Collapse all").click();
     await page.setViewportSize({ width: 1280, height: 900 });
-    const summaries = page.locator(".flow-compact-toggle");
-    await expect(summaries).toHaveCount(12);
+    // Reviewed boundaries have their own disclosure beside the departing step.
+    const summaries = page.locator(".flow-compact-toggle:not(.transition-details)");
+    const transitions = page.locator(".flow-compact-toggle.transition-details");
+    await expect(summaries).toHaveCount(9);
+    await expect(transitions).toHaveCount(3);
+    for (const [index, departure] of [2, 3, 5].entries()) {
+      const cell = summaries.nth(departure - 1).locator("..");
+      const details = cell.locator(".transition-details");
+      await expect(details).toBeVisible();
+      await expect(details).toHaveAttribute("aria-expanded", "false");
+      const route = [url, ...expectedDestinations][index] + " → " + expectedDestinations[index];
+      const leaving = cell.getByText("Switches page after this step · Reviewed · " + route, { exact: true });
+      const arriving = summaries.nth(departure).locator("..").getByText("First step after page switch · Reviewed · " + route, { exact: true });
+      for (const band of [leaving, arriving]) {
+        await expect(band).toBeVisible();
+        await expect(band).toHaveAttribute("data-state", "Reviewed");
+      }
+    }
     await expect(summaries.last().locator(".flow-compact-action")).toHaveText("Find text");
     await expect(summaries.last().locator(".flow-compact-target")).toHaveText(expected);
     await expect(summaries.last().locator(".flow-compact-value")).toHaveText("Whole page");
     const alignment = await summaries.evaluateAll(rows => rows.map(row =>
       [row.getBoundingClientRect().height, ...["action", "target", "value", "chevron"].map(part =>
         row.querySelector(".flow-compact-" + part)!.getBoundingClientRect().x)]));
-    expect(alignment).toEqual(Array.from({ length: 12 }, () => alignment[0]));
+    expect(alignment).toEqual(Array.from({ length: 9 }, () => alignment[0]));
     await expect(page.getByText("Page D · " + expectedDestinations[2], { exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 900 });
     for (const theme of ["dark", "light"]) {

@@ -1,3 +1,4 @@
+import { canonicalDiscoveryPageURL } from "./discovery-page-address.js";
 import { isIP } from "node:net";
 import type { Request, BrowserContext } from "playwright";
 
@@ -60,14 +61,27 @@ export interface BrowserRequestCounters {
   blockedRequestKinds?: Record<string, number>;
 }
 
+
+// A different document origin is authorised separately by suite membership at
+// review time. A signed journey retains the exact pair after membership changes.
+export function safeTransitionAddress(source: string, destination: string) {
+  if (canonicalDiscoveryPageURL(source) !== source || canonicalDiscoveryPageURL(destination) !== destination) return false;
+  const a = new URL(source), b = new URL(destination);
+  if (a.origin === b.origin) return true;
+  const fixture = (url:URL) => ["localhost","127.0.0.1","[::1]"].includes(url.hostname) &&
+    url.protocol === "http:" && Number(url.port) >= 1024;
+  return fixture(a) && fixture(b) || a.protocol === "https:" && b.protocol === "https:" &&
+    publicHostname(a.hostname) && publicHostname(b.hostname) && !b.port;
+}
+
 /** Also supports ordinary route mocking in browser tests via fallback(). */
 export async function installBrowserRequestPolicy(
   context: BrowserContext,
-  approvedOrigin: string,
+  approvedOrigin: string | (() => string),
   counters?: BrowserRequestCounters,
 ): Promise<void> {
   await context.route("**/*", (route) => {
-    const decision = browserRequestDecision(route.request(), approvedOrigin);
+    const decision = browserRequestDecision(route.request(), typeof approvedOrigin === "function" ? approvedOrigin() : approvedOrigin);
     if (decision === "blocked") {
       if (counters) {
         counters.blockedCrossOriginRequests++;

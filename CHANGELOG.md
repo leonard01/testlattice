@@ -2,6 +2,19 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.3.10] — Release candidate
+
+- Discovery starts with no suite selected. Search saved suites, organise exact page URLs across sites and review shared controls. Detaching pages or deleting a suite keeps saved assets retrievable.
+- Browse suite flows, reuse saved steps and review page transitions at the step that leaves the page. Execution uses the approved definition.
+- Discovery waits briefly for movement before observing protected controls. Unrelated colour or busy-state changes discard fewer previews. Some previews remain unavailable for privacy, stability or size reasons.
+- Six smoke checks cover the core workflow. The complete deterministic inventory retains the other smoke cases. Release runs require candidate-specific approval.
+
+One thing I wanted to improve in this release was the way previews behave on busy pages. A change elsewhere on the page was sometimes enough to lose a perfectly useful image. The aim is to keep a useful crop when its identity and privacy checks still hold, not to pretend a screenshot proves that a control will work.
+
+The first full regression ran 604 browser cases in 12 minutes: 594 passed, with seven failures and three timeouts. All 423 unit tests and six core smoke checks passed. The ten failures also reproduced on selective hosted recheck. The subsequent corrected development candidate passed all ten affected cases, 14 related cases, six smoke checks and 45 targeted unit checks locally. This is selective evidence, not a new 604/604 full regression.
+
+Use trusted, synthetic data on loopback. Partial scans, live navigation, long flows and intermittent verification remain limitations. No general compatibility guarantee.
+
 ## [0.3.9] — Reusable flows and text verification
 
 Discovery → Flows can insert multiple saved flows beside ordinary steps, show their exact page and pinned revision, expand each subset independently and extract consecutive steps as a reusable flow. Copy and replacement are explicit. The experimental verification suggestions use reviewed page text. Accepting a suggestion sets the expected text.

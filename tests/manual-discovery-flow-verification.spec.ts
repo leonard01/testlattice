@@ -118,7 +118,9 @@ async function fixture(browser: Browser, request: APIRequestContext, { nativeCon
         <table id="unsupported-table"><tr><td>Ordinary table text</td></tr></table>` : ""}
       ${headingText ? `<h1>Task list</h1><h3>Project task details</h3>
         <form><div role="dialog" ${plainTextOutcome ? 'id="results-dialog" aria-label="Task detail dialog"' : ""}><h2 id="details" hidden>Task <strong>details</strong></h2>
-          <h3 data-private>Private dialog heading</h3></div></form>
+          <h3 data-private>Private dialog heading</h3>
+          <section data-sensitive><h3>Sensitive heading</h3></section>
+          ${variant === "non-heading" ? "<h2 data-private>Task details</h2>" : ""}</div></form>
         <form><input type="password"><div role="dialog"><h3>Protected dialog heading</h3></div></form>
         <h4 style="opacity:0">Transparent heading</h4>
         <p hidden id="paragraph">Task details</p><div hidden role="status" id="toast">Task details</div>
@@ -322,10 +324,11 @@ test("an explicit step timeout is reviewed and pinned through verification and a
     expect(f.events).toEqual(["scheduled"]);
     await help.press("Enter");
     await expect(button("Timing for step 2")).toBeVisible();
-    const stepRows = page.getByRole("table", { name: "Flow steps" }).locator("tbody tr:is([data-step-id], [id^='manual-flow-timing-'])");
+    const stepRows = page.getByRole("table", { name: "Flow steps" }).locator("tbody tr:is([data-step-id], :has(> td.manual-flow-timing-cell))");
     await expect(stepRows).toHaveCount(2);
     await button("Timing for step 2").click();
     await expect(stepRows).toHaveCount(3);
+    await expect(stepRows.nth(2).getByLabel("Step 2 timeout", { exact: true })).toBeVisible();
     const timeout = page.getByLabel("Step 2 timeout", { exact: true });
     await expect(timeout).toHaveValue("");
     await expect(timeout).toBeFocused();
@@ -614,6 +617,7 @@ test("find exact visible native heading text in a flow and an approved saved tes
     await expect(page.locator("#manual-flow-text-heading")).toHaveText("Visible headings at step 2");
     const results = page.locator("#manual-flow-text-results");
     await expect(results.locator(":scope > li")).toHaveCount(3);
+    await expect(results).not.toContainText(/Private dialog heading|Protected dialog heading|Sensitive heading|Transparent heading/);
     await expect(results).toContainText("Task list · 1 heading");
     await expect(results).toContainText("Task details · 1 heading");
     await expect(results.getByRole("button", { name: /Use this area/ })).toHaveCount(0);
@@ -2076,7 +2080,12 @@ test("saved-flow approval rejects stale, forged and unapproved tests and retains
       url: f.url, testName: "Flow safety case", id: flowId, expectedRevision: 1, expectedElementRevision: 1, ...changes,
     });
     expect((await createDraft({ requirements: "An instruction that must not be ignored" })).status()).toBe(400);
-    expect((await createDraft({ url: f.url + "?query=another" })).status()).toBe(400);
+    // Valid query variants are separate page identities. A foreign revision is stale.
+    expect((await createDraft({ url: "not a URL" })).status()).toBe(400);
+    expect((await createDraft({ url: f.url + "?token=blocked" })).status()).toBe(400);
+    const foreign = await createDraft({ url: f.url + "?query=another" });
+    expect(foreign.status()).toBe(409);
+    expect(await foreign.json()).toEqual({ error: "Saved flows or elements changed. Apply the page and reselect the flow before verifying again." });
     expect((await createDraft({ expectedElementRevision: 2 })).status()).toBe(409);
     const pending = await (await createDraft()).json();
     const approve = (draft: typeof pending, changes = {}) => f.post("saved-flow-tests/approve", {

@@ -1,3 +1,4 @@
+import { safeTransitionAddress } from "./browser-request-policy.js";
 import { canonicalDiscoveryPageURL, discoveryPageURLLimit, matchesDiscoveryDocument } from "./discovery-page-address.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
@@ -46,6 +47,7 @@ type ElementObservation = {
   nativeGetAction?: string;
   nativeGetActionFingerprint?: string;
   linkDestinationFingerprint?: string;
+  crossOriginLink?: true;
   sharedMaterial?: string;
   sharedIdentity?: string;
   flowFieldEvidence?: "text" | "username" | "password" | "blocked";
@@ -710,7 +712,7 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
         function sharedControlMaterial(node: HTMLElement, type: ElementType, description: ElementDescription | undefined) {
           const container = node.closest("header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]");
           if (!container || !description || !["link", "button"].includes(type) || loginPrompt.test(description.text)) return;
-          const stable = uniqueStableAttribute(node);
+          const stable = uniqueStableAttribute(node, ["data-testid", "data-test", "data-qa", "id"]);
           if (!stable) return;
           let destination: string | undefined;
           if (type === "link") {
@@ -808,7 +810,7 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
                           const link = node as HTMLAnchorElement | HTMLAreaElement;
                           const frame = link.target || document.querySelector("base[target]")?.getAttribute("target");
                           const target = URL.canParse(link.href) ? new URL(link.href) : undefined;
-                          if (!target || !["http:", "https:"].includes(target.protocol) || target.origin !== location.origin ||
+                          if (!target || !["http:", "https:"].includes(target.protocol) ||
                               target.username || target.password || link.hasAttribute("download") || frame && frame.toLowerCase() !== "_self") observation.flowClickEligibility = "navigation";
                           else if (target.href.includes("#")) {
                             const sameDocument = sameDocumentLink(node);
@@ -820,7 +822,7 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
                       if (type === "link" && node instanceof HTMLAnchorElement && node.hasAttribute("href") &&
                           !node.hasAttribute("download") && (!(node.target || document.querySelector("base[target]")?.getAttribute("target")) || (node.target || document.querySelector("base[target]")?.getAttribute("target"))?.toLowerCase() === "_self") && URL.canParse(node.href)) {
                         const target = new URL(node.href);
-                        if (target.origin === location.origin && !target.username && !target.password && !target.href.includes("#") && target.href.length <= 2048)
+                        if (!target.username && !target.password && !target.href.includes("#") && target.href.length <= 2048)
                           observation.linkDestination = target.href;
                       }
                       if (type === "button" && (node instanceof HTMLButtonElement || node instanceof HTMLInputElement) &&
@@ -959,7 +961,7 @@ function observedLinks(snapshot: DocumentInventory, documentURL = snapshot.url):
   const destinations = new Map<string, SuggestedPage>();
   for (const link of snapshot.elementResults) {
     const url = link.linkDestination;
-    if (!url || canonicalDiscoveryPageURL(url) !== url || url === documentURL || !link.visible || link.disabled || destinations.has(url)) continue;
+    if (!url || canonicalDiscoveryPageURL(url) !== url || new URL(url).origin !== new URL(documentURL).origin || url === documentURL || !link.visible || link.disabled || destinations.has(url)) continue;
     const label = link.description?.text.slice(0, 120).trim();
     destinations.set(url, { url, ...(label && { label }) });
   }
@@ -969,9 +971,10 @@ function observedLinks(snapshot: DocumentInventory, documentURL = snapshot.url):
 function elementInventory(snapshot: DocumentInventory, url: string) {
   return snapshot.elementResults.map(({ sharedMaterial, linkDestination, sameDocumentLink, nativeGetAction, ...element }, index) => {
     const evidence = snapshot.identityEvidence[index];
-    const href = linkDestination && canonicalDiscoveryPageURL(linkDestination);
+    const href = linkDestination && safeTransitionAddress(url, linkDestination) && canonicalDiscoveryPageURL(linkDestination);
     if (linkDestination && !href) element.flowClickEligibility = "navigation";
-    return evidence ? { ...element, ...(href && {linkDestinationFingerprint:hash(href)}),
+    return evidence ? { ...element, ...(href && {linkDestinationFingerprint:hash(href),
+        ...(new URL(href).origin !== new URL(url).origin && {crossOriginLink:true as const})}),
       ...(sameDocumentLink && { sameDocumentLinkFingerprint: hash(sameDocumentLink) }),
       ...(nativeGetAction && { nativeGetActionFingerprint: hash(nativeGetAction),
         ...(canonicalDiscoveryPageURL(nativeGetAction) && { nativeGetAction }) }),
@@ -1043,7 +1046,9 @@ async function inspectInitialPage(page: Page, url: string, elementScan: boolean,
   // The first image was discarded. Reobserve once so the new masks, targets
   // and saved element inventory all describe the same settled layout.
   await waitForPreviewLayout(page, true);
-  return observeWithPreview(page, url, observe, geometry, capture, true);
+  // An extended screenshot can itself trigger responsive reflow. Keep the
+  // normal viewport on the existing last attempt, with every guard active.
+  return observeWithPreview(page, url, observe, geometry, capture, false);
 }
 
 /** Shared bounded structural inventory; no DOM interaction or model call. */

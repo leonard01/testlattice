@@ -20,9 +20,10 @@ async function close(server: Server) {
   await new Promise<void>(resolve => server.close(() => resolve()));
 }
 
-async function scanFromWorkspace(page: Page) {
+async function scanFromWorkspace(page: Page, replaceDraft = false) {
   const response = page.waitForResponse(result => result.url() === new URL("/api/discovery-elements/scan", page.url()).href);
   await page.getByRole("button", { name: "Scan page" }).click();
+  if (replaceDraft) await page.getByRole("dialog", {name:"Rescan page"}).getByRole("button", {name:"Rescan page"}).click();
   const result = await response;
   expect(result.ok()).toBe(true);
   return result;
@@ -93,8 +94,11 @@ test("scan one rendered page for editable sequential element names and transient
     await expect(names).toHaveCount(10);
     await page.getByRole("button", { name: "Next found page" }).click();
     await expect(names).toHaveCount(expected.length - 10);
-    await expect(names.last()).toHaveValue("button4");
+    await expect(names.last()).toHaveValue("textbox2");
+    await expect(table.getByRole("textbox", { name: "Rename button4", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Previous found page" }).click();
+    await expect(table.getByRole("textbox", { name: "Rename textbox2", exact: true })).toHaveCount(0);
+    await page.getByLabel("Results per page").selectOption("25");
     const row = table.getByRole("row").nth(2);
     const firstButton = row.getByRole("textbox");
     const id = await row.getAttribute("data-element-id");
@@ -135,7 +139,7 @@ test("scan one rendered page for editable sequential element names and transient
     await expect(table).toContainText("Hidden");
     await expect(page.getByRole("button", { name: "Add flow" })).toBeHidden();
 
-    await scanFromWorkspace(page);
+    await scanFromWorkspace(page, true);
     await expect(firstButton).toHaveValue("button1");
     await expect(row).not.toHaveAttribute("data-element-id", id!);
     for (const path of ["/api/discovery-flows/read", "/api/discovery-credentials/status", "/api/discovery-auth/prepare", "/api/discover-application",
@@ -313,14 +317,20 @@ test("found descriptions separate observed labels from aliases and saved data @s
     const adoption = caption.getByRole("button", { name: "Use suggested name", exact: true });
     for (const theme of ["light", "dark"]) {
       await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
-      const offsets = await table.locator(".discovery-suggested-name").evaluateAll(buttons => buttons.map(button =>
-        Math.round(button.closest(".discovery-description-content")!.getBoundingClientRect().right - button.getBoundingClientRect().right)));
-      expect(offsets.length).toBeGreaterThan(1);
-      expect(new Set(offsets)).toEqual(new Set([0]));
-      const textBounds = await caption.locator(".discovery-description-text").boundingBox();
-      const buttonBounds = await adoption.boundingBox();
-      expect(buttonBounds!.x).toBeGreaterThanOrEqual(textBounds!.x + textBounds!.width);
-      expect(buttonBounds!.y + buttonBounds!.height / 2).toBeCloseTo(textBounds!.y + textBounds!.height / 2, 0);
+      // The single-page review stacks each suggestion below its description.
+      const placement = await table.locator(".discovery-suggested-name").evaluateAll(buttons => buttons.map(button => {
+        const content = button.closest(".discovery-description-content")!;
+        const label = content.querySelector(".discovery-description-text")!.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        const cell = content.getBoundingClientRect();
+        return {
+          aligned: Math.abs(box.left - label.left) < 1 && Math.abs(box.left - cell.left) < 1,
+          below: box.top >= label.bottom,
+          contained: box.width > 0 && box.height > 0 && box.right <= cell.right + 1 && box.bottom <= cell.bottom + 1,
+        };
+      }));
+      expect(placement.length).toBeGreaterThan(1);
+      for (const layout of placement) expect(layout).toEqual({ aligned: true, below: true, contained: true });
     }
     await billing.getByRole("checkbox").check();
     await adoption.click();
@@ -343,7 +353,7 @@ test("found descriptions separate observed labels from aliases and saved data @s
     expect(saved.elements[0]).not.toHaveProperty("description");
     const recalled = await request.post(reviewURL + "/api/discovery-elements/recall", { data: { url } });
     expect(await recalled.json()).toEqual(saved);
-    await scanFromWorkspace(page);
+    await scanFromWorkspace(page, true);
     await expect(billing).toContainText("Saved as Billing approval");
     await expect(billing).toContainText("Save · Billing details");
     expect(providerCalls).toBe(0);
@@ -514,6 +524,7 @@ test("save across found pages, recall offline after restart, and review addition
     await expect(page.locator("#element-selected-count")).toHaveText("12 selected across all pages · 11 outside this view");
     await save.click();
     await expect(saveStatus).toHaveText("Saved 12 elements.");
+    await page.locator("#inventory-saved").click();
     await expect(savedRows.first()).toHaveAttribute("data-element-id", firstId!);
     await expect(savedRange).toHaveText("1–10 of 12");
     await nextSaved.click();
@@ -545,7 +556,7 @@ test("save across found pages, recall offline after restart, and review addition
     await expect(savedStatus).toHaveText("No saved elements for this page.");
     await url.fill(address + "#fragment");
     await recall.click();
-    await expect(savedStatus).toContainText("without sign-in information, a query, or a fragment");
+    await expect(savedStatus).toContainText("without sign-in information, sensitive query values, or a fragment");
     expect(siteRequests).toBe(requestsBeforeRecall);
     await url.fill(address);
     await scanFromWorkspace(page);
@@ -569,6 +580,7 @@ test("save across found pages, recall offline after restart, and review addition
     await viewSaved.focus();
     await viewSaved.press("Enter");
     await expect(page.getByRole("heading", { name: "Saved elements", exact: true })).toBeFocused();
+    await page.locator("#inventory-found").click();
     await expect(found.getByRole("checkbox", { name: "Select button24", exact: true })).toBeChecked();
     await expect(summary).toHaveText("24 found · 12 at saved positions · 12 available to add");
     expect(siteRequests).toBe(requestsBeforeView);
@@ -603,6 +615,7 @@ test("save across found pages, recall offline after restart, and review addition
     variant = "failed";
     await scanFromWorkspace(page);
     await expect(page.locator("#element-scan-status")).toContainText("HTTP error");
+    await page.locator("#inventory-saved").click();
     await expect(savedRows.first()).toHaveAttribute("data-element-id", firstId!);
     await expect(found).toBeHidden();
     expect(await readSaved()).toEqual(thirdSave);
@@ -636,6 +649,7 @@ test("an all-saved rescan shows overlapping positions without adding or replacin
     await addPage.click();
     await save.click();
     await expect(page.locator("#element-save-status")).toHaveText("Saved 2 elements.");
+    await page.locator("#inventory-saved").click();
     await page.getByRole("button", { name: "Edit name of button1", exact: true }).click();
     await page.getByRole("textbox", { name: "Saved element name", exact: true }).fill("Task submission");
     await page.getByRole("button", { name: "Save name", exact: true }).click();
@@ -725,7 +739,10 @@ test("bulk selection is page-local and saved element management works after rest
     await expect(blocked.getByText("Already saved", { exact: true })).toBeVisible();
     await expect(blocked.getByRole("checkbox")).toHaveCount(0);
     await pageURL.fill(address + "other");
-    await scanFromWorkspace(page);
+    await page.getByRole("button", {name:"Scan page", exact:true}).click();
+    await page.getByRole("dialog", {name:"Rescan page"}).getByRole("button", {name:"Cancel"}).click();
+    await expect(counter).toHaveText("9 selected across all pages");
+    await scanFromWorkspace(page, true);
     await expect(history.locator("option").filter({ hasText: address + "other" })).toHaveCount(1);
     const beforeReturning = requests;
     await history.selectOption(address);
@@ -749,6 +766,16 @@ test("bulk selection is page-local and saved element management works after rest
     const renamed = await readSaved();
     expect(renamed.elements).toEqual([{ ...initial.elements[0], name: "Retained primary control" }, ...initial.elements.slice(1)]);
 
+    await page.getByRole("button", {name:"Select shown", exact:true}).click();
+    await expect(page.getByRole("button", {name:"Delete selected (10)", exact:true})).toBeEnabled();
+    await page.getByRole("button", {name:"Next saved page"}).click();
+    const last = saved.getByRole("checkbox", {name:"Select saved element button11"});
+    await expect(last).not.toBeChecked();
+    await last.check();
+    await expect(page.getByRole("button", {name:"Delete selected (11)", exact:true})).toBeEnabled();
+    await page.getByRole("button", {name:"Clear selection", exact:true}).click();
+    await page.getByRole("button", {name:"Previous saved page"}).click();
+    await expect(saved.locator("input:checked")).toHaveCount(0);
     const remove = saved.getByRole("button", { name: "Delete saved element button2", exact: true });
     await remove.click();
     await page.getByRole("dialog", { name: "Delete element", exact: true }).getByRole("button", { name: "Cancel", exact: true }).click();
@@ -757,6 +784,32 @@ test("bulk selection is page-local and saved element management works after rest
     await page.getByRole("dialog", { name: "Delete element", exact: true }).getByRole("button", { name: "Delete element", exact: true }).click();
     await expect(page.locator("#element-saved-status")).toContainText("Saved element deleted");
     expect((await readSaved()).elements).toEqual(renamed.elements.filter((element: {name: string}) => element.name !== "button2"));
+    await saved.getByRole("checkbox", {name:"Select saved element button3", exact:true}).check();
+    await saved.getByRole("checkbox", {name:"Select saved element button4", exact:true}).check();
+    await page.getByRole("button", {name:"Delete selected (2)", exact:true}).click();
+    const bulk = page.getByRole("dialog", {name:"Delete selected elements"});
+    await expect(bulk).toContainText("button3\nbutton4");
+    await bulk.getByRole("button", {name:"Cancel"}).click();
+    const beforeBulk = await readSaved();
+    let removals = 0;
+    await page.route("**/api/discovery-elements/remove", async route => {
+      if (++removals === 2) {
+        const current = await readSaved();
+        const response = await request.post(reviewURL + "/api/discovery-elements/rename", {data:{
+          url:address, id:current.elements[0].id, name:"Concurrent edit", expectedRevision:current.revision
+        }});
+        expect(response.ok()).toBe(true);
+      }
+      await route.continue();
+    });
+    await page.getByRole("button", {name:"Delete selected (2)", exact:true}).click();
+    await bulk.getByRole("button", {name:"Delete selected elements", exact:true}).click();
+    await expect(page.locator("#element-saved-status")).toContainText("Confirmed deletions: 1 of 2");
+    await page.locator("#saved-reload").click();
+    const afterBulk = await readSaved();
+    expect(afterBulk.elements.map((item:{id:string}) => item.id)).toEqual(beforeBulk.elements
+      .filter((item:{name:string}) => item.name !== "button3").map((item:{id:string}) => item.id));
+    await expect(saved.getByText("Concurrent edit", {exact:true})).toBeVisible();
     expect(requests).toBe(beforeRecall);
     expect(providerCalls).toBe(0);
   } finally {
@@ -824,6 +877,7 @@ test("an active Elements review supports late saves on a large scan and closes o
     expect((await released).ok()).toBe(true);
     await button("Elements").click();
     await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
+    await button("View current review").click();
     await expect(save).toBeHidden();
     await expect(select("button1")).toBeDisabled();
     const closed = await post("save", { url: site + "/another", scanId: next.scanId, expectedRevision: 0,

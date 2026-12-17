@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import { createReviewServer } from "../src/review-server.js";
 // Suite execution captures its own per-member browser traces.
 test.use({ trace: "off" });
 
-test("runs exact ordinary and signed-flow suite members and retains their history after membership changes", async ({ page, browser, request }) => {
+for (const mixed of [false,true]) test((mixed ? "Mixed origins: " : "") + "runs exact ordinary and signed-flow suite members and retains their history after membership changes", async ({ page, browser, request }) => {
   test.setTimeout(90_000);
   const data = await mkdtemp(join(tmpdir(), "named-suite-workflow-"));
   const visited: string[] = [];
@@ -52,7 +53,7 @@ test("runs exact ordinary and signed-flow suite members and retains their histor
 
     await page.goto(url);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
-    const detailsUrl = website + "/details";
+    const detailsUrl = (mixed ? website.replace("127.0.0.1","localhost") : website) + "/details";
     await button("Discovery").click();
     await page.getByRole("button", { name: "Scan a single page", exact: true }).click();
     await page.getByLabel("Page URL", { exact: true }).fill(detailsUrl);
@@ -103,7 +104,7 @@ test("runs exact ordinary and signed-flow suite members and retains their histor
     await expect(page.locator("#suite-status")).toContainText("Suite complete", { timeout: 30_000 });
     const run = await (await request.get(url + "/api/suites/" + batchId + "/report.json")).json();
     expect(run.testSuite).toEqual({ kind: "named", id: suiteId, name: "Journey smoke" });
-    expect(run.tests.map((test: { baseURL: string }) => test.baseURL).sort()).toEqual([detailsUrl, website + "/start"]);
+    expect(run.tests.map((test: { baseURL: string }) => test.baseURL).sort()).toEqual([detailsUrl, website + "/start"].sort());
     for (const member of run.tests) {
       const execution = await (await request.get(url + "/api/runs/" + member.runId + "/report.json")).json();
       expect(execution.status, JSON.stringify({ member, visited, setupError: execution.error, steps: execution.steps })).toBe("passed");
@@ -112,6 +113,23 @@ test("runs exact ordinary and signed-flow suite members and retains their histor
 
     await expect(page.locator("#suite-summary")).toContainText("2 passed");
     expect([...visited].sort()).toEqual(["/details", "/start"]);
+
+    // Hash the actual approved cases, reports, saved controls, flow and metadata in this disposable workspace.
+    async function workspaceHashes(directory: string): Promise<[string, string][]> {
+      const hashes: [string, string][] = [];
+      for (const entry of await readdir(directory, {withFileTypes:true})) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) hashes.push(...await workspaceHashes(path));
+        else hashes.push([path, createHash("sha256").update(await readFile(path)).digest("hex")]);
+      }
+      return hashes.sort(([a], [b]) => a.localeCompare(b));
+    }
+    const originalHashes = await workspaceHashes(data);
+    const memberPages = await request.get(url + "/api/test-suites/pages?suiteId=" + suiteId);
+    expect(memberPages.ok()).toBe(true);
+    // Test membership and a standalone scan do not attach pages to a suite.
+    expect((await memberPages.json()).pages).toEqual([]);
+    expect(await workspaceHashes(data)).toEqual(originalHashes);
 
     const beforeRename = await (await request.get(url + "/api/test-suites")).json();
     const draftChoice = { id: suiteId, expectedRevision: beforeRename.revision };
@@ -140,11 +158,16 @@ test("runs exact ordinary and signed-flow suite members and retains their histor
     await expect(page.locator("#history-trend-site option").filter({ hasText: "Current · Renamed" })).toHaveCount(1);
     await expect(page.locator("#history-trend-site option").filter({ hasText: "As run · Journey smoke" })).toHaveCount(1);
 
-    const deletion = await post("test-suites", { action: "delete", suiteId, confirmed: true, expectedRevision: (await moved.json()).revision });
+    const beforeDeletion = (await workspaceHashes(data)).filter(([path])=>!path.endsWith("test-suites.json"));
+    const intent = {action:"delete",suiteId,expectedRevision:(await moved.json()).revision,expectedGroupRevision:0};
+    const preview = await (await post("test-suites/lifecycle",intent)).json();
+    expect(preview.summary.tests).toBe(1);
+    const deletion = await post("test-suites/lifecycle",{...intent,confirmation:preview.confirmation});
     expect(deletion.ok()).toBe(true);
     const afterDelete = await (await request.get(url + "/api/test-suites")).json();
-    expect(afterDelete.suites).toHaveLength(1);
-    expect(afterDelete.suites[0].tests.map((test: { id: string }) => test.id).sort()).toEqual([startId, detailsId].sort());
+    expect(afterDelete.suites).toHaveLength(mixed ? 2 : 1);
+    expect(afterDelete.suites.flatMap((s:{tests:{id:string}[]})=>s.tests.map(t=>t.id)).sort()).toEqual([startId,detailsId].sort());
+    expect((await workspaceHashes(data)).filter(([path])=>!path.endsWith("test-suites.json"))).toEqual(beforeDeletion);
 
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

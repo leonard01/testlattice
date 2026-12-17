@@ -27,6 +27,7 @@ const savedElement = z.object({
   nativeGetActionFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   sameDocumentLinkFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   linkDestinationFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  crossOriginLink: z.literal(true).optional(),
   flowTextEntry: z.literal(true).optional(),
   flowNativeFormControl: z.boolean().optional(),
   selectOptions: selectOptionsSchema.optional(),
@@ -36,7 +37,7 @@ const savedElement = z.object({
   identityFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   positionTarget: savedButtonPosition.optional(),
   sharedFrom: z.object({ groupId: uuid, sourceUrl: z.string().max(discoveryLimits.urlChars)
-    .refine(value => canonicalDiscoveryPageURL(value) === value), elementId: uuid }).strict().optional(),
+    .refine(value => canonicalDiscoveryPageURL(value) === value), elementId: uuid, sourceRevision:revision.min(1).optional() }).strict().optional(),
   credentialField: z.literal("username").optional(),
   locator: z.object({ strategy: z.literal("css"), matches: z.literal(1), selector: z.string().max(1024)
     .regex(/^(?:html(?: > (?:[a-z][a-z0-9-]*:nth-of-type|:nth-child)\([1-9][0-9]*\))+|button\[aria-controls="[A-Za-z][A-Za-z0-9_-]{0,47}"\]\[aria-label="(?:First|Previous|Next|Last)"\])$/) }).strict(),
@@ -163,18 +164,24 @@ export function createDiscoveryElementStore(root: string) {
       reviews.delete(parsed.data.reviewId);
       return { released: true };
     },
+    forgetScan(id:string) {
+      const scan = scans.get(id);
+      if (scan?.reviewId && reviews.get(scan.reviewId)?.get(scan.url) === id) reviews.get(scan.reviewId)?.delete(scan.url);
+      scans.delete(id);
+    },
     forgetReviewPage(reviewId: string, url: string) {
       const review = reviews.get(reviewId);
       const scanId = review?.get(url);
       if (scanId) scans.delete(scanId);
       review?.delete(url);
     },
-    registerScan(input: string, report: ScanReport, workingPrefix?: string, reviewId?: string) {
+    registerScan(input: string, report: ScanReport, workingPrefix?: string, reviewId?: string, recordArrival = false) {
       const url = canonicalDiscoveryPageURL(input);
       if (report.status !== "observed" && report.status !== "partial") return {};
       if (!url) return { saveUnavailable: urlError };
       if (!report.requestedPageMatched) return { saveUnavailable: "The page redirected. Scan its final address to save elements for that page." };
-      if (!report.elements.length) return {};
+      // Arrival is reviewable even when all controls are already saved.
+      if (!report.elements.length && !(recordArrival && workingPrefix)) return {};
       const review = reviewId && reviews.get(reviewId);
       if (reviewId !== undefined && !review) return { saveUnavailable: "The Elements review has closed. Scan the page to start a new review." };
       const now = Date.now();
@@ -384,7 +391,7 @@ export function createDiscoveryElementStore(root: string) {
             saved.identityFingerprint !== observed.identityFingerprint)
           throw new DiscoveryElementStoreError(409, "The saved control no longer matches the reviewed identity.");
         return elements.map(item => item.id === id ? {...item, actions:observed.actions,
-          flowClickEligibility:observed.flowClickEligibility, linkDestinationFingerprint:observed.linkDestinationFingerprint,
+          flowClickEligibility:observed.flowClickEligibility, linkDestinationFingerprint:observed.linkDestinationFingerprint, crossOriginLink:observed.crossOriginLink,
           sameDocumentLinkFingerprint:observed.sameDocumentLinkFingerprint,
           nativeGetActionFingerprint:observed.nativeGetActionFingerprint,
           observedAt:scan.report.observedAt} : item);

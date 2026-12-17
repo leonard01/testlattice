@@ -1,3 +1,4 @@
+import {openDiscoverySuite} from "./open-discovery-suite.js";
 import { test, expect } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -98,7 +99,7 @@ test("group flow verifies a page-scoped component, preserves revisions and trans
     await ordinary.goto(url);
     const button = (name: string) => ordinary.getByRole("button",{name,exact:true});
     await button("Discovery").click();
-    await ordinary.locator("#element-group-select").selectOption({label:"Storefront"});
+    await openDiscoverySuite(ordinary, (await ordinary.locator("#workspace-suite option").filter({hasText:"Storefront"}).getAttribute("value"))!);
     await button("Review " + basket).click();
     await button("Flows").click();
     await ordinary.getByLabel("Flow page URL",{exact:true}).fill(basket);
@@ -355,6 +356,9 @@ test("group flow verifies a page-scoped component, preserves revisions and trans
     await page.goto(url);
     await page.getByRole("button", { name: "Test Management", exact: true }).click();
     await page.locator("#transfer-panel summary").click();
+    // setInputFiles can target a disabled fieldset while the transfer panel is still loading.
+    await expect(page.locator("#transfer-selection option").first()).toHaveText("Entire workspace");
+    await expect(page.locator("#transfer-file")).toBeEnabled();
     await page
       .locator("#transfer-file")
       .setInputFiles({

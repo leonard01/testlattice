@@ -206,7 +206,7 @@ function resolveOrdinarySteps(steps: OrdinaryStep[], elements: SavedDiscoveryEle
 
 function pageURL(address: string): string {
   const url = canonicalDiscoveryPageURL(address);
-  if (!url) throw new DiscoveryElementStoreError(400, "Use an HTTP or HTTPS flow page URL without sign-in information, a query, or a fragment.");
+  if (!url) throw new DiscoveryElementStoreError(400, "Use an HTTP or HTTPS flow page URL without sign-in information, sensitive query parameters, or a fragment.");
   return url;
 }
 
@@ -228,8 +228,10 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
       return {
         id: element.id, name: element.name, type: element.type, actions: needsNavigationReview || legacyLinkNeedsReview(element) ? [] : actionsFor(element), targetIdentity: componentTargetIdentity(element),
         ...(needsNavigationReview && { navigationReview: {url,id:element.id} }),
+        ...(element.sharedFrom && {sharedFrom:element.sharedFrom}),
         ...(element.nativeGetActionFingerprint && {nativeGetActionFingerprint:element.nativeGetActionFingerprint}),
         ...(element.linkDestinationFingerprint && { linkDestinationFingerprint: element.linkDestinationFingerprint }),
+        ...(element.crossOriginLink && {crossOriginLink:true}),
         ...(element.selectOptions && { selectOptions: element.selectOptions }),
         ...(element.identityFingerprint && !element.positionTarget && { canReuseAcrossPages: true }),
         ...(element.positionTarget && { positionTarget: element.positionTarget }),

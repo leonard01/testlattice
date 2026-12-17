@@ -10,24 +10,22 @@ import { replaceDiscoveryJSON } from "./discovery-local-json.js";
 import { suiteNameSchema } from "./test-suite-store.js";
 import { selectOptionsSchema } from "./discovery-select-options.js";
 
-const groupLimit = 12;
-
-const fileLimit = 8 * 1024 * 1024;
+export const groupCatalogueByteLimit = 8 * 1024 * 1024;
 const revision = z.number().int().nonnegative().safe();
 const id = z.string().uuid();
 const label = z.string().trim().min(1).max(120).refine(value => !/[\u0000-\u001f\u007f]/u.test(value));
 const url = z.string().max(discoveryLimits.urlChars).refine(value => canonicalDiscoveryPageURL(value) === value);
 const pageInput = z.object({ url, label: label.optional(), startingPage: z.literal(false).optional() }).strict();
-const groupPages = z.array(pageInput).min(1).refine(pages =>
-  new Set(pages.map(page => page.url)).size === pages.length &&
-  pages.every(page => new URL(page.url).origin === new URL(pages[0].url).origin));
+const groupPages = z.array(pageInput).min(1).refine(pages => new Set(pages.map(page => page.url)).size === pages.length);
+const mixedOrigins = (pages:{url:string}[]) => pages.some(page => new URL(page.url).origin !== new URL(pages[0].url).origin);
 const reviewScope = z.object({ reviewId: id.optional() });
-const edits = reviewScope.extend({ groupId: id.optional(), expectedRevision: revision, name: label, newSuiteName: suiteNameSchema.optional(), pages: groupPages, draftScanId: id.optional(), firstPageScan: z.boolean().optional(), initialSuiteId: id.optional(), capturePreview: z.boolean().optional() }).strict();
+const suiteContext = { expectedSuiteRevision: revision.optional(), expectedSuiteId: id.optional() };
+const edits = reviewScope.extend({ ...suiteContext, groupId: id.optional(), expectedRevision: revision, name: label, designate:z.literal(true).optional(), newSuiteName: suiteNameSchema.optional(), pages: groupPages, draftScanId: id.optional(), firstPageScan: z.boolean().optional(), initialSuiteId: id.optional(), capturePreview: z.boolean().optional() }).strict();
 const removal = reviewScope.extend({ groupId: id, expectedRevision: revision, confirmed: z.literal(true) }).strict();
 const pageSelection = reviewScope.extend({ groupId: id, url }).strict();
-const pageScan = pageSelection.extend({ capturePreview: z.boolean().optional() });
+const pageScan = pageSelection.extend({ ...suiteContext, capturePreview: z.boolean().optional() });
 const maxSharedProposals = 20;
-const shareInput = pageSelection.extend({ expectedRevision: revision, sourceRevision: revision, confirmed: z.literal(true),
+const shareInput = pageSelection.extend({ ...suiteContext, expectedRevision: revision, sourceRevision: revision, confirmed: z.literal(true),
   selected: z.array(z.object({ url, sourceId: id, observedId: id, expectedRevision: revision }).strict()).min(1).max(maxSharedProposals),
 }).strict();
 const displayElement = z.object({
@@ -36,6 +34,7 @@ const displayElement = z.object({
   flowClickEligibility: z.enum(["supported", "fragment", "navigation", "identity"]).optional(),
   nativeGetActionFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   linkDestinationFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  crossOriginLink: z.literal(true).optional(),
   sameDocumentLinkFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   flowTextEntry: z.literal(true).optional(), flowNativeFormControl: z.boolean().optional(),
   selectOptions: selectOptionsSchema.optional(),
@@ -57,19 +56,28 @@ const observation = z.object({
 const storedPage = pageInput.extend({ observation: observation.optional() });
 const group = z.object({ id, name: label, initialSuiteName: suiteNameSchema.optional(), initialSuiteId: id.optional(), pages: z.array(storedPage).min(1) }).strict()
   .refine(value => groupPages.safeParse(value.pages.map(({ url, label }) => ({ url, label }))).success);
-const catalog = z.object({ schemaVersion: z.literal(1), revision, groups: z.array(group).max(groupLimit) }).strict()
+const catalog = z.object({ schemaVersion: z.union([z.literal(1),z.literal(2)]), revision, groups: z.array(group) }).strict()
+  .refine(value => value.schemaVersion === 2 || !value.groups.some(g => mixedOrigins(g.pages)))
   .refine(value => new Set(value.groups.map(group => group.id)).size === value.groups.length);
 export { catalog as urlGroupCatalogueSchema };
 
 export function groupNameKey(name: string, page: string) {
   return JSON.stringify([new URL(page).origin, name.normalize("NFC").toLowerCase()]);
 }
-type GroupCatalog = z.infer<typeof catalog>;
+export type GroupCatalog = z.infer<typeof catalog>;
 type Report = Awaited<ReturnType<typeof scanPageElements>> & { scanId?: string; url?: string; saveUnavailable?: string; historyWarning?: string;
   preview?: { id: string; elementIds: string[] }; previewStatus?: PreviewAvailability };
 
-export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, reviewId?: string, capturePreview?: boolean) => Promise<Report>,
-  elements: ReturnType<typeof createDiscoveryElementStore>) {
+type PreparedScan = { report: Report; publish: () => Promise<Report> };
+function observed(report: Pick<Report, "status" | "requestedPageMatched">) {
+  return report.requestedPageMatched && (report.status === "observed" || report.status === "partial");
+}
+
+export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, reviewId?: string, capturePreview?: boolean) => Promise<PreparedScan>,
+  elements: ReturnType<typeof createDiscoveryElementStore>,
+  withSuiteContext: <T>(request: z.infer<typeof pageScan>, persist: () => Promise<T>) => Promise<T> = (_, persist) => persist(),
+  publishMembership?: (state:GroupCatalog, designate?:string) => Promise<void>,
+  forgetPreview?: (reviewId:string,url:string) => void) {
   const canUseScan = elements.canUseScan;
   const file = join(root, "discovery-url-groups.json");
   const live = new Map<string, { groupId: string; report: Report; reviewId?: string; savedCount: number }>();
@@ -102,22 +110,24 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
   let writing = false;
   let scanning = false;
   const invalid = (message: string) => new DiscoveryElementStoreError(400, message);
-  const conflict = () => new DiscoveryElementStoreError(409, "URL groups changed or a group scan is running. Refresh the groups and try again.");
+  const conflict = () => new DiscoveryElementStoreError(409, "Suite pages changed or a scan is running. Refresh the suite and try again.");
 
   async function read(): Promise<GroupCatalog> {
     try {
       const info = await lstat(file);
-      if (!info.isFile() || info.size > fileLimit) throw Error();
+      if (!info.isFile()) throw Error();
+      if (info.size > groupCatalogueByteLimit) throw new DiscoveryElementStoreError(500, "The saved page catalogue exceeds its 8 MiB storage limit. The file was left in place.");
       return catalog.parse(JSON.parse(await readFile(file, "utf8")));
     } catch (error) {
+      if (error instanceof DiscoveryElementStoreError) throw error;
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 1, revision: 0, groups: [] };
-      throw new DiscoveryElementStoreError(500, "URL groups could not be read. The stored file was left in place.");
+      throw new DiscoveryElementStoreError(500, "Suite pages could not be read. The stored file was left in place.");
     }
   }
 
   async function write(value: GroupCatalog) {
     const data = JSON.stringify(catalog.parse(value)) + "\n";
-    if (Buffer.byteLength(data) > fileLimit) throw conflict();
+    if (Buffer.byteLength(data) > groupCatalogueByteLimit) throw new DiscoveryElementStoreError(409, "This change exceeds the page catalogue’s 8 MiB storage limit.");
     await replaceDiscoveryJSON(file, data);
   }
 
@@ -131,7 +141,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
         return { url, label, startingPage, ...(job && {scanState:job.state, scanError:job.error}),
           ...(suggestions && {suggestedPages:suggestions}),
           ...(observation && (!observation.requestedPageMatched || ["unavailable","blocked"].includes(observation.status)) && {scanError:observation.limitations[0] ?? "The requested page was not observed."}),
-          ...(displayed && { status: displayed.status, observedAt: displayed.observedAt,
+          ...(displayed && { status: displayed.status, matched: displayed.requestedPageMatched, observedAt: displayed.observedAt,
           foundCount: displayed.elements.length, savedCount: current?.savedCount ?? observation?.savedCount ?? 0, canSave: !!current }) };
       }),
     })) };
@@ -139,7 +149,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
 
   function findPage(state: GroupCatalog, input: z.infer<typeof pageSelection>) {
     const page = state.groups.find(group => group.id === input.groupId)?.pages.find(page => page.url === input.url);
-    if (!page) throw invalid("Choose a page from this URL group.");
+    if (!page) throw invalid("Choose a page from this suite.");
     return page;
   }
 
@@ -149,7 +159,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
     try {
       const state = await read();
       const parsed = (operation === "save" ? edits : removal).safeParse(input);
-      if (!parsed.success) throw invalid("Enter a name and distinct HTTP or HTTPS page URLs on one origin.");
+      if (!parsed.success) throw invalid("Enter a name and distinct HTTP or HTTPS page URLs.");
       if (state.revision !== parsed.data.expectedRevision) throw conflict();
       const wanted = parsed.data.groupId;
       const previous = state.groups.find(group => group.id === wanted);
@@ -158,12 +168,18 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
       let adopted: { report: Report; reviewId: string; savedCount: number } | undefined;
       if ("pages" in parsed.data) {
         const { name, pages } = parsed.data;
-        if (!previous && state.groups.length >= groupLimit) throw invalid("The workspace already has 12 page groups.");
+        if (mixedOrigins(pages)) {
+          if (!parsed.data.newSuiteName && !parsed.data.initialSuiteId && !parsed.data.expectedSuiteId)
+            throw invalid("Choose the destination suite before adding pages from multiple websites.");
+          state.schemaVersion = 2;
+        }
+        if (previous?.pages.some(old => !pages.some(p => p.url === old.url)))
+          throw conflict();
         const existingNames = new Set(state.groups.filter(g => g !== previous).map(g => groupNameKey(g.name,g.pages[0].url)));
         let groupName = name;
         for (let n = 2; existingNames.has(groupNameKey(groupName,pages[0].url)); n++) {
           if (previous || (!parsed.data.newSuiteName && !parsed.data.initialSuiteId))
-            throw invalid("A page group with that name already exists on this website.");
+            throw invalid("A page source with that name already exists on this website.");
           const suffix = " (" + n + ")";
           groupName = name.slice(0,120-suffix.length) + suffix;
         }
@@ -187,7 +203,8 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
         else state.groups.push(next);
       } else state.groups = state.groups.filter(group => group !== previous);
       state.revision++;
-      await write(state);
+      if (publishMembership) await publishMembership(state, "designate" in parsed.data && parsed.data.designate ? savedGroupId : undefined);
+      else await write(state);
       if (adopted && savedGroupId) {
         draftReports.delete(adopted.reviewId);
         if (adopted.report.scanId) live.set(liveKey(savedGroupId, adopted.report.url!, adopted.reviewId)!, {groupId:savedGroupId, ...adopted});
@@ -205,7 +222,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
       }
       if ("pages" in parsed.data && parsed.data.firstPageScan && !adopted && !previous && parsed.data.pages.length === 1) {
         const created = state.groups.at(-1)!;
-        enqueue({ groupId:created.id, url:created.pages[0].url, reviewId:parsed.data.reviewId, capturePreview:parsed.data.capturePreview });
+        enqueue({ groupId:created.id, expectedSuiteId:created.initialSuiteId, url:created.pages[0].url, reviewId:parsed.data.reviewId, capturePreview:parsed.data.capturePreview });
       }
       return {...listing(state, parsed.data.reviewId), savedGroupId};
     } finally { writing = false; }
@@ -213,7 +230,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
 
   async function page(input: unknown) {
     const parsed = pageSelection.safeParse(input);
-    if (!parsed.success) throw invalid("Choose a page from this URL group.");
+    if (!parsed.success) throw invalid("Choose a page from this suite.");
     const { groupId, reviewId } = parsed.data;
     const page = findPage(await read(), parsed.data);
     const report = currentReport(groupId, page, reviewId)?.report;
@@ -234,7 +251,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
       !!candidate.identityFingerprint && candidate.visible && !candidate.disabled && !candidate.description?.ambiguous;
     const sourceReport = currentReport(source.groupId, sourcePage, source.reviewId)?.report;
     const sourceCandidates = (sourceReport ?? (!source.reviewId ? sourcePage.observation : undefined))?.elements.filter(usable) ?? [];
-    const targets = await Promise.all(selectedGroup.pages.filter(page => page.url !== source.url).map(async page => {
+    const targets = await Promise.all(selectedGroup.pages.filter(page => page.url !== source.url && new URL(page.url).origin === new URL(source.url).origin).map(async page => {
       const current = currentReport(source.groupId, page, source.reviewId)?.report;
       if (!current?.scanId) return [];
       const destination = await elements.recall({ url: page.url });
@@ -260,25 +277,35 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
     if (!job || job.state === "Failed") void startJob(request).catch(() => {});
   }
 
-  function startJob(request: ScanRequest) {
+  function startJob(request: ScanRequest, disconnected?: () => boolean) {
     const { groupId, url, reviewId } = request;
     const key = jobKey(groupId, url);
     const job: Job = {state:"Queued"};
     jobs.set(key, job);
-    const result = scanTail.then(async () => {
+    function checkJob() {
       if (jobs.get(key) !== job) throw conflict();
+      if (disconnected?.() || (reviewId !== undefined && !elements.hasReview(reviewId)))
+        throw new DiscoveryElementStoreError(409, "The scan was interrupted or its review closed. Scan again.");
+    }
+    const result = scanTail.then(async () => {
       scanning = true;
       job.state = "Scanning";
       try {
-        const report = await scanPage(url, reviewId, request.capturePreview);
+        // A waiting job can lose its owner before its turn. Never hold the lock during a visit.
+        await withSuiteContext(request, async () => checkJob());
+        const pending = await scanPage(url, reviewId, request.capturePreview);
         const savedCount = await elements.recall({url}).then(data => data.elements.length).catch(() => 0);
-        return await transaction(async () => {
-          if (jobs.get(key) !== job) throw conflict();
+        return await withSuiteContext(request, () => transaction(async () => {
           const state = await read();
+          checkJob();
           const page = findPage(state, request);
+          if (page.observation && observed(page.observation) && !observed(pending.report))
+            throw new DiscoveryElementStoreError(409, "Rescan failed. The previous observation was kept. " +
+              (pending.report.limitations[0] ?? "The requested page was not observed."));
           const prior = page.observation?.key;
-          page.observation = observationFor(report, savedCount);
+          page.observation = observationFor(pending.report, savedCount);
           await write(state);
+          const report = await pending.publish();
           if (prior) live.delete(prior);
           for (const [id, entry] of live)
             if (!entry.report.url || !entry.report.scanId || !canUseScan(entry.report.url, entry.report.scanId, entry.reviewId)) live.delete(id);
@@ -286,7 +313,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
           if (scanKey && report.scanId) live.set(scanKey,{groupId,report,reviewId,savedCount});
           jobs.delete(key);
           return {report, catalogue:listing(state,reviewId)};
-        });
+        }));
       } catch (error) {
         job.state = "Failed";
         job.error = error instanceof Error ? error.message : "Could not scan this page.";
@@ -298,14 +325,29 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
   }
 
   return {
+    readCatalogue: read,
+    retirePages(groupId:string, addresses:string[]) {
+      for (const url of addresses) jobs.delete(jobKey(groupId,url));
+      for (const [key, entry] of live) {
+        const {report,reviewId} = entry;
+        if (entry.groupId !== groupId || !report.url || !addresses.includes(report.url)) continue;
+        live.delete(key);
+        if (report.scanId && canUseScan(report.url,report.scanId,reviewId)) {
+          elements.forgetScan(report.scanId);
+          if (reviewId) forgetPreview?.(reviewId,report.url);
+        }
+      }
+    },
     releaseDraft(reviewId: string) { draftReports.delete(reviewId); },
     async scanDraft(input: unknown) {
       const parsed = draftInput.safeParse(input);
       if (!parsed.success || !elements.hasReview(parsed.data.reviewId)) throw invalid("Choose a valid first page and open review.");
       const {url, reviewId, capturePreview} = parsed.data;
-      const report = await scanPage(url, reviewId, capturePreview);
-      if (!elements.hasReview(reviewId) || !report.requestedPageMatched || !["observed","partial"].includes(report.status) ||
-          (report.elements.length && (!report.scanId || !canUseScan(url, report.scanId, reviewId))))
+      const pending = await scanPage(url, reviewId, capturePreview);
+      if (!elements.hasReview(reviewId) || !observed(pending.report))
+        throw invalid(pending.report.limitations[0] || "The first page could not be scanned.");
+      const report = await pending.publish();
+      if (!elements.hasReview(reviewId) || (report.elements.length && (!report.scanId || !canUseScan(url, report.scanId, reviewId))))
         throw invalid(report.saveUnavailable || report.limitations[0] || "The first page could not be scanned.");
       const draftScanId = randomUUID();
       draftReports.set(reviewId, {id:draftScanId, report:{...report,url}});
@@ -313,7 +355,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
     },
     async proposeShared(input: unknown) {
       const parsed = pageSelection.safeParse(input);
-      if (!parsed.success) throw invalid("Choose a source page from this URL group.");
+      if (!parsed.success) throw invalid("Choose a source page in this suite.");
       const { proposals, ...state } = await sharedProposals(await read(), parsed.data);
       return { ...state, proposals: proposals.map(({ scanId, ...proposal }) => proposal) };
     },
@@ -345,7 +387,7 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
             try {
               const saved = await elements.save({ url, scanId: items[0].scanId, expectedRevision: items[0].expectedRevision,
                 confirmNew: true, selected: items.map(item => ({ id: item.observedId, name: item.name })) }, undefined,
-                new Map(items.map(item => [item.observedId, { groupId: selection.groupId, sourceUrl: selection.url, elementId: item.sourceId }])));
+                new Map(items.map(item => [item.observedId, { groupId: selection.groupId, sourceUrl: selection.url, elementId: item.sourceId, sourceRevision: selection.sourceRevision }])));
               outcomes.push({ url, saved: items.length, totalSaved: saved.elements.length });
             } catch (error) {
               outcomes.push({ url, saved: 0, error: error instanceof DiscoveryElementStoreError ? error.message : "Could not save these bindings." });
@@ -366,20 +408,20 @@ export function createDiscoveryUrlGroups(root: string, scanPage: (url: string, r
     page,
     async queue(input: unknown) {
       const parsed = pageScan.safeParse(input);
-      if (!parsed.success) throw invalid("Choose a page from this group.");
+      if (!parsed.success) throw invalid("Choose a page from this suite.");
       const request = parsed.data;
       const state = await read();
       findPage(state, request);
       enqueue(request);
       return listing(state, request.reviewId);
     },
-    async scan(input: unknown) {
+    async scan(input: unknown, disconnected?: () => boolean) {
       const parsed = pageScan.safeParse(input);
-      if (!parsed.success) throw invalid("Choose a page from this group.");
+      if (!parsed.success) throw invalid("Choose a page from this suite.");
       findPage(await read(), parsed.data);
       const key = jobKey(parsed.data.groupId, parsed.data.url);
       if (jobs.has(key) && jobs.get(key)?.state !== "Failed") throw conflict();
-      return startJob(parsed.data);
+      return startJob(parsed.data, disconnected);
     },
   };
 }
