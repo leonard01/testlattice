@@ -5,7 +5,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [initial, continue, recheck]
+        options: [initial, continue, recheck, reconcile]
         default: initial
       prior_run:
         type: string
@@ -49,23 +49,57 @@ jobs:
         run: |
           [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" && "$HEAD_BRANCH" == release/* && -n "$APPROVAL" ]] || exit 1
           case "$QA_OPERATION" in
-            initial) [[ "$GITHUB_RUN_ATTEMPT" == 1 || "$ALLOW_PREFLIGHT_RETRY" == "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" ]] || exit 1 ;;
+            initial|reconcile) [[ "$GITHUB_RUN_ATTEMPT" == 1 || "$ALLOW_PREFLIGHT_RETRY" == "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" ]] || exit 1 ;;
             continue|recheck) [[ "$QA_PRIOR_RUN" =~ ^[0-9]+$ && "$QA_PRIOR_ATTEMPT" =~ ^[0-9]+$ ]] || exit 1 ;;
             *) exit 1 ;;
           esac
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
       - run: npm ci --no-audit --no-fund
       - name: Verify external approval against this exact checkout
+        if: env.QA_OPERATION != 'reconcile'
         env:
           QA_READINESS_JSON: ${{ vars.QA_READINESS_JSON }}
           QA_APPROVAL_SHA256: ${{ vars.QA_APPROVAL_SHA256 }}
         run: node scripts/qa-readiness.mjs
+      - name: Verify exact reconciliation approval
+        id: reconciliation
+        if: env.QA_OPERATION == 'reconcile'
+        env:
+          QA_READINESS_JSON: ${{ vars.QA_READINESS_JSON }}
+          QA_APPROVAL_SHA256: ${{ vars.QA_APPROVAL_SHA256 }}
+        run: node scripts/qa-reconciliation.mjs --preflight
+      - name: Retrieve and authenticate original public evidence
+        if: env.QA_OPERATION == 'reconcile'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE_RUN: ${{ steps.reconciliation.outputs.run_id }}
+          BASELINE_ATTEMPT: ${{ steps.reconciliation.outputs.attempt }}
+          BASELINE_ARTIFACT: ${{ steps.reconciliation.outputs.artifact_id }}
+          BASELINE_DIGEST: ${{ steps.reconciliation.outputs.artifact_sha256 }}
+          BASELINE_COMMIT: ${{ steps.reconciliation.outputs.baseline_commit }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASELINE_RUN" |
+            jq -e --arg attempt "$BASELINE_ATTEMPT" '
+              .status == "completed" and (.conclusion == "failure" or .conclusion == "success") and
+              .run_attempt >= ($attempt | tonumber) and
+              (.path | startswith(".github/workflows/public-release-regression.yml")) and
+              .head_repository.id == .repository.id' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BASELINE_ARTIFACT" |
+            jq -e --arg run "$BASELINE_RUN" --arg name "release-$BASELINE_COMMIT-$BASELINE_RUN-$BASELINE_ATTEMPT" --arg digest "sha256:$BASELINE_DIGEST" '
+              .workflow_run.id == ($run | tonumber) and .name == $name and .digest == $digest and .expired == false' >/dev/null
+          archive="$RUNNER_TEMP/qa-original-evidence.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BASELINE_ARTIFACT/zip" > "$archive"
+          echo "$BASELINE_DIGEST  $archive" | sha256sum -c -
+          mkdir -p qa-audit/baseline
+          unzip -q "$archive" -d qa-audit/baseline
       - run: npm run typecheck
       - run: npm run build
       - run: npm run test:unit
@@ -74,7 +108,7 @@ jobs:
       - run: node scripts/check-capability-inspection.mjs
       - run: node scripts/qa-inventory.mjs qa-audit/release --pin
       - name: Restore exact previous batch for recovery
-        if: env.QA_OPERATION != 'initial'
+        if: env.QA_OPERATION == 'continue' || env.QA_OPERATION == 'recheck'
         uses: actions/download-artifact@v4
         with:
           name: release-${{ github.sha }}-${{ env.QA_PRIOR_RUN }}-${{ env.QA_PRIOR_ATTEMPT }}
@@ -84,6 +118,7 @@ jobs:
       - name: Independent six-case smoke
         run: node scripts/qa-run-batch.mjs core qa-audit/release
       - name: Mandatory deterministic inventory
+        if: env.QA_OPERATION != 'reconcile'
         env:
           QA_READINESS_JSON: ${{ vars.QA_READINESS_JSON }}
           QA_APPROVAL_SHA256: ${{ vars.QA_APPROVAL_SHA256 }}
@@ -98,6 +133,12 @@ jobs:
             echo "::error::Recovery evidence cannot replace the original gate. Reconcile before acceptance."
             exit 1
           fi
+      - name: Execute candidate-specific corrective coverage and reconcile
+        if: env.QA_OPERATION == 'reconcile'
+        env:
+          QA_READINESS_JSON: ${{ vars.QA_READINESS_JSON }}
+          QA_APPROVAL_SHA256: ${{ vars.QA_APPROVAL_SHA256 }}
+        run: node scripts/qa-reconciliation.mjs --run qa-audit/baseline qa-audit/release
       - name: Preserve structured evidence
         if: always()
         uses: actions/upload-artifact@v4
