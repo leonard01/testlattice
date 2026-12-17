@@ -294,7 +294,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const experimentalMemoryEnabled = false;", "const experimentalMemoryEnabled = " + experimentalMemory + ";")
     .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";")
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
-  const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor).replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript);
+  const [builder, projection, canvas] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-builder.js"]
+    .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
+  const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
+    .replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript)
+    .replace("<!-- visual-builder -->", () => builder)
+    .replace("/* visual-module */", () => projection + "\n" + canvas);
   const savedDir = resolve(outputDir);
   const testSuites = createTestSuiteStore(savedDir, () => listApproved(true));
   const discoveryElements = createDiscoveryElementStore(savedDir);
@@ -1363,11 +1368,11 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const urlGroupAction = /^\/api\/discovery-url-groups\/(list|save|remove|page|queue|scan|scanDraft|proposeShared|saveShared)$/.exec(path)?.[1] as
         keyof Omit<typeof discoveryUrlGroups,"releaseDraft"|"retirePages"|"readCatalogue"> | undefined;
       const transferAction=/^\/api\/transfer\/(list|select|export|preview|import|imported|review)$/.exec(path)?.[1] as keyof Omit<typeof transfer,"recover"> | undefined;
-      const componentAction = /^\/api\/components\/(library|list|change|bind|reuse|reviewPrefix|verify|draft)$/.exec(path)?.[1];
+      const componentAction = /^\/api\/components\/(library|list|change|bind|reuse|reviewPrefix|verify|draft|inspect)$/.exec(path)?.[1];
       const manualFlowAction = /^\/api\/manual-discovery-flows\/(recall|save|remove|verify|observe|refine|discover|saveDiscovered)$/.exec(path)?.[1] as
         "recall" | "save" | "remove" | "verify" | "observe" | "refine" | "discover" | "saveDiscovered" | undefined;
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
-      const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve)$/.exec(path)?.[1];
+      const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve|inspect)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft|removeDraft)$/.exec(path)?.[1];
       if (req.method !== "POST" || (!transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
@@ -1579,6 +1584,11 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               finished();
             }
           }
+          else if (componentAction === "inspect") {
+            const { flow, continuation } = await components.resolve(body, true);
+            json(res, 200, savedFlowTestView({ title: flow.title, testId: flow.flowId, flow,
+              ...(continuation.length && { journey: { schemaVersion: 2 as const, pages: continuation } }) }));
+          }
           else if (componentAction === "draft") {
             const { testName, ...selection } = (body ?? {}) as Record<string, unknown>;
             const {flow,groupId,suiteId}=await components.resolve(selection);
@@ -1694,7 +1704,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             });
             json(res, 200, { flows: [...pageFlows, ...componentsToShow],
               credentialFlowsExcluded: choices.some(page => page.credentialFlowsExcluded) });
-          } else if (flowTestAction === "choices" || flowTestAction === "draft") {
+          } else if (flowTestAction === "choices" || flowTestAction === "draft" || flowTestAction === "inspect") {
             json(res, 200, await savedFlowTests[flowTestAction](body));
           } else {
             const approved = await serializePersistence(async () => {

@@ -1193,8 +1193,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <nav id="discovery-sections" class="actions" aria-label="Discovery sections">
         <button type="button" id="show-discovery-elements" class="secondary" aria-controls="element-discovery" aria-current="true">Elements</button>
         <button type="button" id="show-manual-flows" class="secondary" aria-controls="manual-flow-editor">Flows</button>
+        <button type="button" id="show-visual-builder" class="secondary" aria-controls="visual-builder">Visual Test Builder (Experimental)</button>
         <button type="button" id="show-manual-credentials" class="secondary" aria-controls="manual-credentials" hidden>Credentials</button>
       </nav>
+      <!-- visual-builder -->
       <div id="element-discovery">
         <details class="workspace-help"><summary>Help with scanning and saving elements</summary><p>Choose a suite page or enter a single page address. Scan it, review the names and previews, then select the controls to save. If a saved control has changed, rescan its original page and review the new observation.</p><p id="element-group-poc-notice" class="muted"><strong>Experimental proof of concept.</strong> Element previews may be intermittent. Review the intended controls before saving.</p></details>
         <div id="element-review-layout">
@@ -9509,7 +9511,7 @@ const elementImageDialog = $("element-image-preview");
       });
       let leaving = false;
       document.addEventListener("click", async event => {
-        const target = event.target.closest("nav [data-view], #show-manual-flows");
+        const target = event.target.closest("nav [data-view], #show-manual-flows, #show-visual-builder");
         if (!target || target.id === "nav-discovery" || !elementsVisible() || leaving || !hasPendingElements()) return;
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -12624,7 +12626,20 @@ const elementImageDialog = $("element-image-preview");
           if (epoch === recallEpoch) status.textContent = error.message || "Saved flows could not be loaded.";
         }
       }
+      function hideBuilder() {
+        $("visual-builder").hidden = true;
+        $("show-visual-builder").removeAttribute("aria-current");
+      }
+      $("show-visual-builder").onclick = () => {
+        clearManualCredentialFields();
+        $("manual-credentials").hidden = panel.hidden = $("element-discovery").hidden = true;
+        for (const tab of [showElements, showFlows, $("show-manual-credentials")]) tab.removeAttribute("aria-current");
+        $("show-visual-builder").setAttribute("aria-current", "true");
+        $("visual-builder").hidden = false;
+        document.dispatchEvent(new Event("open-visual-builder"));
+      };
       showElements.onclick = () => {
+        hideBuilder();
         clearVerification();
         clearManualCredentialFields();
         $("manual-credentials").hidden = true;
@@ -12636,6 +12651,7 @@ const elementImageDialog = $("element-image-preview");
         document.dispatchEvent(new Event("restore-suite-pages"));
       };
       function showFlowWorkspace() {
+        hideBuilder();
         clearManualCredentialFields();
         $("manual-credentials").hidden = true;
         $("show-manual-credentials").removeAttribute("aria-current");
@@ -12735,6 +12751,7 @@ const elementImageDialog = $("element-image-preview");
         }
       };
       $("show-manual-credentials").onclick = () => {
+        hideBuilder();
         clearVerification();
         $("manual-credentials").hidden = false;
         panel.hidden = $("element-discovery").hidden = true;
@@ -13558,5 +13575,6 @@ const elementImageDialog = $("element-image-preview");
     showWorkspace("instructions");
   /* group-flow-script */
 </script>
+<script type="module">/* visual-module */</script>
 </body>
 </html>

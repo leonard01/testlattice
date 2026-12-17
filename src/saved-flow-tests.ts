@@ -111,7 +111,45 @@ export function createSavedFlowTests(root: string, flows: ReturnType<typeof crea
     return { draftId: id, ...(suiteChoice && {suiteChoice}), ...savedFlowTestView({ title, testId: id, ...snapshot }) };
   }
 
+  // Inspection uses the same pinned resolution as a draft without creating
+  // an approval token or evicting anyone's pending review.
+  async function readSelection(input: unknown) {
+    const parsed = draftInput.safeParse(input);
+    if (!parsed.success) throw new DiscoveryElementStoreError(400, "Enter a test name and load and select one saved flow for this page.");
+    const { testName: title, expectedJourneyRevision, ...selection } = parsed.data;
+    const resolve = async (expected = expectedJourneyRevision): Promise<{
+      snapshot: DraftSnapshot; journeyRevision: number; observationWindows?: (number | undefined)[];
+    }> => {
+      const flow = await flows.prepareVerification(selection);
+      const saved = await journeys?.recallDraft({ url: flow.url, id: flow.flowId });
+      const journeyRevision = saved?.revision ?? 0;
+      if (expected !== undefined && journeyRevision !== expected)
+        throw new DiscoveryElementStoreError(409, "The saved Switch page configuration changed. Refresh saved flows and select the flow again.");
+      const journey = saved?.draft;
+      if (journeys && journey && !journey.suspended) {
+        if (journey.needsReview || journey.entry.expectedRevision !== flow.flowRevision ||
+            journey.entry.expectedElementRevision !== flow.elementRevision)
+          throw new DiscoveryElementStoreError(409, "Open the flow in Discovery, review the Switch page destination, then save the flow before generating a test.");
+        const { entry, destination, destinationRevision, draftId, title: flowTitle, steps, preceding } = journey;
+        const resolved = await journeys.resolve({ entry, destination, destinationRevision, draftId, title: flowTitle, steps, preceding });
+        return { snapshot: { flow: resolved.flow, journey: { schemaVersion: 2, pages: resolved.continuation } },
+          journeyRevision, observationWindows: [...(preceding ?? []), journey].map(page => page.windowMs) };
+      }
+      if (hasUnknownText(flow.steps)) throw new DiscoveryElementStoreError(400, "Enter expected text in every Find text step before creating a test.");
+      if (flow.steps.some(item => "element" in item && !item.element.identityFingerprint && !item.element.positionTarget))
+        throw new DiscoveryElementStoreError(409, "A saved control has no verified identity. Review a new target in Elements, reselect it in the flow, and generate the test again.");
+      return { snapshot: { flow }, journeyRevision };
+    };
+    const { snapshot, journeyRevision, observationWindows } = await resolve();
+    return { title, snapshot, journeyRevision, observationWindows, refresh: async () => (await resolve(journeyRevision)).snapshot };
+  }
+
   return {
+    async inspect(input: unknown) {
+      const { title, snapshot, observationWindows, journeyRevision } = await readSelection(input);
+      requireExternalBoundaries([snapshot.flow, ...journeyPages(snapshot.journey)]);
+      return { ...savedFlowTestView({ title, testId: snapshot.flow.flowId, ...snapshot }), observationWindows, journeyRevision };
+    },
     async draftComposition(title: string, resolve: () => Promise<DraftSnapshot>, suiteChoice?:SuiteChoice) {
       const snapshot = await resolve();
       if (!testName.safeParse(title).success || hasUnknownText(snapshot.flow.steps) ||
@@ -140,31 +178,8 @@ export function createSavedFlowTests(root: string, flows: ReturnType<typeof crea
         ...(ordinary.length !== available.length && { credentialFlowsExcluded: true }) };
     },
     async draft(input: unknown) {
-      const parsed = draftInput.safeParse(input);
-      if (!parsed.success) throw new DiscoveryElementStoreError(400, "Enter a test name and load and select one saved flow for this page.");
-      const { testName: title, expectedJourneyRevision, ...selection } = parsed.data;
-      const resolve = async (expected = expectedJourneyRevision): Promise<{ snapshot: DraftSnapshot; journeyRevision: number }> => {
-        const flow = await flows.prepareVerification(selection);
-        const saved = await journeys?.recallDraft({ url: flow.url, id: flow.flowId });
-        const journeyRevision = saved?.revision ?? 0;
-        if (expected !== undefined && journeyRevision !== expected)
-          throw new DiscoveryElementStoreError(409, "The saved Switch page configuration changed. Refresh saved flows and select the flow again.");
-        const journey = saved?.draft;
-        if (journeys && journey && !journey.suspended) {
-          if (journey.needsReview || journey.entry.expectedRevision !== flow.flowRevision ||
-              journey.entry.expectedElementRevision !== flow.elementRevision)
-            throw new DiscoveryElementStoreError(409, "Open the flow in Discovery, review the Switch page destination, then save the flow before generating a test.");
-          const { entry, destination, destinationRevision, draftId, title: flowTitle, steps, preceding } = journey;
-          const resolved = await journeys.resolve({ entry, destination, destinationRevision, draftId, title: flowTitle, steps, preceding });
-          return { snapshot: { flow: resolved.flow, journey: { schemaVersion: 2, pages: resolved.continuation } }, journeyRevision };
-        }
-        if (hasUnknownText(flow.steps)) throw new DiscoveryElementStoreError(400, "Enter expected text in every Find text step before creating a test.");
-        if (flow.steps.some(item => "element" in item && !item.element.identityFingerprint && !item.element.positionTarget))
-          throw new DiscoveryElementStoreError(409, "A saved control has no verified identity. Review a new target in Elements, reselect it in the flow, and generate the test again.");
-        return { snapshot: { flow }, journeyRevision };
-      };
-      const { snapshot, journeyRevision } = await resolve();
-      return stage(title, snapshot, async () => (await resolve(journeyRevision)).snapshot);
+      const { title, snapshot, refresh } = await readSelection(input);
+      return stage(title, snapshot, refresh);
     },
     async draftJourney(input: unknown) {
       if (!journeys) throw new DiscoveryElementStoreError(400, "The two-page preview is unavailable.");
