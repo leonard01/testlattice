@@ -317,14 +317,20 @@ test("found descriptions separate observed labels from aliases and saved data @s
     const adoption = caption.getByRole("button", { name: "Use suggested name", exact: true });
     for (const theme of ["light", "dark"]) {
       await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
-      const offsets = await table.locator(".discovery-suggested-name").evaluateAll(buttons => buttons.map(button =>
-        Math.round(button.closest(".discovery-description-content")!.getBoundingClientRect().right - button.getBoundingClientRect().right)));
-      expect(offsets.length).toBeGreaterThan(1);
-      expect(new Set(offsets)).toEqual(new Set([0]));
-      const textBounds = await caption.locator(".discovery-description-text").boundingBox();
-      const buttonBounds = await adoption.boundingBox();
-      expect(buttonBounds!.x).toBeGreaterThanOrEqual(textBounds!.x + textBounds!.width);
-      expect(buttonBounds!.y + buttonBounds!.height / 2).toBeCloseTo(textBounds!.y + textBounds!.height / 2, 0);
+      // The single-page review stacks each suggestion below its description.
+      const placement = await table.locator(".discovery-suggested-name").evaluateAll(buttons => buttons.map(button => {
+        const content = button.closest(".discovery-description-content")!;
+        const label = content.querySelector(".discovery-description-text")!.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        const cell = content.getBoundingClientRect();
+        return {
+          aligned: Math.abs(box.left - label.left) < 1 && Math.abs(box.left - cell.left) < 1,
+          below: box.top >= label.bottom,
+          contained: box.width > 0 && box.height > 0 && box.right <= cell.right + 1 && box.bottom <= cell.bottom + 1,
+        };
+      }));
+      expect(placement.length).toBeGreaterThan(1);
+      for (const layout of placement) expect(layout).toEqual({ aligned: true, below: true, contained: true });
     }
     await billing.getByRole("checkbox").check();
     await adoption.click();

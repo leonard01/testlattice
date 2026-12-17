@@ -206,7 +206,7 @@ function resolveOrdinarySteps(steps: OrdinaryStep[], elements: SavedDiscoveryEle
 
 function pageURL(address: string): string {
   const url = canonicalDiscoveryPageURL(address);
-  if (!url) throw new DiscoveryElementStoreError(400, "Use an HTTP or HTTPS flow page URL without sign-in information, a query, or a fragment.");
+  if (!url) throw new DiscoveryElementStoreError(400, "Use an HTTP or HTTPS flow page URL without sign-in information, sensitive query parameters, or a fragment.");
   return url;
 }
 

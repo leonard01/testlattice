@@ -22,7 +22,7 @@ export type DiscoveryTextObservation = {
 export async function captureVisibleFlowText(page: Page, scope: TextCaptureScope = {}): Promise<Capture> {
   return page.evaluate(({ sensitiveAutocomplete, region, includeLocations, headingsOnly, authoring, includeBounds, includeParagraphs }) => {
     const excluded = "script,style,noscript,template,input,textarea,select,[role=textbox],[contenteditable]:not([contenteditable=false]),[hidden],[aria-hidden=true]" +
-      (authoring ? ",[data-private],[data-sensitive]" : "");
+      (authoring || headingsOnly ? ",[data-private],[data-sensitive]" : "");
     const sensitive = new RegExp(sensitiveAutocomplete);
     const protectedRoots = new Set<Element>();
     const captionIds = new Set<string>();
