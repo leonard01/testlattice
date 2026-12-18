@@ -25,6 +25,9 @@ function removeRecovery(key) {
 }
 
 function resetWorking() {
+  invalidateCheck();
+  resetTools();
+  ignoredIdeas.clear();
   removeRecovery(recoveryKey);
   recoveryKey = binding = baseline = lastGraph = validation = undefined;
   dirty = false;
@@ -42,8 +45,8 @@ function syncWorking() {
   const data = authoredGraph(), text = fingerprint(data);
   if (lastGraph === text) return;
   lastGraph = text;
-  validation = undefined;
-  vb("approve").disabled = true;
+  invalidateCheck();
+  queueReview();
   resultText("");
   dirty = baseline !== text;
   vb("dirty").textContent = (dirty ? "Unsaved draft" : binding?.fileId ? "Approved v" + binding.version + " · working copy" :
@@ -113,18 +116,14 @@ function persist(operation) {
     if (binding && operation !== "copy") Object.assign(data,{testId:binding.testId,
       base:binding.fileId || binding.base,stamp:binding.stamp});
     if (operation === "approve") {
-      if (!validation || !confirm("Approve this exact revision? Previous revisions will be retained. This will not run the test.")) return;
+      if (!validation || (validation.review && !vb("ack").checked) ||
+          !confirm("Approve this exact revision? Previous revisions will be retained. This will not run the test.")) return;
       data.ticket = validation.ticket;
-      vb("approve").disabled = true;
-      validation = undefined;
+      if (validation.review) data.review = validation.review;
+      invalidateCheck();
+      refreshReview();
     }
     const response = await visualPost(operation === "copy" ? "save" : operation,data);
-    if (operation === "validate") {
-      validation = response;
-      vb("approve").disabled = false;
-      resultText("Validated · " + response.definition.steps.length + " steps · not executed");
-      return;
-    }
     if (operation === "copy") {
       draft = {...draft,name:graph.name};
       history = editHistory();
@@ -256,8 +255,19 @@ function showRecords() {
       " · " + new Date(item.updated).toLocaleString()));
     if (item.fileId) {
       row.append(button("Inspect",() => duringOperation(async () => {
-        const {definition} = await visualPost("open",addressOf(item));
+        const {definition,graph} = await visualPost("open",addressOf(item));
         vb("definition").textContent = JSON.stringify(definition,null,2);
+        const flows = graph.blocks.filter(b=>b.reference);
+        vb("history-source").hidden = !flows.length;
+        vb("history-source").open = false;
+        vb("history").replaceChildren(...flows.map(b=>{
+          const panel = make("section");
+          panel.append(make("h4",b.key+" · "+pinLabel(b.reference)),
+            make("p","Recorded canonical steps only. Original flow editor content may no longer be available."));
+          for (const step of definition.steps.filter(s=>s.id.startsWith(b.key+"/")))
+            panel.append(make("p",step.description+" · "+JSON.stringify(step.action)));
+          return panel;
+        }));
         vb("inspection").showModal();
       })));
       if (records.find(r => r.testId === item.testId) === item)
@@ -311,7 +321,7 @@ function dependencyPanel(block,panel) {
 }
 
 function initPersistence() {
-  for (const id of ["save","copy","validate","approve"]) vb(id).onclick = () => persist(id);
+  for (const id of ["save","copy","approve"]) vb(id).onclick = () => persist(id);
   vb("filter").onchange = renderLibrary;
   vb("discard").onclick = () => {
     if (binding) return openRecord(binding);

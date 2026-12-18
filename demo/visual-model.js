@@ -8,8 +8,8 @@ export const palette = ["Action", "Verification", "Reusable flow", "Page transit
 // Shared by recovery and the server. Only synthetic, non-sensitive input belongs
 // in a graph. Pattern checks cannot classify arbitrary free text.
 export function sensitiveDraft(graph) {
-  const unsafe = /(?:https?:\/\/[^/\s"]*@|(?:password|passcode|pwd|api[_-]?key|secret|authorization|cookie|token|sessionid|access_token|otp)\s*(?:=|:|%3d)|\bbearer\s+\S+|REPLACE_WITH_YOUR_(?:USERNAME|PASSWORD)|-----BEGIN [^"]*PRIVATE KEY)/i;
-  return unsafe.test(JSON.stringify(graph)) || graph.blocks.some(b =>
+  const unsafe = /(?:https?:\/\/[^/\s"]*@|(?:password|passcode|pwd|api[_-]?key|secret|authorization|cookie|token|session[_-]?id|otp)["']?\s*(?:=|:|%3d)|\bbearer\s+\S+|\bbasic\s+[a-z0-9+/]{12,}={0,2}|REPLACE_WITH_YOUR_(?:USERNAME|PASSWORD)|-----BEGIN [^"]*PRIVATE KEY)/i;
+  return unsafe.test(JSON.stringify(graph).replaceAll('\\"','"')) || graph.blocks.some(b =>
     b.value !== undefined && /\b(user[\s_-]?name|login|pass[\s_-]?(word|code)|pwd|otp|verification[\s_-]?code|auth[\s_-]?token|secret)\b/i.test(
       [b.description, b.target?.name, b.target?.type, b.action].join(" ")));
 }

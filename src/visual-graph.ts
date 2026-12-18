@@ -3,7 +3,13 @@ import { inspectGraph } from "../demo/visual-graph.js";
 import { sensitiveDraft } from "../demo/visual-model.js";
 import { canonicalDiscoveryPageURL } from "./discovery-element-store.js";
 
-export class VisualIssue extends Error {}
+import type {VisualDiagnostic} from "../demo/visual-diagnostics.js";
+
+export class VisualIssue extends Error {
+  constructor(message:string, readonly issues:VisualDiagnostic[] = [{severity:"error",code:"review.invalid",message}]) {
+    super(message);
+  }
+}
 export function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new VisualIssue(message);
 }
@@ -38,8 +44,8 @@ const coordinate = z.number().finite().min(-1e7).max(1e7);
 const card = z.string().min(1).max(2000);
 export const visualGraph = z.object({
   schemaVersion:z.literal(1), suiteId:id, name:label.min(1), description:field, page:page.optional(),
-  blocks:z.array(block).max(100), links:z.array(z.object({ from:endpoint, to:endpoint }).strict()).max(101),
-  grouping:z.boolean(), expanded:z.array(key).max(100), closedVisits:z.array(card).max(10000),
+  blocks:z.array(block).max(500), links:z.array(z.object({ from:endpoint, to:endpoint }).strict()).max(501),
+  grouping:z.boolean(), expanded:z.array(key).max(500), closedVisits:z.array(card).max(10000),
   moved:z.array(z.tuple([card, z.object({ x:coordinate, y:coordinate }).strict()])).max(10000),
 }).strict().refine(graph => !sensitiveDraft(graph));
 export type Graph = z.infer<typeof visualGraph>;
@@ -49,6 +55,6 @@ export type Pin = z.infer<typeof reference>;
 export function orderedBlocks(graph: Graph) {
   const byKey = new Map(graph.blocks.map(b => [b.key, b]));
   const path = inspectGraph(graph.blocks.map(b => b.key), graph.links);
-  check(!path.error, path.error ?? "Check the connections.");
+  if (path.error) throw new VisualIssue(path.error,[{severity:"error",code:"path.invalid",message:path.error}]);
   return path.complete ? path.order.slice(1,-1).map(key => byKey.get(key)!) : undefined;
 }

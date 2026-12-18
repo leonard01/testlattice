@@ -102,6 +102,7 @@ vb("form").onsubmit = event => {
 
 function insertBlock(block, before = placement()) {
   if (!draft) return;
+  if (blocks.length >= 500) return status("Draft limit reached. Split the test before adding more nodes.",true);
   if (before && !graph.prior.has(before)) return status("Choose an existing arrow or add unconnected.", true);
   remember();
   status("");
@@ -265,6 +266,8 @@ function renderLibrary() {
 }
 
 async function refresh() {
+  invalidateCheck();
+  if (draft) resultText("");
   if (draft && draft.suiteId !== activeSuiteId) {
     if (!vb("author").getClientRects().length) return;
     if (!suiteCatalogue.suites.some(s => s.id === draft.suiteId)) {
@@ -534,6 +537,25 @@ function select(id) {
   const node = nodes.find(node => node.id === id);
   if (draft && node?.block) node.block = blocks.find(b => b.key === node.block.key);
   properties(node);
+  paintMap();
+}
+
+function placeInsert(plus,a,b) {
+  const horizontal = Math.abs(b.x-a.x)/cardWidth > Math.abs(b.y-a.y)/cardHeight;
+  plus.style.left = (a.x+b.x+cardWidth)/2 + (horizontal ? 0 : 28) + "px";
+  plus.style.top = (a.y+b.y+cardHeight)/2 + (horizontal ? 28 : 0) + "px";
+}
+
+// A move changes geometry only. Keep the existing buttons and listeners.
+function repositionEdges() {
+  let insertion = 0;
+  const arrows = vb("edges").children, controls = vb("inserts").children;
+  edges.forEach(({from,to,edge},i)=>{
+    const a = positions.get(from), b = positions.get(to);
+    if (edge && !grouping) placeInsert(controls[insertion++],a,b);
+    arrows[i].setAttribute("d",connector(a,b,edge && !grouping ? 11 : 0));
+  });
+  drawPorts(true);
 }
 
 function paintEdges() {
@@ -547,9 +569,7 @@ function paintEdges() {
       plus.setAttribute("aria-label", edge.to === "end" ? "Insert before End" :
         graph.complete ? "Insert before node " + slotNumber(edge.to) : "Insert before " + nameFor(edge.to));
       plus.setAttribute("aria-pressed", String(insertBefore === edge.to));
-      const horizontal = Math.abs(b.x - a.x) / cardWidth > Math.abs(b.y - a.y) / cardHeight;
-      plus.style.left = (a.x + b.x + cardWidth) / 2 + (horizontal ? 0 : 28) + "px";
-      plus.style.top = (a.y + b.y + cardHeight) / 2 + (horizontal ? 28 : 0) + "px";
+      placeInsert(plus,a,b);
       vb("inserts").append(plus);
     }
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -610,7 +630,7 @@ function draw(layout = false) {
     if (!grouping) for (const node of nodes) if (moved.has(node.id)) positions.set(node.id, moved.get(node.id));
   }
   cards.replaceChildren(...nodes.map(node => {
-    const card = button("", () => select(node.id));
+    const card = button("", () => activateCard(node.id));
     card.className = "vb-node";
     card.dataset.id = node.id;
     card.dataset.kind = node.kind;
@@ -646,15 +666,19 @@ function draw(layout = false) {
   select(nodes.find(node => node.id === selected)?.id ?? nodes[1]?.id);
   paintEdges();
   if (layout || !nodes.length) fit();
+  refreshReview();
+  refreshTools();
 }
 
 function transform() {
   world.style.transform = `translate(${pan.x}px,${pan.y}px) scale(${scale})`;
   vb("scale").textContent = Math.round(scale * 100) + "%";
   canvas.style.backgroundPosition = pan.x + "px " + pan.y + "px";
+  paintMap();
 }
 
 function fit() {
+  fitOnResize = true;
   if (!nodes.length) { pan = { x: 0, y: 0 }; scale = 1; transform(); return; }
   const xs = nodes.map(n => positions.get(n.id).x), ys = nodes.map(n => positions.get(n.id).y);
   const left = Math.min(...xs), top = Math.min(...ys);
@@ -667,6 +691,7 @@ function fit() {
 }
 
 function zoom(factor, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
+  fitOnResize = false;
   const next = Math.min(2.5, Math.max(.05, scale * factor));
   pan = { x: x - (x - pan.x) * next / scale, y: y - (y - pan.y) * next / scale };
   scale = next;
@@ -675,18 +700,18 @@ function zoom(factor, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
 
 function move(card, origin, dx, dy) {
   if (card) {
-    positions.set(card.dataset.id, { x: origin.x + dx / scale, y: origin.y + dy / scale });
-    if (!grouping) moved.set(card.dataset.id, positions.get(card.dataset.id));
-    syncWorking();
-    place(card);
-    paintEdges();
+    shiftCards(card,origin,dx,dy);
+    if (!drag) syncWorking();
+    repositionEdges();
   } else {
+    fitOnResize = false;
     pan = { x: origin.x + dx, y: origin.y + dy };
     transform();
   }
 }
 
 canvas.onpointerdown = event => {
+  movedByPointer = false;
   if (event.button || !event.isPrimary || !nodes.length || event.target.closest(".vb-insert,.vb-port,path[role=button]")) return;
   const card = event.target.closest(".vb-node");
   (card ?? canvas).setPointerCapture(event.pointerId);
@@ -704,8 +729,15 @@ canvas.onpointermove = event => {
   }
   move(drag.card, drag.origin, dx, dy);
 };
-canvas.onlostpointercapture = () => { drag = undefined; };
+canvas.onlostpointercapture = () => {
+  if (drag?.started && drag.card) {
+    movedByPointer = true;
+    syncWorking();
+  }
+  drag = undefined;
+};
 canvas.onkeydown = event => {
+  movedByPointer = false;
   const delta = { ArrowUp: [0,-1], ArrowRight: [1,0], ArrowDown: [0,1], ArrowLeft: [-1,0] }[event.key];
   if (!delta || !nodes.length) return;
   event.preventDefault();
@@ -726,7 +758,14 @@ vb("toggle").onclick = () => {
   fit();
 };
 vb("fit").onclick = fit;
-vb("layout").onclick = () => { if (!grouping && moved.size) { remember(); moved.clear(); } draw(true); };
+vb("layout").onclick = () => {
+  if (!grouping && moved.size) { remember(); moved.clear(); }
+  positions = autoLayout(nodes,!!draft);
+  for (const card of cards.children) place(card);
+  repositionEdges();
+  syncWorking();
+  fit();
+};
 vb("in").onclick = () => zoom(1.2);
 vb("out").onclick = () => zoom(1 / 1.2);
 vb("clear").onclick = () => {
@@ -737,6 +776,8 @@ vb("clear").onclick = () => {
 vb("refresh").onclick = refresh;
 vb("search").oninput = renderLibrary;
 initPersistence();
+initReview();
+initTools();
 document.addEventListener("open-visual-builder", refresh);
 document.addEventListener("flow-suite-context", () => {
   if (suite !== activeSuiteId && !document.getElementById("visual-builder").hidden) refresh();

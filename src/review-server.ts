@@ -297,7 +297,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";")
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
   const [builder, ...modules] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-graph.js",
-    "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-builder.js"]
+    "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-diagnostics.js",
+    "visual-review.js", "visual-tools.js", "visual-builder.js"]
     .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
   const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
     .replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript)
@@ -1463,7 +1464,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           });
           json(res,200,response);
         } catch (error) {
-          json(res,error instanceof VisualIssue ? 409 : 400,{error:error instanceof VisualIssue ? error.message :
+          json(res,error instanceof VisualIssue ? 409 : 400,{issues:error instanceof VisualIssue ? error.issues : undefined,
+            error:error instanceof VisualIssue ? error.message :
             "Unable to complete the operation. Check suite membership, saved sources and workspace storage."});
         }
         return;

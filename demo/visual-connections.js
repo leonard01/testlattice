@@ -208,24 +208,34 @@ function makePort(key, side, point, neighbour) {
   port.dataset.side = side;
   port.title = (output ? "Output from " : "Input to ") + nameFor(key);
   port.setAttribute("aria-label", port.title);
-  const free = !neighbour;
-  const horizontal = free || Math.abs(neighbour.x - point.x) / cardWidth > Math.abs(neighbour.y - point.y) / cardHeight;
-  const direction = free ? (output ? 1 : -1) : Math.sign(horizontal ? neighbour.x - point.x : neighbour.y - point.y);
-  port.textContent = !output ? "○" : horizontal ? (direction > 0 ? "→" : "←") : direction > 0 ? "↓" : "↑";
-  port.style.left = point.x + cardWidth / 2 * (horizontal ? 1 + direction : 1) - 11 + "px";
-  port.style.top = point.y + cardHeight / 2 * (horizontal ? 1 : 1 + direction) - 11 + "px";
-  const other = vb("ports").lastElementChild;
-  if (other?.dataset.key === key && other.style.top === port.style.top && other.style.left === port.style.left) {
-    // A free port and the neighbour can be on the same side of a turn.
-    const offset = horizontal ? "top" : "left";
-    port.style[offset] = parseFloat(port.style[offset]) + 24 + "px";
-  }
+  placePort(port,point,neighbour,vb("ports").lastElementChild);
   if (output) port.onpointerdown = event => {
     if (event.button || !event.isPrimary || graph.next.has(key)) return;
     port.setPointerCapture(event.pointerId);
     linkDrag = { key, x: event.clientX, y: event.clientY };
     startLink(key);
   };
+  attachWire(port,key,output);
+  vb("ports").append(port);
+}
+
+function placePort(port,point,neighbour,other) {
+  const output = port.dataset.side === "out";
+  const free = !neighbour;
+  const horizontal = free || Math.abs(neighbour.x - point.x) / cardWidth > Math.abs(neighbour.y - point.y) / cardHeight;
+  const direction = free ? (output ? 1 : -1) : Math.sign(horizontal ? neighbour.x - point.x : neighbour.y - point.y);
+  const icon = !output ? "○" : horizontal ? (direction > 0 ? "→" : "←") : direction > 0 ? "↓" : "↑";
+  if (port.textContent !== icon) port.textContent = icon;
+  port.style.left = point.x + cardWidth / 2 * (horizontal ? 1 + direction : 1) - 11 + "px";
+  port.style.top = point.y + cardHeight / 2 * (horizontal ? 1 : 1 + direction) - 11 + "px";
+  if (other?.dataset.key === port.dataset.key && other.style.top === port.style.top && other.style.left === port.style.left) {
+    // A free port and the neighbour can be on the same side of a turn.
+    const offset = horizontal ? "top" : "left";
+    port.style[offset] = parseFloat(port.style[offset]) + 24 + "px";
+  }
+}
+
+function attachWire(port,key,output) {
   port.onpointermove = event => {
     if (!linkDrag || linkDrag.key !== key || !output) return;
     const rect = world.getBoundingClientRect();
@@ -240,7 +250,6 @@ function makePort(key, side, point, neighbour) {
     if (input) finishLink(input.dataset.key);
   };
   port.onpointercancel = cancelConnection;
-  vb("ports").append(port);
 }
 
 function cancelConnection() {
@@ -250,8 +259,8 @@ function cancelConnection() {
   status("");
 }
 
-function drawPorts() {
-  vb("ports").replaceChildren();
+function drawPorts(reposition = false) {
+  if (!reposition) vb("ports").replaceChildren();
   vb("proposals").replaceChildren();
   if (!draft) return;
   const first = new Map(), last = new Map();
@@ -270,6 +279,15 @@ function drawPorts() {
     path.setAttribute("d", "M" + (x + 11) + "," + y + " H" + (x + 27) +
       " V" + lane + " H" + (b.x - 27) + " V" + endY + " H" + (b.x - 11));
     vb("proposals").append(path);
+  }
+  if (reposition) {
+    for (const port of vb("ports").children) {
+      const id = port.dataset.key, output = port.dataset.side === "out";
+      const point = positions.get(output ? last.get(id) : first.get(id));
+      const neighbour = positions.get(output ? first.get(graph.next.get(id)) : last.get(graph.prior.get(id)));
+      placePort(port,point,neighbour,port.previousElementSibling);
+    }
+    return;
   }
   if (!grouping) for (const id of items.keys()) {
     const a = positions.get(first.get(id)), b = positions.get(last.get(id));

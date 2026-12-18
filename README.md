@@ -2,7 +2,7 @@
 
 [Version 0.3.10 release candidate and validation guide](docs/releases/v0.3.10.md)
 
-On the development branch, open **Discovery → Visual Test Builder (Experimental)**. Choose a named suite and **New Test**. Connect cards in the intended order, save unfinished drafts and recover edits in the same browser. **Validate** checks the path and pinned dependencies. **Approve** creates a separate revision for inspection. Use the regular Flows and New Test screens for executable tests. Use only synthetic, non-sensitive data. [Try the builder](docs/manual-testing/visual-builder.md) · [Save and review revisions](docs/manual-testing/visual-persistence.md)
+On the development branch, open **Discovery → Visual Test Builder (Experimental)**. Choose a named suite and **New Test**. Connect cards in the intended order, search inside flows and select a validation issue to locate its source. Save unfinished work and recover edits in the same browser. **Validate** checks the path and pinned dependencies. **Approve** creates a separate revision for inspection. Use Flows and New Test for executable tests. Use only synthetic, non-sensitive data. [Try the builder](docs/manual-testing/visual-builder.md) · [Manage revisions](docs/manual-testing/visual-persistence.md) · [Review and navigate a graph](docs/manual-testing/visual-review.md)
 
 Use **Properties** to choose a saved control and interaction, set maximum waits, enter an explicit assertion or inspect and replace a pinned flow. Count zero requires no matches. An empty text expectation needs explicit selection. Use **Elements** to review temporary images before leaving the scan. Credential-backed flows remain excluded.
 

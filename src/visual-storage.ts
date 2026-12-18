@@ -9,7 +9,8 @@ import { check, orderedBlocks, visualGraph, VisualIssue, type Graph } from "./vi
 
 const addresses = (graph:Graph) => [graph.page,...graph.blocks.flatMap(b =>
   [b.page,b.destination,b.reference?.url,b.reference?.destinationUrl,b.target?.page])];
-import { compileVisual, type Sources } from "./visual-compiler.js";
+import type { Sources } from "./visual-compiler.js";
+import { reviewVisual } from "./visual-review.js";
 
 const id = z.string().uuid(), file = z.string().regex(SAVED_NAME);
 const header = z.object({schemaVersion:z.literal(1), testId:id, base:file.optional(), graph:visualGraph,
@@ -95,7 +96,7 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       return {deleted:true};
     }
     const approval = operation === "approve";
-    const parsed = (approval ? changes.extend({ticket:id}) : changes).safeParse(input);
+    const parsed = (approval ? changes.extend({ticket:id,review:z.string().length(64).optional()}) : changes).safeParse(input);
     check(parsed.success,invalid);
     const {suiteId,testId,base,stamp,graph} = parsed.data;
     check(graph.suiteId === suiteId,invalid);
@@ -122,7 +123,7 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
     check(graph.blocks.every(b => !b.reference?.component?.suiteId || b.reference.component.suiteId === suiteId),invalid);
     const metadata = {schemaVersion:1 as const,testId:logicalId,base,graph,updated:Date.now()};
     async function validate() {
-      const result = await compileVisual(graph,sources,logicalId,head ? head.definition.version+1 : 1);
+      const result = await reviewVisual(graph,sources,logicalId,head ? head.definition.version+1 : 1);
       await checkName(graph.name,graph.page!).catch(() => { throw new VisualIssue("Check the name against existing tests."); });
       check(!entries.some(r => r.testId !== logicalId && r.graph.suiteId === suiteId &&
         (r.kind === "visual-draft" || heads.get(r.testId) === r) && r.graph.name.trim().toLowerCase() === graph.name.toLowerCase()),
@@ -135,15 +136,18 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       await replaceDiscoveryJSON(path(logicalId),JSON.stringify(item),true);
       return {record:summary(item)};
     }
-    const result = await validate();
-    const hash = digest({suiteId,testId,stamp,base,graph,result});
+    const {result,issues} = await validate();
+    const hash = digest({suiteId,testId,stamp,base,graph,result,issues});
+    const warnings = issues.some(i=>i.severity === "warning");
     if (!approval) {
       const next = randomUUID();
       if (pending.size >= 100) pending.delete(pending.keys().next().value!);
       pending.set(next,{id:logicalId,hash,expires:Date.now()+600000});
-      return {ticket:next,definition:result.definition};
+      return {ticket:next,definition:result.definition,issues,...(warnings && {review:digest([next,hash])})};
     }
     check(prior?.hash === hash,"Graph or sources changed. Validate again.");
+    check(!warnings || ("review" in parsed.data && parsed.data.review === digest([ticket,hash])),
+      "Validate and acknowledge the current warnings before approval.");
     const fileId = "reviewed-"+Date.now()+"-"+randomUUID().slice(0,8)+".json";
     const item = approved.parse({...metadata,...result,kind:"visual-approved",fileId});
     await replaceDiscoveryJSON(join(websiteDirectory(root,graph.page!),fileId),JSON.stringify(item),true);

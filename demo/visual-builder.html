@@ -106,6 +106,40 @@
     #vb-candidates:empty { display:none; }
     #vb-candidates button { margin:4px 5px 0 0; }
     #visual-builder .vb-node[data-alert=true] { border-top:2px solid var(--ui-warning); }
+    #visual-builder.vb-full { position:fixed; inset:0; z-index:1000; overflow:auto; border-radius:0; }
+    body:has(.vb-full) { overflow:hidden; }
+    #visual-builder.vb-full > .vb-bar { position:sticky; top:0; background:var(--ui-surface); z-index:6; }
+    #vb-tools:not([hidden]), #vb-filters, #vb-validation:not([hidden]) > summary {
+      display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:13px; padding:6px 12px; border-bottom:1px solid var(--ui-border);
+    }
+    #vb-tools label, #vb-filters label, #vb-consent:not([hidden]) { display:inline-flex; align-items:center; gap:5px; font-size:13px; margin:0; }
+    #vb-tools input, #vb-consent input { margin:0; }
+    #vb-query { min-width:0; max-width:100%; width:190px; font-size:13px; padding:7px; }
+    #vb-validation { padding:0; margin:0; border:0; border-radius:0; background:var(--ui-background); }
+    #vb-validation > summary { cursor:pointer; }
+    #vb-validation > summary::before { content:"▸"; color:var(--ui-primary); }
+    #vb-validation[open] > summary::before { content:"▾"; }
+    #vb-stats { margin-left:auto; font-size:12px; font-variant-numeric:tabular-nums; color:var(--ui-muted); }
+    #vb-results { max-height:185px; overflow:auto; padding:0 12px; border-bottom:1px solid var(--ui-border); }
+    #vb-results > * { display:block; width:100%; text-align:left; padding:7px; margin:5px 0; overflow-wrap:anywhere; white-space:normal; font-size:13px; }
+    #vb-results [data-level=error] { border-left:4px solid var(--ui-danger,#df5454); }
+    #vb-results [data-level=warning] { border-left:4px solid var(--ui-warning); }
+    #vb-results [data-level=info] { color:var(--ui-muted); }
+    #vb-filters button[aria-pressed=true], #vb-multi[aria-pressed=true] { background:var(--ui-primary); color:var(--ui-on-primary); }
+    #vb-reason, #vb-matches { font-size:12px; color:var(--ui-muted); }
+    #vb-ideas:not(:empty) { border-left:3px solid var(--ui-primary); padding:8px; margin:10px 0; background:var(--ui-accent-surface); }
+    #vb-ideas p { margin:6px 0; }
+    #vb-ideas button { margin:3px 4px 0 0; }
+    #visual-builder .vb-node[data-marked=true] { outline:4px solid var(--ui-primary); outline-offset:4px; background:var(--ui-accent-surface); }
+    #vb-map { position:absolute; z-index:4; bottom:10px; right:10px; width:min(185px,42%); border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-surface); cursor:crosshair; }
+    #vb-map:focus-visible { outline:2px solid var(--ui-primary); }
+    #vb-map[hidden] { display:none; }
+    #vb-history-source { max-height:30vh; overflow:auto; overflow-wrap:anywhere; }
+    @media(max-width:760px) {
+      #vb-stats { margin:0; width:100%; }
+      #vb-tools, #vb-lifecycle { min-width:0; }
+      #vb-results { max-height:150px; }
+    }
   </style>
   <div class="vb-bar">
     <button id="vb-new" type="button">New Test</button>
@@ -118,9 +152,11 @@
     <span id="vb-scale">100%</span>
     <button class="secondary" id="vb-in" aria-label="Zoom in">+</button>
     <button class="secondary" id="vb-clear">Clear canvas</button>
+    <button class="secondary" id="vb-full" aria-pressed="false">Full screen</button>
   </div>
   <dialog id="vb-inspection" aria-label="Approved revision">
     <h3>Approved revision · read only</h3><pre id="vb-definition"></pre>
+    <details id="vb-history-source"><summary>Recorded flow pins and steps</summary><div id="vb-history"></div></details>
     <form method="dialog"><button>Close inspection</button></form>
   </dialog>
   <dialog id="vb-review-update" aria-label="Review flow update">
@@ -168,9 +204,33 @@
     <span id="vb-instruction" role="status"></span>
     <button class="secondary" id="vb-cancel-link" hidden>Cancel connection</button>
   </div>
+  <div id="vb-tools" hidden>
+    <input type="search" id="vb-query" aria-label="Find nodes" placeholder="Find nodes or pages">
+    <button id="vb-prev" class="secondary" aria-label="Previous match">↑</button>
+    <button id="vb-next" class="secondary" aria-label="Next match">↓</button>
+    <span id="vb-matches" role="status"></span>
+    <button id="vb-multi" class="secondary" aria-pressed="false" title="Select authored nodes, then use arrow keys or drag">Select multiple</button>
+    <span id="vb-selected" role="status"></span>
+    <label><input id="vb-map-toggle" type="checkbox">Minimap</label>
+    <label><input id="vb-advice" type="checkbox" checked>Step suggestions</label>
+    <span id="vb-stats"></span>
+  </div>
+  <details id="vb-validation" hidden>
+    <summary><strong>Validation</strong><span id="vb-counts"></span><span id="vb-reason"></span></summary>
+    <div id="vb-filters" role="group" aria-label="Validation filters">
+      <button class="secondary" data-level="all" aria-pressed="true">All issues</button>
+      <button class="secondary" data-level="error" aria-pressed="false">Errors</button>
+      <button class="secondary" data-level="warning" aria-pressed="false">Warnings</button>
+      <button class="secondary" data-level="info" aria-pressed="false">Information</button>
+      <button id="vb-check" class="secondary">Validate test</button>
+      <label id="vb-consent" hidden><input type="checkbox" id="vb-ack">I reviewed these warnings</label>
+    </div>
+    <div id="vb-results"></div>
+  </details>
   <div class="vb-grid">
     <aside id="vb-library" aria-label="Suite library">
       <div id="vb-summary" hidden></div>
+      <div id="vb-ideas"></div>
       <div id="vb-candidates"></div>
       <h3>Suite library</h3>
       <input type="search" id="vb-search" aria-label="Search suite library" placeholder="Search by name or URL">
@@ -184,6 +244,7 @@
     </aside>
     <div id="vb-canvas" tabindex="0" role="region" aria-label="Test canvas" aria-describedby="vb-help">
       <div id="vb-empty"><h3>Build a path</h3><p class="muted" id="vb-prompt"></p></div>
+      <canvas id="vb-map" width="360" height="216" aria-label="Canvas minimap" tabindex="0" hidden></canvas>
       <div id="vb-world">
         <svg width="1" height="1" aria-label="Canvas connections">
           <defs><marker id="vb-arrow" markerWidth="5" markerHeight="5" refX="7" refY="3.5" viewBox="0 0 7 7" orient="auto">

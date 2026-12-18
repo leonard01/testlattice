@@ -16,7 +16,8 @@ function loadTargets(page) {
   }).finally(() => {
     if (targetLoads.get(page) !== pending) return;
     targetLoads.delete(page);
-    for (const block of blocks) if (block.page === page && !block.view) updateCard(block);
+    for (const block of blocks) if (block.page === page && !block.view) updateCard(block,false);
+    queueReview();
     vb("target")?.populate();
     if (draft && !graph.complete && !busy) {
       refreshCandidates();
@@ -26,8 +27,8 @@ function loadTargets(page) {
   });
 }
 
-function updateCard(block) {
-  syncWorking();
+function updateCard(block,edited = true) {
+  if (edited) { syncWorking(); queueReview(); }
   const card = [...cards.children].find(card => card.dataset.id === block.key);
   if (!card) return;
   const title = draftTitle(block);
