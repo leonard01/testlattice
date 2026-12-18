@@ -1,5 +1,7 @@
 # TestLattice
 
+**Verify a working test** in either editor on the development branch. Review the entire draft, a prefix, one independent step or a pinned flow instance before confirming browser interactions. Results stay temporary. Only an approved Run adds permanent history. [Try six Verify journeys](docs/manual-testing/verification.md)
+
 On the development branch, switch between **Standard editor** and **Graphical builder** to work on the same test. Edits stay in the current tab until you explicitly save. Review pinned steps in context and return to the original editor for approval. Signed graphical revisions run from the builder or Run Tests. Unsigned legacy snapshots remain inspection-only. [Switch editors and inspect past revisions](docs/manual-testing/editor-switch.md)
 
 [Version 0.3.10 release candidate and validation guide](docs/releases/v0.3.10.md)

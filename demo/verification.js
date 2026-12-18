@@ -128,8 +128,9 @@ function openVerification(visual) {
         list.append(item);
       }
       preview.append(make("h3",[plan.title,verifyScopes[selection.kind],selection.target,plan.snapshot.slice(0,10)].filter(Boolean).join(" · ")),
-        make("p",(plan.conditional?"Possible maximum · ":"")+plan.actions+" actions including navigation · "+plan.assertions+
-          " assertions · "+plan.pages+" distinct pages"),
+        make("p",(plan.conditional?"Across possible paths · ":"")+plan.actions+" action"+(plan.actions===1?"":"s")+
+          " including navigation · "+plan.assertions+" assertion"+(plan.assertions===1?"":"s")+
+          " · "+plan.pages+" distinct page"+(plan.pages===1?"":"s")),
         make("p",selection.kind==="entire"?"Starts in a fresh browser.":"The starting page and listed earlier steps are prerequisites. Review them before continuing."));
       if (plan.conditional) preview.append(make("p","Actual observations choose the path. A branch target may not be reached."));
       preview.append(list);

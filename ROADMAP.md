@@ -12,7 +12,7 @@ Multi-domain suites, reusable flows, reviewed shared controls and page transitio
 
 The development preview supports graphical drafts with page-specific controls, explicit verification settings, maximum waits and pinned flows. Authors can connect cards, group visits, save unfinished work, recover edits and review dependency updates. The builder includes severity filters, issue navigation, step suggestions, search, multi-selection, a minimap and full-screen editing. [Switch editors](docs/manual-testing/editor-switch.md) for supported steps. Signed revisions support graphical execution, reviewed click destinations and mixed suites. [Conditional testing](docs/manual-testing/conditional-testing.md) adds structured IF arms, grouped observations, shared continuations and per-revision coverage. Nested layouts and compatibility remain under review. [Try the review checklist](docs/manual-testing/visual-review.md)
 
-A free-form canvas with automatic layout, individual steps and expandable reusable flows, and a properties panel. Both editors should use the same underlying definitions and execution engine. Basic conditional branching is planned as a proof of concept. Verify should show lightweight transient results; formal approved runs should retain detailed results and history.
+[Verify](docs/manual-testing/verification.md) now uses the same runner for temporary working snapshots in both editors. Review prerequisites, follow actual conditions and compare the latest five attempts. Approved runs retain permanent history. Independent acceptance of the preview is still pending.
 
 Website compatibility and capability-based test coverage are ongoing improvement objectives, not claims of current support or prerequisites for every small release.
 
