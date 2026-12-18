@@ -42,7 +42,7 @@ export async function projectSteps(graph:Graph, sources:Sources, id:string, vers
   const rows = [{key:"start",steps:definition.steps.slice(0,1)}];
   let offset = 1;
   for (const block of blocks) {
-    const size = block.reference?.stepCount ?? 1;
+    const size = block.mode === "interaction" ? 0 : block.reference?.stepCount ?? 1;
     const steps = definition.steps.slice(offset,offset+size);
     check(steps.length === size && (!block.reference || steps.every(s=>s.id.startsWith(block.key+"/"))),
       "Cannot match the pinned steps to this flow instance.");

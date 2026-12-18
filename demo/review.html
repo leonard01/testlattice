@@ -3079,7 +3079,7 @@ const elementImageDialog = $("element-image-preview");
     const defaultCatalogId = origin => "default:" + (origin || "legacy");
     const draftCatalogId = origin => suiteCatalogue.suites.some(suite => suite.id === defaultCatalogId(origin))
       ? defaultCatalogId(origin) : "drafts:" + origin;
-    const approvedCatalogRecords = () => suiteCatalogue.suites.flatMap(suite => suite.tests.map(item => ({
+    const approvedCatalogRecords = () => suiteCatalogue.suites.flatMap(suite => suite.tests.filter(item=>item.kind!=="graphical").map(item => ({
       ...item, suiteId: suite.id, savedFlow: item.kind === "saved-flow", kind: "approved",
     })));
     function catalogRecords() {
@@ -5439,7 +5439,9 @@ const elementImageDialog = $("element-image-preview");
       $("edit-saved").disabled = running || !selectedApprovedId;
       $("delete-script").disabled = running || !selectedApprovedId;
       const approved = approvedCatalog.find((item) => item.id === selectedApprovedId);
-      const savedFlow = approved?.kind === "saved-flow";
+      const graphical=approved?.kind==="graphical";
+      if(graphical) $("edit-saved").disabled=$("delete-script").disabled=true;
+      const savedFlow = graphical || approved?.kind === "saved-flow";
       $("run-timeout-help").textContent = savedFlow
         ? "Saved element steps set to Default use this timeout. An explicit timeout in the approved step takes precedence."
         : "Timeout defaults to 5 seconds per step and also applies to batch runs.";
@@ -5483,7 +5485,7 @@ const elementImageDialog = $("element-image-preview");
       const matching = suite?.tests ?? [];
       for (const test of matching) {
         const option = make("option", test.title + " (" + test.steps + " steps" +
-          (test.kind === "saved-flow" ? " · saved flow" : "") + ")");
+          (test.kind === "saved-flow" ? " · saved flow" : test.kind==="graphical" ? " · graphical" : "") + ")");
         option.value = test.id;
         single.append(option);
       }
@@ -5896,7 +5898,7 @@ const elementImageDialog = $("element-image-preview");
       const passed = reportedSteps.filter((s) => s.status === "passed").length;
       const skipped = reportedSteps.filter((s) => s.status === "skipped").length;
       const didPass = report?.status === "passed";
-      const savedFlow = report?.executionKind === "saved-flow";
+      const savedFlow = !!report?.executionKind;
       $("run-summary").textContent = (didPass ? "✓ PASSED — " : "✕ FAILED — ") + title +
         (savedFlow ? " · " + (reportedSteps.some(step => step.actionKind === "assert-text") ? "Flow test with text checks" : "Interaction-only test") : "");
       $("run-summary").classList.toggle("run-passed", didPass);

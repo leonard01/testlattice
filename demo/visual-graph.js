@@ -99,7 +99,7 @@ export function transitionProblem(block, previous) {
       return "Link the preceding reviewed button or link click on this page again.";
     if (block.windowMs !== undefined && (!Number.isInteger(block.windowMs / 1000) || block.windowMs < 1000 || block.windowMs > 15000))
       return "Choose an observation window of 1 to 15 seconds.";
-    return "Destination review required in Flows. This draft cannot verify a click outcome.";
+    return block.reviewProof ? "" : "Destination review required in Flows or with Review destination here.";
   }
   return "";
 }

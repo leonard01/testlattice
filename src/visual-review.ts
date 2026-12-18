@@ -49,9 +49,11 @@ export async function reviewVisual(graph:Graph, original:Sources, id:string, ver
     const catalogue = page && pages.has(page) && block.target ? await sources.targets(page).catch(()=>undefined) : undefined;
     const current = catalogue?.elements.find(t=>t.id === block.target?.id);
     const transition = kind === "Page transition";
-    const problem = transition ? transitionProblem(block,previous) :
+    const trigger = transition && block.mode === "interaction" && previous?.target && previous.page ?
+      (await sources.targets(previous.page)).elements.find(t=>t.id===previous.target?.id) : undefined;
+    const problem = transition ? transitionProblem(block,trigger ? {...previous,target:{...trigger,...previous?.target}} : previous) :
       block.target && !current ? "Reselect the saved element." :
-      draftProblem({...block,target:current && {...current,...block.target}},catalogue,previous,!!next && next.kind !== "Page transition");
+      draftProblem({...block,target:current && {...current,...block.target}},catalogue,previous,!!next && (next.kind !== "Page transition" || next.mode==="interaction" && byKey.has(path.next.get(next.key) ?? "")));
     rows.push({key,entry:page,exit:transition ? block.destination : page,problem,code:problemCode(block,problem),
       steps:transition && block.mode === "interaction" ? 0 : 1,assertions:Number(kind === "Verification" && !!block.assertion),
       xpath:block.by === "xpath"});

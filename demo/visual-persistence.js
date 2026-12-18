@@ -130,7 +130,7 @@ function persist(operation) {
     }
     setSaved(response.record);
     draw();
-    resultText(operation === "approve" ? "Approved v" + response.record.version + " · inspection only" :
+    resultText(operation === "approve" ? "Approved v" + response.record.version + " · select Run approved in the revision list" :
       response.record.status === "Incomplete" ? "Saved · incomplete. Validate to review." : "Draft saved");
   });
 }
@@ -254,6 +254,8 @@ function showRecords() {
     row.append(make("strong",item.name),make("small",item.status + (item.version ? " v" + item.version : "") +
       " · " + new Date(item.updated).toLocaleString()));
     if (item.fileId) {
+      if(item.runnable) row.append(button("Run approved v"+item.version,()=>runRevision(item)));
+      else row.append(make("small","Inspection only · validate and approve a new revision to run."));
       row.append(button("Inspect",() => duringOperation(async () => {
         const {definition,graph} = await visualPost("open",addressOf(item));
         vb("definition").textContent = JSON.stringify(definition,null,2);

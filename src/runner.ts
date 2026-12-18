@@ -28,7 +28,12 @@ import type { PreviewCapture } from "./discovery-element-previews.js";
 import { captureVisibleFlowText, observeFlowText, type DiscoveryTextObservation } from "./discovery-visible-text.js";
 import type { TextRegionLocator } from "./discovery-text-region.js";
 
-export interface RunOptions {
+export type RunProgress = {active?:string; total:number; results:StepResult[]};
+interface RunEvents {
+  signal?:AbortSignal;
+  progress?:(event:RunProgress)=>void;
+}
+export interface RunOptions extends RunEvents {
   baseURL: string;
   outputDir: string;
   headed?: boolean;
@@ -88,7 +93,8 @@ export async function runTest(
 type FlowTargets = ReadonlyMap<string, FlowTarget>;
 export type ReviewedFlowTransition = { stepId: string; source: string; destination: string };
 
-type FlowTextCapture = {
+type FlowTextCapture = RunEvents & {
+  approved?:{newText:Set<string>; paths:Map<string,string[]>};
   readinessWaits?: ReadonlyMap<string, number>;
   transitions?: readonly ReviewedFlowTransition[];
   afterStepId?: string;
@@ -143,14 +149,17 @@ async function executeTest(
     context: BrowserContext | undefined,
     page: Page | undefined;
   let tracing = false;
-  const signal = textCapture?.signal;
+  const signal = textCapture?.signal ?? options.signal;
+  const progress = textCapture?.progress ?? options.progress;
+  const approved = textCapture?.approved;
+  const manualText = (id:string) => !approved || approved.newText.has(id) || textCapture?.findSteps?.has(id);
   const cancel = () => { void context?.close().catch(() => {}); };
   try {
     signal?.throwIfAborted();
-    const definition = discovery ? parseDiscoveryRunDefinition(input) : parseTestDefinition(input);
+    const definition = discovery && !approved ? parseDiscoveryRunDefinition(input) : parseTestDefinition(input);
     // Ordinary tests can include reviewed credentials. Discovery accepts
     // literal fixture values and checks public-control eligibility separately.
-    if (!discovery) assertCredentialsReviewed(definition);
+    if (!discovery || approved) assertCredentialsReviewed(definition);
     report.testId = definition.id;
     report.title = definition.title;
     const unresolvedCoverage = coverageWarnings(definition);
@@ -175,6 +184,8 @@ async function executeTest(
     let precedingBoundary = 0;
     for (const { stepId, source, destination } of transitions) {
       const index = definition.steps.findIndex(step => step.id === stepId);
+      if (approved) for (const {action} of definition.steps.slice(precedingBoundary+1,index))
+        if (action.kind==="navigate") precedingPage=action.url;
       const target = discovery?.get(stepId);
       if (index <= precedingBoundary || definition.steps[index]?.action.kind !== "click" ||
           !target?.identityFingerprint || target.positionTarget || !["link", "button"].includes(target.type) ||
@@ -187,9 +198,10 @@ async function executeTest(
     for (const [index, step] of definition.steps.entries()) {
       if (step.action.kind === "navigate") navigationURL(step.action.url, base);
       if (step.action.kind === "assert-url") navigationURL(step.action.expected, base);
-      if (discovery && (index ? step.action.kind !== "assert-text" && !discovery.has(step.id) : step.action.kind !== "navigate" || step.action.url !== base.href))
+      if (discovery && (index ? step.action.kind !== "assert-text" && !discovery.has(step.id) &&
+          !(approved && (step.action.kind.startsWith("assert-") || step.action.kind==="navigate")) : step.action.kind !== "navigate" || step.action.url !== base.href))
         throw new DiscoveryRunFailure("setup");
-      if (discovery && step.action.kind === "assert-text") {
+      if (discovery && step.action.kind === "assert-text" && manualText(step.id)) {
         const independent = textCapture?.findSteps?.has(step.id);
         if ((!step.action.expected.trim() && !(independent && inspectIndex > 0 && index >= inspectIndex && textCapture?.onResult)) ||
             (!independent && (index <= 1 || !discovery.has(definition.steps[index - 1].id)))) throw new DiscoveryRunFailure("setup");
@@ -249,12 +261,15 @@ async function executeTest(
           ? { domWideAssertion: true } : {}),
         status: "skipped",
         durationMs: 0,
-        ...(transitions.length && { pageUrl: expectedPage }),
+        ...((approved || transitions.length) && { pageUrl: expectedPage }),
+        ...(approved?.paths.has(step.id) && {componentPath:approved.paths.get(step.id)}),
         ...(transition && { transition: { expectedUrl: transition.destination } }),
       };
       if (transition) expectedPage = transition.destination;
+      if (approved && step.action.kind==="navigate") expectedPage=step.action.url;
       report.steps.push(result);
       if (report.status !== "passed" || observationComplete) continue;
+      progress?.({active:step.id,total:definition.steps.length,results:report.steps.slice(0,-1)});
       const stepStarted = performance.now();
       const flowTarget = discovery?.get(step.id);
       const readinessWaitMs = textCapture?.readinessWaits?.get(step.id);
@@ -278,6 +293,7 @@ async function executeTest(
           await flowPage?.check();
         }
         const stepTimeoutMs = targetTimeoutMs ?? timeout;
+        if (approved) result.timeoutMs = index===0 ? startupTimeout : stepTimeoutMs;
         const deadline = performance.now() + stepTimeoutMs;
         const remainingStepTime = () => {
           const remaining = Math.ceil(deadline - performance.now());
@@ -291,7 +307,16 @@ async function executeTest(
           if (action.scope === "search-results") result.assertionScope = action.scope;
           result.textMatch = action.match ?? "exact";
         }
-        if (action.kind === "navigate") {
+        if (action.kind === "navigate" && approved && flowPage && index>0) {
+          const url = navigationURL(action.url,base);
+          result.transition = {expectedUrl:url,timeoutMs:stepTimeoutMs};
+          await flowPage.follow(url,async timeout=>{
+            await page!.goto(url,{waitUntil:"commit",timeout});
+          },remainingStepTime,flowPage.scope());
+          result.transition.actualUrl=flowPage.scope();
+          visibleTextAtStart=visibleTextBeforeAction=undefined;
+          initialRegionText.clear();
+        } else if (action.kind === "navigate") {
           const response = await page.goto(navigationURL(action.url, base), {
             waitUntil: "domcontentloaded",
             ...(flowPage && { timeout: startupTimeout }),
@@ -308,7 +333,7 @@ async function executeTest(
               }
             }
           }
-        } else if (flowPage && action.kind === "assert-text") {
+        } else if (flowPage && action.kind === "assert-text" && manualText(step.id)) {
           checkingAssertion = true;
           const independent = textCapture?.findSteps?.has(step.id);
           const authoring = textCapture?.refineStepId === step.id;
@@ -417,7 +442,7 @@ async function executeTest(
           const terminalLinkFingerprint = index === definition.steps.length - 1 &&
               !transition && action.kind === "click" && flowTarget?.type === "link"
             ? flowTarget.linkDestinationFingerprint : undefined;
-          if (flowPage) {
+          if (flowPage && (!approved || flowTarget)) {
             await flowPage.check();
             // An explicitly timed opening action can arrive before the page's
             // async scripts attach handlers. Wait briefly before pinning it.
@@ -445,7 +470,7 @@ async function executeTest(
             const next = definition.steps[index + 1];
             if (next && next.id === textCapture?.refineStepId)
               suggestionBaseline = transition ? undefined : await captureVisibleFlowText(page, { authoring:true });
-            if (textCapture?.afterStepId === step.id || next?.action.kind === "assert-text" && !textCapture?.findSteps?.has(next.id)) {
+            if (textCapture?.afterStepId === step.id || next?.action.kind === "assert-text" && manualText(next.id) && !textCapture?.findSteps?.has(next.id)) {
               visibleTextBeforeAction = await captureVisibleFlowText(page);
             }
           }
@@ -663,12 +688,13 @@ async function executeTest(
           const failedTextCheck = error instanceof DiscoveryRunFailure &&
             (error.reason === "newTextMissing" || error.reason === "visibleTextMissing" || error.reason === "textCaptureLimit" ||
              error.reason === "visibleHeadingMissing" || error.reason === "textRegionMissing" || error.reason === "textRegionAmbiguous");
-          result.status = report.status = failedTextCheck && !flowPage?.blocked() ? "assertion-failed" : "execution-error";
+          result.status = report.status = (failedTextCheck || approved && checkingAssertion && !(error instanceof DiscoveryRunFailure) && !page.isClosed()) && !flowPage?.blocked() && !signal?.aborted ? "assertion-failed" : "execution-error";
           result.error = flowPage?.documentError() ?? (flowPage && step.action.kind === "navigate" && error instanceof errors.TimeoutError ? flowPage.startupTimeoutMessage
             : error instanceof DiscoveryRunFailure && error.reason === "timeout" ? error.message
             : flowPage?.blocked() ? flowRunMessage[transition ? "transition" : "navigation"] : error instanceof DiscoveryRunFailure ? error.message
             : error instanceof errors.TimeoutError && /intercepts pointer events|intercepting pointer events/i.test(error.message) ? flowRunMessage.pointerIntercepted
             : targetTimeoutMs !== undefined && error instanceof errors.TimeoutError ? discoveryStepTimeout(targetTimeoutMs).message
+            : result.status==="assertion-failed" ? "The approved expectation was not met."
             : step.action.kind === "navigate" ? flowRunMessage.setup : flowRunMessage.action);
           continue;
         }
@@ -790,6 +816,7 @@ async function executeTest(
       } finally {
         if (pinned) await pinned.dispose().catch(() => {});
         result.durationMs = Math.round(performance.now() - stepStarted);
+        progress?.({total:definition.steps.length,results:report.steps.slice()});
       }
     }
   } catch (error) {
@@ -797,6 +824,11 @@ async function executeTest(
     report.error = discovery ? flowRunMessage.setup : message(error);
   } finally {
     signal?.removeEventListener("abort", cancel);
+    if (signal?.aborted) {
+      report.cancelled=true;
+      report.status="execution-error";
+      report.error="Cancelled by user.";
+    }
     if (outputDir && report.status !== "passed" && page) {
       try {
         await page.screenshot({

@@ -9,7 +9,8 @@ import { check, orderedBlocks, visualGraph, VisualIssue, type Graph } from "./vi
 
 const addresses = (graph:Graph) => [graph.page,...graph.blocks.flatMap(b =>
   [b.page,b.destination,b.reference?.url,b.reference?.destinationUrl,b.target?.page])];
-import type { Sources } from "./visual-compiler.js";
+import type { createSavedFlowTests } from "./saved-flow-tests.js";
+import { compileVisual, reviewPayload, type Sources } from "./visual-compiler.js";
 import { reviewVisual } from "./visual-review.js";
 import { projectSteps } from "./editor-projection.js";
 
@@ -18,9 +19,10 @@ const header = z.object({schemaVersion:z.literal(1), testId:id, base:file.option
   updated:z.number().int().positive()});
 const draft = header.extend({kind:z.literal("visual-draft"),stamp:id,incomplete:z.boolean()}).strict();
 const approved = header.extend({kind:z.literal("visual-approved"),fileId:file,definition:testDefinitionSchema,
-  bindings:z.array(z.unknown())}).strict();
+  bindings:z.array(z.unknown()),signature:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 const address = z.object({suiteId:id,testId:id, fileId:file.optional(), stamp:id.optional()}).strict();
 const changes = z.object({suiteId:id,testId:id.optional(),stamp:id.optional(),base:file.optional(),graph:visualGraph}).strict();
+export type VisualApproved = z.infer<typeof approved>;
 type RecordEntry = z.infer<typeof draft> | z.infer<typeof approved>;
 const digest = (data:unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const conflict = "This copy is stale. Reopen the latest revision or use Save as new.";
@@ -29,18 +31,31 @@ const invalid = "Invalid or sensitive draft. Check the suite, fields, size and c
 function summary(item:RecordEntry) {
   const {graph, testId, base, updated} = item;
   return {testId,base,updated,name:graph.name,page:graph.page,suiteId:graph.suiteId,
-    ...(item.kind === "visual-approved" ? {fileId:item.fileId,version:item.definition.version,status:"Approved"} :
+    ...(item.kind === "visual-approved" ? {fileId:item.fileId,runnable:!!item.signature,version:item.definition.version,status:"Approved"} :
       {stamp:item.stamp,status:item.incomplete ? "Incomplete" : "Saved draft"})};
 }
 
 export function createVisualStorage(root:string, getSources:(suiteId:string)=>Promise<Sources>,
-    checkName:(name:string,url:string)=>Promise<void>) {
+    checkName:(name:string,url:string,logicalId:string)=>Promise<void>,
+    security?:Pick<ReturnType<typeof createSavedFlowTests>,"sealVisual"|"verifyVisual">,
+    observe?:(item:Awaited<ReturnType<typeof compileVisual>>,ms:number)=>Promise<boolean>) {
   const directory = join(root,"drafts","visual");
   const pending = new Map<string,{hash:string; expires:number; id:string}>();
   const path = (testId:string) => join(directory,id.parse(testId)+".json");
 
   // Called under the review server persistence lock. No second mutable index:
   // publishing the reviewed file advances the head and consumes its draft.
+  async function readApproved(input:unknown,fileId:string,location:string) {
+    const item = approved.parse(input);
+    const {signature,...payload} = item;
+    check(item.fileId === fileId && item.testId === item.definition.id && item.graph.page &&
+      item.graph.page === item.definition.sourceUrl && dirname(location) === websiteDirectory(root,item.graph.page),
+      "Check the stored graphical revision.");
+    check(!signature || await security?.verifyVisual("approval",payload,signature),
+      "Cannot verify the approved snapshot. Restore the original file and workspace key.");
+    return item;
+  }
+
   async function records() {
     const entries:RecordEntry[] = [];
     for (const entry of await listSavedFiles(root)) {
@@ -48,11 +63,7 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       if (!raw.includes('"visual-approved"')) continue;
       const input = JSON.parse(raw);
       if (input.kind !== "visual-approved") continue;
-      const item = approved.parse(input);
-      check(item.fileId === entry.id && item.testId === item.definition.id && item.graph.page &&
-        item.graph.page === item.definition.sourceUrl && dirname(entry.path) === websiteDirectory(root,item.graph.page),
-        "Check the stored graphical revision.");
-      entries.push(item);
+      entries.push(await readApproved(input,entry.id,entry.path));
     }
     entries.sort((a,b) => ("definition" in b ? b.definition.version : 0) - ("definition" in a ? a.definition.version : 0));
     const heads = new Map<string,z.infer<typeof approved>>();
@@ -76,6 +87,21 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
   }
 
   async function handle(operation:string, input:unknown) {
+    if (operation === "destination") {
+      const parsed = z.object({suiteId:id,graph:visualGraph,key:z.string()}).strict().safeParse(input);
+      check(parsed.success && parsed.data.graph.suiteId===parsed.data.suiteId && security && observe,invalid);
+      const {graph,key,suiteId} = parsed.data;
+      const path = orderedBlocks(graph);
+      const i = path?.findIndex(b=>b.key===key) ?? -1;
+      check(path && i>0,"Connect the preceding click and destination first.");
+      const click = path[i-1], boundary = path[i];
+      check(click.kind==="Action" && click.action==="click" && boundary.mode==="interaction",invalid);
+      const prefix = {...graph,page:click.page,blocks:[click,boundary],links:[
+        {from:"start",to:click.key},{from:click.key,to:key},{from:key,to:"end"}]};
+      const result = await compileVisual(prefix,await getSources(suiteId),randomUUID(),1,true);
+      check(await observe(result,boundary.windowMs ?? 5000),"Destination was not verified. Check the click, page and observation window.");
+      return {reviewProof:await security.sealVisual("destination",reviewPayload(suiteId,click,boundary))};
+    }
     if (operation === "restore") {
       const parsed = z.object({suiteId:id,graph:visualGraph}).strict().safeParse(input);
       check(parsed.success && parsed.data.graph.suiteId === parsed.data.suiteId,invalid);
@@ -128,7 +154,7 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
     const metadata = {schemaVersion:1 as const,testId:logicalId,base,graph,updated:Date.now()};
     async function validate() {
       const result = await reviewVisual(graph,sources,logicalId,head ? head.definition.version+1 : 1);
-      await checkName(graph.name,graph.page!).catch(() => { throw new VisualIssue("Check the name against existing tests."); });
+      await checkName(graph.name,graph.page!,logicalId).catch(() => { throw new VisualIssue("Check the name against existing tests."); });
       check(!entries.some(r => r.testId !== logicalId && r.graph.suiteId === suiteId &&
         (r.kind === "visual-draft" || heads.get(r.testId) === r) && r.graph.name.trim().toLowerCase() === graph.name.toLowerCase()),
         "Choose a unique test name in this suite.");
@@ -154,8 +180,9 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       "Validate and acknowledge the current warnings before approval.");
     const fileId = "reviewed-"+Date.now()+"-"+randomUUID().slice(0,8)+".json";
     const item = approved.parse({...metadata,...result,kind:"visual-approved",fileId});
+    if (security) item.signature = await security.sealVisual("approval",item);
     await replaceDiscoveryJSON(join(websiteDirectory(root,graph.page!),fileId),JSON.stringify(item),true);
     return {record:summary(item),definition:item.definition};
   }
-  return {list,handle};
+  return {list,handle,readApproved};
 }

@@ -145,6 +145,16 @@ export function createSavedFlowTests(root: string, flows: ReturnType<typeof crea
   }
 
   return {
+    // Independent domain from signed saved-flow envelopes. Verification never
+    // generates a replacement key when the original workspace is unavailable.
+    async sealVisual(purpose:"approval"|"destination", payload:unknown) {
+      return signature(["visual/v1",purpose,payload],await signingKey()).toString("hex");
+    },
+    async verifyVisual(purpose:"approval"|"destination", payload:unknown, proof:string) {
+      if (!/^[a-f0-9]{64}$/.test(proof)) return false;
+      try { return timingSafeEqual(signature(["visual/v1",purpose,payload],await readKey()),Buffer.from(proof,"hex")); }
+      catch { return false; }
+    },
     async visualSource(input: unknown) {
       const { snapshot, observationWindows } = await readSelection(input);
       const pages = [snapshot.flow, ...journeyPages(snapshot.journey)];

@@ -6,6 +6,7 @@ import { loadEnvFile } from "node:process";
 import { join, resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID, createHash } from "node:crypto";
+import { prepareExecution } from "./visual-execution.js";
 import { createVisualStorage } from "./visual-storage.js";
 import { previousFiles, readPrevious, retainPrevious } from "./standard-revisions.js";
 import { checkEditorContent } from "./editor-projection.js";
@@ -51,7 +52,7 @@ import { suggestDiscoveryAuthentication } from "./discovery-auth-suggestions.js"
 import { readDiscoveryKnowledge, updateDiscoveryName, updateDiscoveryNames } from "./discovery-knowledge.js";
 import { getReconciledDiscoveryHints } from "./discovery-generation.js";
 import { searchCapturedAssertionText, searchCapturedElements, type ElementSearchEntry, type AssertionSearchEntry } from "./discovery.js";
-import { runTest, type RunOptions } from "./runner.js";
+import { runDiscoveryFlow, runTest, type RunProgress, type RunOptions } from "./runner.js";
 import { renderRunReportHtml, runReportContentPolicy } from "./run-report-html.js";
 import { historySiteOf, runTrends } from "./run-trends.js";
 import { suiteJournal, digest } from "./suite-journal.js";
@@ -82,6 +83,8 @@ const advancedDiscoveryRoutes = new Set([
 ]);
 
 type RunJob = {
+  controller?:AbortController;
+  progress?:RunProgress;
   id: string;
   fileId: string;
   state: "running" | "finished" | "error";
@@ -300,7 +303,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
   const [builder, ...modules] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-graph.js",
     "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-diagnostics.js",
-    "visual-review.js", "visual-tools.js", "editor-adapter.js", "editor-switch.js", "visual-builder.js"]
+    "visual-review.js", "visual-tools.js", "editor-adapter.js", "editor-switch.js", "visual-execution.js", "visual-builder.js"]
     .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
   const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
     .replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript)
@@ -605,7 +608,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   // no secret inputs, browser state or captured DOM evidence are stored here.
   async function persistRun(job: RunJob, state: "finished" | "error"): Promise<void> {
     await mkdir(job.outputDir, { recursive: true });
-    if (state === "finished" && job.report?.executionKind === "saved-flow") {
+    if (state === "finished" && job.report?.executionKind) {
       await writeFile(join(job.outputDir, "report.json"), JSON.stringify(job.report, null, 2) + "\n");
     }
     await writeFile(join(job.outputDir, "run-metadata.json"), JSON.stringify({
@@ -845,13 +848,16 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
 
   async function readApprovedFile(file: string, id: string) {
     const input = JSON.parse(await readFile(file, "utf8")) as unknown;
-    if ((input as {kind?:unknown})?.kind === "visual-approved")
-      throw Error("Graphical revisions are inspection-only until execution support is available.");
-    if (!isSavedFlowTest(input)) return { definition: parseTestDefinition(input), flowSource: undefined, flowTest: null };
+    if ((input as {kind?:unknown})?.kind === "visual-approved") {
+      const graphical=await visual.readApproved(input,id,file);
+      return {definition:graphical.definition,graphical,flowSource:undefined,flowTest:null};
+    }
+    const graphical=undefined;
+    if (!isSavedFlowTest(input)) return { graphical, definition: parseTestDefinition(input), flowSource: undefined, flowTest: null };
     const flowTest = await savedFlowTests.read(input, id);
     if (dirname(file) !== websiteDirectory(savedDir, flowTest.flow.url))
       throw new Error("The saved-flow test is stored under the wrong website.");
-    return { ...savedFlowTestView(flowTest), flowTest };
+    return { graphical, ...savedFlowTestView(flowTest), flowTest };
   }
 
   async function readApproved(id: string) {
@@ -860,6 +866,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
 
   async function readSaved(id: string): Promise<TestDefinition> {
     const saved = await readApproved(id);
+    if (saved.graphical) throw Error("Open this revision in the graphical builder.");
     if (saved.flowTest) throw new Error("This operation is unavailable for saved-flow tests. View or run the test individually in Run Tests.");
     return saved.definition;
   }
@@ -872,24 +879,29 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
 
   async function listApproved(all = false) {
     const files = await listSavedFiles(savedDir);
-    const paths = all ? files : files.slice(0, 1000);
+    const paths = files;
+    const superseded=new Set<string>();
     const tests: Array<{
       id: string; title: string; steps: number;
       sourceUrl: string | null; siteUrl: string | null;
-      kind?: "saved-flow";
+      kind?: "saved-flow"|"graphical"; pinnedSuiteId?:string; logicalId?:string;
     }> = [];
     for (const entry of paths) {
       try {
-        const { definition, flowTest } = await readApprovedFile(entry.path, entry.id);
+        const { definition, flowTest, graphical } = await readApprovedFile(entry.path, entry.id);
+        if (graphical?.base) superseded.add(graphical.base);
+        if (graphical && !graphical.signature) continue;
         const sourceUrl = definition.sourceUrl ?? null;
         tests.push({
           id: entry.id, title: definition.title, steps: definition.steps.length,
           sourceUrl, siteUrl: sourceUrl ? websiteOrigin(sourceUrl) : null,
+          ...(graphical && {kind:"graphical" as const,pinnedSuiteId:graphical.graph.suiteId,logicalId:graphical.testId}),
           ...(flowTest && { kind: "saved-flow" as const }),
         });
       } catch { /* Skip unreadable or invalid definitions */ }
     }
-    return tests;
+    const heads=tests.filter(t=>!superseded.has(t.id));
+    return all ? heads : heads.slice(0,1000);
   }
 
   class TestNameConflict extends Error {}
@@ -951,11 +963,11 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     await testSuites.reconcileGroups((await discoveryUrlGroups.list({})).groups);
   }
   const nameKey = (value: string) => value.trim().toLowerCase();
-  async function assertUniqueName(name: string, sourceUrl: string | undefined, approvedId?: string, draftId?: string) {
+  async function assertUniqueName(name: string, sourceUrl: string | undefined, approvedId?: string, draftId?: string, logicalId?:string) {
     const site = sourceUrl ? websiteOrigin(sourceUrl) : null;
     const key = nameKey(name);
     const conflict = () => new TestNameConflict("A test named \"" + name.trim() + "\" already exists in this website suite. Choose a different name.");
-    if ((await listApproved(true)).some(item => item.id !== approvedId && item.siteUrl === site && nameKey(item.title) === key)) throw conflict();
+    if ((await listApproved(true)).some(item => item.id !== approvedId && (!logicalId || item.logicalId!==logicalId) && item.siteUrl === site && nameKey(item.title) === key)) throw conflict();
     if (!site) return;
     const listing = await listDraftsWithDiagnostics(savedDir, true);
     if (listing.drafts.some(item => item.id !== draftId && item.siteUrl === site && nameKey(item.title) === key)) throw conflict();
@@ -983,6 +995,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   }
 
   const visual = createVisualStorage(savedDir, async suiteId => ({
+    verifyDestination:(payload,proof)=>savedFlowTests.verifyVisual("destination",payload,proof),
     ...await visualChoices(suiteId), targets:manualFlows.draftTargets, recall:discoveryElements.recall,
     foreignPages:new Set((await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(),null)).pages
       .filter(page => page.sources.every(source => source.suiteId !== suiteId)).map(page => page.url)),
@@ -992,7 +1005,14 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const {flow, continuation} = await components.resolve(ref.component,true);
       return {pages:[flow,...continuation]};
     },
-  }), assertUniqueName);
+  }), (name,url,id)=>assertUniqueName(name,url,undefined,undefined,id),savedFlowTests,async ({definition,bindings},ms)=>{
+    const [click,boundary]=bindings as [{target:import("./discovery-flow-run-policy.js").FlowTarget},
+      {transition:import("./runner.js").ReviewedFlowTransition}];
+    const transition=boundary.transition;
+    const report=await runDiscoveryFlow(definition,transition.source,new Map([[transition.stepId,{...click.target,timeoutMs:ms}]]),
+      suppliedBrowser,ms,{transitions:[transition]});
+    return report.status==="passed" && report.steps.at(-1)?.transition?.actualUrl===transition.destination;
+  });
 
   async function writeNewApproved(sourceUrl: string | undefined, record: (id: string) => unknown) {
     const id = "reviewed-" + Date.now() + "-" + randomUUID().slice(0, 8) + ".json";
@@ -1066,10 +1086,17 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   }
 
   function executeSavedCase(job: RunJob, saved: Awaited<ReturnType<typeof readApproved>>, base: URL, timeoutMs: number) {
+    const controller=job.controller=new AbortController();
+    const events={signal:controller.signal,progress:(event:RunProgress)=>{job.progress=event;}};
+    if (saved.graphical) {
+      const {targets,capture}=prepareExecution(saved.graphical);
+      return runDiscoveryFlow(saved.definition,base.href,targets,suppliedBrowser,timeoutMs,{...capture,...events})
+        .then((report):RunReport=>({...report,executionKind:"graphical"}));
+    }
     if (saved.flowTest) return runMappedManualFlow(saved.flowTest.flow, saved.definition, suppliedBrowser, timeoutMs,
-      undefined, journeyPages(saved.flowTest.journey)).then((report): RunReport => ({ ...report, executionKind: "saved-flow" }));
+      events, journeyPages(saved.flowTest.journey)).then((report): RunReport => ({ ...report, executionKind: "saved-flow" }));
     return runTest(saved.definition, {
-      ...learningOptions(job), baseURL: base.href, outputDir: job.outputDir, timeoutMs,
+      ...learningOptions(job), ...events, baseURL: base.href, outputDir: job.outputDir, timeoutMs,
       onAssertionSearchIndex: (stepId, entries) => job.assertionSearchIndex?.set(stepId, entries),
       onElementSearchIndex: (stepId, entries) => retainElementEvidence(job, stepId, entries),
     }, suppliedBrowser);
@@ -1080,6 +1107,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     return {
       id: job.id, fileId: job.fileId, state: job.state, startedAt: job.startedAt, baseURL: job.baseURL,
       testSuite: job.testSuite, version: job.version,
+      progress:job.state==="running" ? job.progress : undefined,
       report: job.report, error: job.error,
       learningCandidates: experimentalMemory ? await learningSummary(job) : [],
       learningQuarantine: experimentalMemory ? await learningQuarantineSummary(job) : [],
@@ -1355,7 +1383,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const savedTestPath = /^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)$/.exec(path);
       if (req.method === "GET" && savedTestPath) {
         try {
-          const { definition, flowSource } = await readApproved(savedTestPath[1]);
+          const { definition, flowSource, graphical } = await readApproved(savedTestPath[1]);
+          if(graphical) throw Error("Open in builder.");
           if (new URL(req.url ?? "/","http://127.0.0.1").searchParams.has("canvas")) {
             try { checkEditorContent(definition,flowSource); }
             catch { json(res,409,{error:"Possible credentials. Keep this test in Standard editor."}); return; }
@@ -1451,8 +1480,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve|inspect)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft|removeDraft)$/.exec(path)?.[1];
-      const visualAction = /^\/api\/visual-drafts\/(save|open|restore|delete|validate|approve|steps)$/.exec(path)?.[1];
-      if (req.method !== "POST" || (!visualAction && !transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
+      const visualAction = /^\/api\/visual-drafts\/(save|open|restore|delete|validate|approve|steps|destination)$/.exec(path)?.[1];
+      if (req.method !== "POST" || (!visualAction && !transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/run/cancel", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
       }
@@ -1476,7 +1505,11 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         try {
           const response = await serializePersistence(async () => {
             if (activeDeletion) throw new VisualIssue("Finish deletion first.");
-            return visual.handle(visualAction,body);
+            if (visualAction!=="destination") return visual.handle(visualAction,body);
+            if(activeRun || activePreflight) throw new VisualIssue("Finish the current run before reviewing this destination.");
+            activePreflight=true;
+            try { return await visual.handle(visualAction,body); }
+            finally { activePreflight=false; }
           });
           json(res,200,response);
         } catch (error) {
@@ -2124,6 +2157,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             }
             const file = await findSavedFile(savedDir, input.id);
             if (JSON.parse(await readFile(file,"utf8"))?.kind === "visual-approved") throw Error("Graphical revisions are immutable.");
+            if ((await previousFiles(savedDir,input.id)).size) throw Error("This test has archived revisions.");
             await unlink(file);
             if (dirname(file) !== savedDir) await rmdir(dirname(file)).catch(() => {});
             json(res, 200, {
@@ -2148,7 +2182,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               // Never recursively remove arbitrary contents from a directory:
               // only remove approved JSON filenames belonging to this website.
               for (const entry of matching) {
-                const { definition } = await readApprovedFile(entry.path, entry.id);
+                const { definition,graphical } = await readApprovedFile(entry.path, entry.id);
+                if (graphical || (await previousFiles(savedDir,entry.id)).size) throw Error("This site contains immutable revisions.");
                 if (!definition.sourceUrl ||
                     websiteOrigin(definition.sourceUrl) !== siteUrl) {
                   throw new Error("Website suite contains scripts with mismatched metadata");
@@ -2835,6 +2870,10 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           definitions = [];
           for (const fileId of ids) {
             const saved = await readApproved(fileId);
+            if (saved.graphical) {
+              if(!group || group.id!==saved.graphical.graph.suiteId) throw Error("Select the approved suite.");
+              prepareExecution(saved.graphical);
+            }
             if (!group && saved.flowTest) throw new Error("Choose the current suite to batch-run saved-flow tests.");
             const start = validatedBaseURL(group && saved.definition.sourceUrl ? saved.definition.sourceUrl : input.baseURL);
             if (group?.kind === "named" && saved.definition.sourceUrl !== start.href)
@@ -2924,6 +2963,15 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         });
         return;
       }
+      if (path === "/api/run/cancel") {
+        const id=(body as {id?:string})?.id;
+        const job=id && jobs.get(id);
+        if (!job || id!==activeRun || !job.controller || job.report || job.state!=="running") {
+          json(res,409,{error:"This individual run is no longer active."}); return;
+        }
+        job.controller.abort();
+        json(res,202,{requested:true}); return;
+      }
       if (path === "/api/run") {
         let fileId: string;
         let saved: Awaited<ReturnType<typeof readApproved>>;
@@ -2942,7 +2990,13 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           }
           saved = await readApproved(fileId);
           const catalogue = await testSuites.list();
-          const group = catalogue.suites.find(suite => suite.tests.some(test => test.id === fileId));
+          const group = catalogue.suites.find(suite => suite.tests.some(test => test.id === fileId) ||
+            (saved.graphical && input.approvedRevision===fileId && suite.id===saved.graphical.graph.suiteId));
+          if(saved.graphical) {
+            if (!group || group.id!==input.testSuiteId || group.id!==saved.graphical.graph.suiteId ||
+                base.href!==saved.graphical.definition.sourceUrl) throw Error("Select the exact approved suite and page.");
+            prepareExecution(saved.graphical);
+          }
           if (input.testSuiteId !== undefined && group?.id !== input.testSuiteId)
             throw new TestSuiteStoreError(409, "Suite membership changed. Refresh Run Tests and select the test again.");
           testSuite = suiteIdentity(group);
@@ -2968,7 +3022,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         void execution.then(async (report) => {
           job.report = report;
           // Evidence remains transient until explicitly retained from results.
-          await persistRun(job, "finished").catch(() => {});
+          await persistRun(job, "finished").catch(() => {job.error="Run finished but history could not be saved.";});
           job.state = "finished";
         }).catch(async () => {
           job.error = "Unexpected runner error. Review local server logs.";

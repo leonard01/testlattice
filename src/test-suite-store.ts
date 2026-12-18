@@ -52,7 +52,8 @@ type ApprovedTest = {
   steps: number;
   sourceUrl: string | null;
   siteUrl: string | null;
-  kind?: "saved-flow";
+  kind?: "saved-flow" | "graphical";
+  pinnedSuiteId?: string;
 };
 type Suite = {
   id: string;
@@ -106,8 +107,9 @@ function snapshot(data: Catalogue, tests: ApprovedTest[]) {
   ]));
   const assignments = new Map(data.memberships.map(member => [member.testId, member.suiteId]));
   for (const test of tests) {
-    const assigned = suites.get(assignments.get(test.id) ?? "");
-    if (assigned && (data.schemaVersion === 2 || assigned.origin === test.siteUrl)) {
+    const assigned = suites.get(test.pinnedSuiteId ?? assignments.get(test.id) ?? "");
+    if (test.pinnedSuiteId && !assigned) continue;
+    if (assigned && (test.pinnedSuiteId || data.schemaVersion === 2 || assigned.origin === test.siteUrl)) {
       assigned.tests.push(test);
       continue;
     }
@@ -274,6 +276,7 @@ export function createTestSuiteStore(root: string, listTests: () => Promise<Appr
         case "assign": {
           const test = tests.find(item => item.id === operation.testId);
           if (!test) throw new TestSuiteStoreError(404, "Approved test not found.");
+          if (test.pinnedSuiteId) throw new TestSuiteStoreError(409, "This revision belongs to its original suite. Duplicate in the destination suite after reviewing sources.");
           const suite = operation.suiteId ? requireSuite(operation.suiteId) : undefined;
           if (suite && !test.sourceUrl) throw new TestSuiteStoreError(400, "Choose a test with an approved starting URL.");
           if (suite && suite.origin !== test.siteUrl) data.schemaVersion = 2;

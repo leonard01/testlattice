@@ -38,7 +38,7 @@ const block = z.object({
   assertion:z.enum(["assert-text","assert-visible","assert-count","assert-url","find-text","assert-new-text"]).optional(),
   afterKey:key.optional(), expected:field.optional(), by:label.optional(), role:label.optional(), locator:field.optional(),
   scope:label.optional(), match:label.optional(), empty:z.boolean().optional(),
-  destination:page.optional(), mode:z.enum(["navigate","interaction"]).optional(), trigger:field.optional(), windowMs:revision.optional(),
+  destination:page.optional(), mode:z.enum(["navigate","interaction"]).optional(), trigger:field.optional(), windowMs:revision.optional(), reviewProof:z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).strict();
 const coordinate = z.number().finite().min(-1e7).max(1e7);
 const card = z.string().min(1).max(2000);

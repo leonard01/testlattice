@@ -256,6 +256,15 @@ function configuration(node, panel) {
       for (let n = 1; n <= 15; n++) window.add(new Option(n + (n === 1 ? " second" : " seconds"), String(1000 * n)));
       window.value = block.windowMs ?? "";
       window.onchange = () => editBlock(id, { windowMs: window.value ? Number(window.value) : undefined });
+      const review = button("Review destination",()=>duringOperation(async()=>{
+        if (!confirm("Open the source page and click this control once to verify the destination? Only review authorised test sites.")) return;
+        const {reviewProof}=await visualPost("destination",{suiteId:suite,graph:authoredGraph(),key:id});
+        editBlock(id,{reviewProof});
+        resultText("Destination verified for this click and revision.");
+      }));
+      review.disabled=!pin || block.trigger!==pin || !block.destination;
+      panel.append(review);
+      if(block.reviewProof) note("Destination reviewed. Validation rechecks the exact click and revision.");
       note("Review only. The preceding click must reach this exact destination. No extra navigation or runtime delay is added.");
     } else if (block.mode === "navigate") {
       note("Open the selected same-origin page directly. This draft does not visit the page.");

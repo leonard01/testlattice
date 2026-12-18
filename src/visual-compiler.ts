@@ -8,10 +8,11 @@ import { mapManualFlow } from "./manual-discovery-flow-verification.js";
 import { assertCredentialsReviewed, requireHumanCredentialValues } from "./credential-guard.js";
 import { assertInstructionCoverageReviewed } from "./requirement-preservation.js";
 import { ensureAllowedNavigation } from "./inspect.js";
-import { testDefinitionSchema, testStepSchema } from "./schema.js";
+import { testDefinitionSchema, testStepSchema, parseDiscoveryRunDefinition } from "./schema.js";
 import { check, orderedBlocks, type Block, type Graph, type Pin } from "./visual-graph.js";
 
 export type Sources = {
+  verifyDestination?:(payload:unknown,proof:string)=>Promise<boolean>;
   pages:string[];
   foreignPages?:Set<string>;
   flows:unknown[];
@@ -42,7 +43,14 @@ function fields(b: Block, allowed:string[]) {
     "Remove incompatible fields on " + b.key + ".");
 }
 
-export async function compileVisual(graph:Graph, sources: Sources, id:string, version:number) {
+export function reviewPayload(suiteId:string,previous:Block,b:Block) {
+  const {reviewProof,...boundary} = b;
+  return [suiteId,previous,boundary];
+}
+
+// The review path is a server-constructed two-card prefix, never an
+// approval. Only that exact click may be exercised without a prior receipt.
+export async function compileVisual(graph:Graph, sources: Sources, id:string, version:number, reviewing=false) {
   const order = orderedBlocks(graph);
   check(order?.length, "Connect Start through every node to End.");
   check(graph.page && sources.pages.includes(graph.page), "Choose a current starting page in this suite.");
@@ -87,9 +95,23 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
     check(b.page === page, prefix + "Match the preceding page or add an explicit transition.");
     const description = b.description?.trim() || b.assertion || b.action || b.kind;
     if (b.kind === "Page transition") {
-      fields(b,["mode","destination","windowMs","trigger"]);
+      fields(b,["mode","destination","windowMs","trigger","reviewProof"]);
+      if (b.mode === "interaction") {
+        check(previous?.action === "click" && previous.target && b.destination && sources.pages.includes(b.destination),
+          prefix+"Choose the preceding click and a current suite destination.");
+        const current = (await sources.targets(page)).elements.find(t=>t.id===previous.target!.id);
+        check(current?.canTriggerTransition, prefix+"Review a supported button or link.");
+        const problem = transitionProblem({...b,reviewProof:true},{...previous,target:{...current,...previous.target}});
+        check(!problem,prefix+problem);
+        check(reviewing ? index===1 && order.length===2 : b.reviewProof &&
+          await sources.verifyDestination?.(reviewPayload(graph.suiteId,previous,b),b.reviewProof),
+          prefix+"Review this exact click and destination again.");
+        bindings.push({key:b.key,transition:{stepId:steps.at(-1)!.id,source:page,destination:b.destination}});
+        page = b.destination;
+        continue;
+      }
       const problem = transitionProblem(b,previous);
-      check(!problem && b.mode === "navigate" && !b.trigger && b.windowMs === undefined,
+      check(!problem && !b.reviewProof && b.mode === "navigate" && !b.trigger && b.windowMs === undefined,
         prefix + (problem || "Review click destinations in Flows before approval."));
       check(b.destination && sources.pages.includes(b.destination), prefix + "Choose a current suite destination.");
       page = b.destination;
@@ -100,7 +122,7 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
     const target = catalogue?.elements.find(t => t.id === b.target?.id);
     if (b.target) check(target && target.name === b.target.name && target.type === b.target.type,
       prefix + "Reselect the saved element.");
-    const issue = draftProblem({...b,target:target && {...target,...b.target}},catalogue,previous,!!next && next.kind !== "Page transition");
+    const issue = draftProblem({...b,target:target && {...target,...b.target}},catalogue,previous,!!next && (next.kind !== "Page transition" || next.mode === "interaction" && (!!order[index+2] || reviewing)));
     check(!issue, prefix + issue);
     const action = b.kind === "Action";
     if (action || b.assertion === "find-text" || b.assertion === "assert-new-text") {
@@ -131,7 +153,12 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
       steps.push(step.data);
     }
   }
-  const parsed = testDefinitionSchema.safeParse({schemaVersion:1,...identity,sourceUrl:graph.page,steps});
+  const candidate = {schemaVersion:1,...identity,sourceUrl:graph.page,steps};
+  if (reviewing) {
+    check(steps.length===2 && steps[1].action.kind==="click" && order[1]?.mode==="interaction","Review one click only.");
+    return {definition:parseDiscoveryRunDefinition(candidate),bindings};
+  }
+  const parsed = testDefinitionSchema.safeParse(candidate);
   check(parsed.success,"Include an assertion and at most 100 canonical steps including Start. Check all labels and values.");
   const definition = parsed.data;
   for (const {action} of steps) {

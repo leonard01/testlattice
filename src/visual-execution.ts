@@ -1,0 +1,92 @@
+import type { FlowTarget } from "./discovery-flow-run-policy.js";
+import type { ResolvedManualFlow } from "./manual-discovery-flow-store.js";
+import type { ReviewedFlowTransition } from "./runner.js";
+import type { TextRegionLocator } from "./discovery-text-region.js";
+import { check, orderedBlocks } from "./visual-graph.js";
+import type { VisualApproved } from "./visual-storage.js";
+
+type Child = Pick<ResolvedManualFlow["steps"][number],"step"|"componentPath"> & {target?:FlowTarget};
+type Binding = {
+  key:string;
+  visits?:Array<{url:string;steps:Child[]}>;
+  transition?:ReviewedFlowTransition;
+} & Partial<Child>;
+
+const invalid = "Incomplete approved target or flow snapshot. Review a new revision.";
+
+// Called only after envelope authentication. Consume both sequences exactly,
+// including zero-step boundaries. Never ask the live catalogue for a replacement.
+export function prepareExecution(item:VisualApproved) {
+  check(item.signature,"This legacy revision is inspection only. Review and approve a new revision.");
+  const order=orderedBlocks(item.graph);
+  const steps=item.definition.steps;
+  check(order && steps[0].id==="start" && steps[0].action.kind==="navigate" &&
+    steps[0].action.url===item.graph.page,invalid);
+  const targets=new Map<string,FlowTarget>(), paths=new Map<string,string[]>();
+  const findSteps=new Set<string>(), newText=new Set<string>(), headingSteps=new Set<string>();
+  const transitions:ReviewedFlowTransition[]=[], regions=new Map<string,TextRegionLocator>();
+  const readinessWaits=new Map<string,number>();
+  let offset=1, consumed=0, page=item.graph.page;
+  function child({step,target,componentPath}:Child,prefix="") {
+    const id=prefix+step.id;
+    const canonical=steps[offset++];
+    check(canonical?.id===id,invalid);
+    if(componentPath) paths.set(id,componentPath);
+    if ("elementId" in step) {
+      check(target && (target.identityFingerprint || target.positionTarget) && target.timeoutMs===step.timeoutMs,invalid);
+      targets.set(id,target);
+      if(step.waitForNextMs!==undefined) {
+        check(steps[offset],invalid);
+        readinessWaits.set(steps[offset].id,step.waitForNextMs);
+      }
+    } else {
+      check(canonical.action.kind==="assert-text" && canonical.action.expected===step.value,invalid);
+      if(step.action==="find-text") {
+        findSteps.add(id);
+        if(step.region) regions.set(id,step.region.locator);
+        if(step.target==="heading") headingSteps.add(id);
+      } else {
+        check(steps[offset-2].id===prefix+step.afterStepId && targets.has(prefix+step.afterStepId),invalid);
+        newText.add(id);
+      }
+    }
+  }
+  for(const b of order) {
+    const binding=item.bindings[consumed] as Binding|undefined;
+    if(b.reference) {
+      check(binding?.key===b.key && binding.visits?.length && b.reference.url===page,invalid);
+      consumed++;
+      const start=offset;
+      for(const [i,visit] of binding.visits.entries()) {
+        check(visit.url===page && visit.steps.length,invalid);
+        for(const step of visit.steps) child(step,b.key+"/");
+        const destination=binding.visits[i+1]?.url;
+        if(destination) {
+          transitions.push({stepId:steps[offset-1].id,source:visit.url,destination});
+          page=destination;
+        }
+      }
+      check(offset-start===b.reference.stepCount,invalid);
+    } else if(b.mode==="interaction") {
+      const t=binding?.transition;
+      check(binding?.key===b.key && t && t.stepId===steps[offset-1].id && t.source===page &&
+        t.destination===b.destination && b.reviewProof,invalid);
+      transitions.push(t);
+      page=t.destination;
+      consumed++;
+    } else if(b.kind==="Action" || b.assertion==="find-text" || b.assertion==="assert-new-text") {
+      check(binding?.key===b.key && binding.step && b.page===page,invalid);
+      child({step:binding.step,target:binding.target});
+      consumed++;
+    } else {
+      const step=steps[offset++];
+      check(step?.id===b.key && b.page===page,invalid);
+      if(step.action.kind==="navigate") {
+        check(b.mode==="navigate" && step.action.url===b.destination,invalid);
+        page=step.action.url;
+      } else check(step.action.kind===b.assertion,invalid);
+    }
+  }
+  check(offset===steps.length && consumed===item.bindings.length,invalid);
+  return {targets,capture:{transitions,findSteps,newText,headingSteps,regions,readinessWaits,approved:{newText,paths}}};
+}

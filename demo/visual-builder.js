@@ -132,6 +132,10 @@ function pickInsertion(key) {
 
 function editBlock(key, changes) {
   remember();
+  if (!changes.reviewProof) {
+    const boundary=blocks.find(b=>b.mode==="interaction" && (b.key===key || graph.prior.get(b.key)===key));
+    if(boundary) blocks=replaceFields(blocks,boundary.key,{reviewProof:undefined});
+  }
   blocks = replaceFields(blocks, key, changes);
   draw(true);
 }
@@ -308,7 +312,7 @@ async function refresh() {
     const tests = suiteCatalogue.suites.find(s => s.id === suite)?.tests ?? [];
     library = [
       ...result.flows.map(flow => ({ type: "Saved flows", flow, label: flow.name, url: flow.url })),
-      ...tests.map(test => ({ type: "Approved tests", test, label: test.title, url: test.sourceUrl ?? "" })),
+      ...tests.filter(test=>test.kind!=="graphical").map(test => ({ type: "Approved tests", test, label: test.title, url: test.sourceUrl ?? "" })),
     ];
     vb("prompt").textContent = library.length ? "Choose New Test, add a saved flow or inspect an approved test." :
       "Choose New Test to start from scratch. This suite has no compatible saved items yet.";

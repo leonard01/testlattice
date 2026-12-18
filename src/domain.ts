@@ -12,6 +12,7 @@ export type ExpectationProvenance =
   | "inferred";
 export type RunStatus = "passed" | "assertion-failed" | "execution-error";
 export interface StepResult {
+  timeoutMs?: number;
   id: string;
   description: string;
   /** Action that produced this run step; enables reliable repair UI fallbacks. */
@@ -61,7 +62,8 @@ export interface RunReport {
   schemaVersion: 1;
   testId: string | null;
   title: string | null;
-  executionKind?: "saved-flow";
+  executionKind?: "saved-flow" | "graphical";
+  cancelled?: boolean;
   discoveryFlow?: { url: string; flowId: string; flowRevision: number; elementRevision: number };
   status: RunStatus;
   startedAt: string;

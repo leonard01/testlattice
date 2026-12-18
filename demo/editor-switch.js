@@ -209,6 +209,7 @@ function showLinearSteps(rows) {
   let index = 0;
   for (const {key,steps} of rows) {
     const block = currentBlock(key);
+    if (block?.mode==="interaction") list.append(make("p",key+" · After interaction → "+block.destination+" · reviewed click, no extra step"));
     if (block?.reference) list.append(make("h3",block.reference.name+" · "+key),make("p",pinLabel(block.reference)+" · pinned, read only","muted"));
     for (const step of steps) {
       const card = standardStepCard(step,index++);
