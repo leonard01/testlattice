@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { FlowTarget } from "./discovery-flow-run-policy.js";
 import type { ResolvedManualFlow } from "./manual-discovery-flow-store.js";
 import type { ReviewedFlowTransition } from "./runner.js";
@@ -89,4 +90,30 @@ export function prepareExecution(item:VisualApproved) {
   }
   check(offset===steps.length && consumed===item.bindings.length,invalid);
   return {targets,capture:{transitions,findSteps,newText,headingSteps,regions,readinessWaits,approved:{newText,paths}}};
+}
+
+// Attestations and protected selectors stay server-side. Stable canonical IDs
+// bind evidence to this revision even when the same flow occurs twice.
+export function executionNodes(item:VisualApproved) {
+  const {capture}=prepareExecution(item);
+  const meta=new Map<string,{instance:string;flow?:string;binding:string;action?:string}>();
+  for(const raw of item.bindings) {
+    const b=raw as Binding;
+    const block=item.graph.blocks.find(x=>x.key===b.key)!;
+    const add=(id:string,child?:Child)=>{
+      const edge=capture.transitions.find(t=>t.stepId===id);
+      const binding=createHash("sha256").update(JSON.stringify([child,block.reference,block.target,edge])).digest("hex");
+      meta.set(id,{instance:b.key,flow:block.reference?.name,binding,action:child?.step.action});
+    };
+    if(b.visits) for(const visit of b.visits) for(const child of visit.steps) add(b.key+"/"+child.step.id,child);
+    if(b.step) add(b.step.id,b as Child);
+  }
+  let page=item.graph.page;
+  return item.definition.steps.map(step=>{
+    const transition=capture.transitions.find(t=>t.stepId===step.id);
+    const node={...step,page,meta:meta.get(step.id),transition};
+    if(transition) page=transition.destination;
+    else if(step.action.kind==="navigate") page=step.action.url;
+    return node;
+  });
 }

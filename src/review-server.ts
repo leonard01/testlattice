@@ -6,7 +6,7 @@ import { loadEnvFile } from "node:process";
 import { join, resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID, createHash } from "node:crypto";
-import { prepareExecution } from "./visual-execution.js";
+import { executionNodes, prepareExecution } from "./visual-execution.js";
 import { createVisualStorage } from "./visual-storage.js";
 import { previousFiles, readPrevious, retainPrevious } from "./standard-revisions.js";
 import { checkEditorContent } from "./editor-projection.js";
@@ -1102,12 +1102,43 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     }, suppliedBrowser);
   }
 
+  // Resolve by exact file ancestry. Names and legacy definition IDs can collide.
+  async function graphResult(job:RunJob) {
+    const files=await listSavedFiles(savedDir);
+    let file=files.find(f=>f.id===job.fileId)?.path;
+    let lineage=new Set([job.fileId]);
+    for(const head of files) {
+      const parents=await previousFiles(savedDir,head.id);
+      if(head.id===job.fileId || parents.has(job.fileId)) {
+        file ??= parents.get(job.fileId);
+        lineage=new Set([head.id,...parents.keys()]);
+        break;
+      }
+    }
+    if(!file) throw Error();
+    const {definition,graphical,flowSource}=await readApprovedFile(file,job.fileId);
+    checkEditorContent(definition,flowSource);
+    if(job.version!==undefined && job.version!==definition.version) throw Error();
+    if(graphical) {
+      lineage=new Set((await visual.list(graphical.graph.suiteId)).flatMap(r=>
+        r.testId===graphical.testId && "fileId" in r && r.runnable ? [r.fileId] : []));
+    }
+    const steps=graphical ? executionNodes(graphical) : definition.steps.slice(flowSource ? 1 : 0);
+    const ids=new Set(steps.map(step=>step.id));
+    if(job.report && (job.report.testId!==definition.id || job.report.steps.some(s=>!ids.has(s.id)) ||
+      new Set(job.report.steps.map(s=>s.id)).size!==job.report.steps.length)) throw Error();
+    const history=[...jobs.values()].filter(other=>lineage.has(other.fileId) && other.state==="finished")
+      .map(({id,fileId,startedAt,version,report})=>({id,fileId,startedAt,version,status:report?.cancelled?"cancelled":report?.status}));
+    return {id:job.id,fileId:job.fileId,version:definition.version,title:definition.title,steps,history,
+      layout:graphical?.graph.moved,sourceUrl:definition.sourceUrl,flowSource,job:await snapshot(job)};
+  }
+
   async function snapshot(job: RunJob) {
     const diagnosis = job.report ? diagnoseRun(job.report) : undefined;
     return {
       id: job.id, fileId: job.fileId, state: job.state, startedAt: job.startedAt, baseURL: job.baseURL,
       testSuite: job.testSuite, version: job.version,
-      progress:job.state==="running" ? job.progress : undefined,
+      progress:job.state==="running" && job.progress ? job.progress : undefined,
       report: job.report, error: job.error,
       learningCandidates: experimentalMemory ? await learningSummary(job) : [],
       learningQuarantine: experimentalMemory ? await learningQuarantineSummary(job) : [],
@@ -1396,7 +1427,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         }
         return;
       }
-      const resultPath = /^\/api\/runs\/([a-f0-9-]{36})(?:\/(report\.json|failure\.png|trace\.zip|export\.html))?$/.exec(path);
+      const resultPath = /^\/api\/runs\/([a-f0-9-]{36})(?:\/(graph|report\.json|failure\.png|trace\.zip|export\.html))?$/.exec(path);
       if (req.method === "GET" && resultPath) {
         const id = resultPath[1];
         if (!RUN_ID.test(id) || !jobs.has(id)) {
@@ -1405,6 +1436,11 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         }
         const job = jobs.get(id)!;
         const artifact = resultPath[2];
+        if(artifact==="graph") {
+          try {json(res,200,await graphResult(job));}
+          catch {json(res,409,{error:"Historical revision or evidence unavailable."});}
+          return;
+        }
         if (!artifact) {
           json(res, 200, await snapshot(job));
           return;

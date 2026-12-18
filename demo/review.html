@@ -2250,6 +2250,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <h2 id="run-summary" style="margin-top:18px"></h2>
         <dl id="run-report-meta" class="run-report-meta"></dl>
         <p id="run-totals" class="muted"></p>
+        <button type="button" id="graph-result" class="secondary">Graphical results and comparison</button>
         <div id="run-metrics" class="result-metrics" aria-label="Execution totals"></div>
         <div id="run-progress-bar" class="execution-progress" aria-hidden="true"></div>
         <section id="run-failure" class="run-report-failure" aria-labelledby="run-failure-heading" hidden></section>
@@ -5897,10 +5898,11 @@ const elementImageDialog = $("element-image-preview");
       showWorkspace("results");
       const passed = reportedSteps.filter((s) => s.status === "passed").length;
       const skipped = reportedSteps.filter((s) => s.status === "skipped").length;
+      $("graph-result").dataset.run=result.id;
       const didPass = report?.status === "passed";
       const savedFlow = !!report?.executionKind;
-      $("run-summary").textContent = (didPass ? "✓ PASSED — " : "✕ FAILED — ") + title +
-        (savedFlow ? " · " + (reportedSteps.some(step => step.actionKind === "assert-text") ? "Flow test with text checks" : "Interaction-only test") : "");
+      $("run-summary").textContent = (report?.cancelled ? "Cancelled — " : didPass ? "✓ PASSED — " : "✕ FAILED — ") + title +
+        (report?.executionKind==="graphical" ? " · Graphical test" : savedFlow ? " · " + (reportedSteps.some(step => step.actionKind === "assert-text") ? "Flow test with text checks" : "Interaction-only test") : "");
       $("run-summary").classList.toggle("run-passed", didPass);
       $("run-summary").classList.toggle("run-failed", !didPass);
       renderRunReportMeta(result, startedAt);
