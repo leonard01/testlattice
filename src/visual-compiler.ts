@@ -11,7 +11,7 @@ import { mapManualFlow } from "./manual-discovery-flow-verification.js";
 import { assertCredentialsReviewed, requireHumanCredentialValues } from "./credential-guard.js";
 import { assertInstructionCoverageReviewed } from "./requirement-preservation.js";
 import { ensureAllowedNavigation } from "./inspect.js";
-import { testDefinitionSchema, testStepSchema, parseDiscoveryRunDefinition } from "./schema.js";
+import { verificationSchema, testDefinitionSchema, testStepSchema, parseDiscoveryRunDefinition } from "./schema.js";
 import { check, orderedBlocks, type Block, type Graph, type Pin } from "./visual-graph.js";
 
 export type Sources = {
@@ -53,8 +53,8 @@ export function reviewPayload(suiteId:string,previous:Block,b:Block) {
 
 // The review path is a server-constructed two-card prefix, never an
 // approval. Only that exact click may be exercised without a prior receipt.
-export async function compileVisual(graph:Graph, sources: Sources, id:string, version:number, reviewing=false) {
-  const order = orderedBlocks(graph);
+export async function compileVisual(graph:Graph, sources: Sources, id:string, version:number, reviewing=false, verification?:Block[]) {
+  const order = verification ?? orderedBlocks(graph);
   check(order?.length, "Connect Start through every node to End.");
   check(graph.page && sources.pages.includes(graph.page), "Choose a current starting page in this suite.");
   check(graph.name.trim() === graph.name && graph.name.length <= 200 && !/[\u0000-\u001f]/.test(graph.name),
@@ -116,7 +116,7 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
     }
     if (plan && b.waitForNextMs!==undefined) {
       const following=next?.mode==="interaction" ? byKey.get(plan.next.get(next.key)!) : next;
-      check(following && ["Action","Verification","Reusable flow"].includes(following.kind),
+      check((verification && !following) || following && ["Action","Verification","Reusable flow"].includes(following.kind),
         prefix+"A next-step wait cannot cross an IF, navigation or Join.");
     }
     if (b.kind === "Reusable flow") {
@@ -140,7 +140,7 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
       check(children.length > 0 && children.length === ref.stepCount, prefix + "Review the flow step count.");
       if (plan) {
         const last=resolved.pages.at(-1)!.steps.at(-1)?.step;
-        if (last && "waitForNextMs" in last && last.waitForNextMs!==undefined)
+        if (!(verification && !next) && last && "waitForNextMs" in last && last.waitForNextMs!==undefined)
           check(next && ["Action","Verification","Reusable flow"].includes(next.kind),prefix+"Check the final flow wait.");
       }
       steps.push(...children.map(step => ({...step,id:b.key+"/"+step.id})));
@@ -184,7 +184,7 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
     const target = catalogue?.elements.find(t => t.id === b.target?.id);
     if (b.target) check(target && target.name === b.target.name && target.type === b.target.type,
       prefix + "Reselect the saved element.");
-    const issue = draftProblem({...b,target:target && {...target,...b.target}},catalogue,previous,!!next && (next.kind !== "Page transition" || next.mode === "interaction" && (!!order[index+2] || reviewing)));
+    const issue = draftProblem({...b,target:target && {...target,...b.target}},catalogue,previous,!!verification && !next || !!next && (next.kind !== "Page transition" || next.mode === "interaction" && (!!order[index+2] || reviewing || !!verification)));
     check(!issue, prefix + issue);
     const action = b.kind === "Action";
     if (action || b.assertion === "find-text" || b.assertion === "assert-new-text") {
@@ -215,7 +215,7 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
       steps.push(step.data);
     }
   }
-  if (plan) {
+  if (plan && !verification) {
     enter("end",order.length);
     check(verified,"Every Start-to-End path needs an assertion. Add a shared verification after the Join.");
   }
@@ -224,8 +224,8 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
     check(steps.length===2 && steps[1].action.kind==="click" && order[1]?.mode==="interaction","Review one click only.");
     return {definition:parseDiscoveryRunDefinition(candidate),bindings};
   }
-  const parsed = testDefinitionSchema.safeParse(candidate);
-  check(parsed.success,"Include an assertion and at most 100 canonical steps including Start. Check all labels and values.");
+  const parsed = (verification ? verificationSchema : testDefinitionSchema).safeParse(candidate);
+  check(parsed.success,verification ? "Check all scoped fields and the 100 instruction limit." : "Include an assertion and at most 100 canonical steps including Start. Check all labels and values.");
   const definition = parsed.data;
   for (const {action} of steps) {
     if (action.kind === "navigate") ensureAllowedNavigation(action.url,base);

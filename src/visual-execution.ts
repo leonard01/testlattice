@@ -5,7 +5,7 @@ import type { FlowTarget } from "./discovery-flow-run-policy.js";
 import type { ResolvedManualFlow } from "./manual-discovery-flow-store.js";
 import type { ReviewedFlowTransition } from "./runner.js";
 import type { TextRegionLocator } from "./discovery-text-region.js";
-import { check, orderedBlocks } from "./visual-graph.js";
+import { check, orderedBlocks, type Block } from "./visual-graph.js";
 import type { VisualApproved } from "./visual-storage.js";
 
 type Child = Pick<ResolvedManualFlow["steps"][number],"step"|"componentPath"> & {target?:FlowTarget};
@@ -22,7 +22,13 @@ const invalid = "Incomplete approved target or flow snapshot. Review a new revis
 // including zero-step boundaries. Never ask the live catalogue for a replacement.
 export function prepareExecution(item:VisualApproved) {
   check(item.signature,"This legacy revision is inspection only. Review and approve a new revision.");
-  const order=orderedBlocks(item.graph);
+  return resolveInstructions(item);
+}
+
+// A Verify projection comes from the local compiler, never a client receipt.
+// Its reviewed prefix can end at a control boundary or an action.
+export function resolveInstructions(item:Pick<VisualApproved,"definition"|"graph"|"bindings">,verification?:Block[]) {
+  const order=verification ?? orderedBlocks(item.graph);
   const steps=item.definition.steps;
   check(order && steps[0].id==="start" && steps[0].action.kind==="navigate" &&
     steps[0].action.url===item.graph.page,invalid);
@@ -31,11 +37,11 @@ export function prepareExecution(item:VisualApproved) {
   const transitions:ReviewedFlowTransition[]=[], regions=new Map<string,TextRegionLocator>();
   const readinessWaits=new Map<string,number>();
   const plan=item.graph.schemaVersion===2 ? branchPlan(item.graph.blocks,item.graph.links) : undefined;
-  const program:Program|undefined=plan ? {gates:[],steps:new Map()} : undefined;
+  const program:Program|undefined=plan || verification ? {gates:[],steps:new Map()} : undefined;
   const exits=new Map([["start",item.graph.page]]);
   let owner="start";
   function record(id:string) {
-    if (program) program.steps.set(id,{owner,page:page!,scope:plan!.ancestors.get(owner)!});
+    if (program) program.steps.set(id,{owner,page:page!,scope:plan?.ancestors.get(owner) ?? []});
   }
   let offset=1, consumed=0, page=item.graph.page;
   function child({step,target,componentPath}:Child,prefix="") {
@@ -47,7 +53,7 @@ export function prepareExecution(item:VisualApproved) {
     if ("elementId" in step) {
       check(target && (target.identityFingerprint || target.positionTarget) && target.timeoutMs===step.timeoutMs,invalid);
       targets.set(id,target);
-      if(step.waitForNextMs!==undefined) {
+      if(step.waitForNextMs!==undefined && (!verification || steps[offset])) {
         check(steps[offset],invalid);
         readinessWaits.set(steps[offset].id,step.waitForNextMs);
       }
@@ -67,11 +73,11 @@ export function prepareExecution(item:VisualApproved) {
   for(const b of order) {
     if (plan) {
       exits.set(owner,page);
-      owner=b.key;
-      const entries=plan.incoming.get(owner)!.map(key=>exits.get(key));
+      const entries=plan.incoming.get(b.key)!.map(key=>exits.get(key));
       check(entries[0] && entries.every(entry=>entry===entries[0]),invalid);
       page=entries[0];
     }
+    owner=b.key;
     const binding=item.bindings[consumed] as Binding|undefined;
     if (b.kind==="Join") continue;
     if (b.kind==="IF") {

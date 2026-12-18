@@ -11,7 +11,7 @@ import {
   type Page,
   type Locator,
 } from "playwright";
-import { parseDiscoveryRunDefinition, parseTestDefinition } from "./schema.js";
+import { verificationSchema, parseDiscoveryRunDefinition, parseTestDefinition } from "./schema.js";
 import { requiresExactText } from "./assertion-repair-policy.js";
 import { assertCredentialsReviewed } from "./credential-guard.js";
 import { coverageWarnings } from "./requirement-preservation.js";
@@ -126,12 +126,20 @@ export async function runDiscoveryFlow(
   return executeTest(input, { baseURL, timeoutMs }, suppliedBrowser, discoveryTargets, textCapture);
 }
 
+/** Memory-only entry for a server-compiled, explicitly confirmed working
+ * scope. No output directory, tracing, learning callbacks or permanent IDs. */
+export function runVerification(input:unknown,baseURL:string,browser:Browser|undefined,
+    events:RunEvents,bindings?:{targets:FlowTargets;capture:FlowTextCapture}) {
+  return executeTest(input,{baseURL,...events},browser,bindings?.targets,bindings?.capture,true);
+}
+
 async function executeTest(
   input: unknown,
   options: Omit<RunOptions, "outputDir"> & { outputDir?: string },
   suppliedBrowser?: Browser,
   discovery?: FlowTargets,
   textCapture?: FlowTextCapture,
+  verifying=false,
 ): Promise<RunReport> {
   const started = performance.now();
   const report: RunReport = {
@@ -161,7 +169,7 @@ async function executeTest(
   const cancel = () => { void context?.close().catch(() => {}); };
   try {
     signal?.throwIfAborted();
-    const definition = discovery && !approved ? parseDiscoveryRunDefinition(input) : parseTestDefinition(input);
+    const definition = verifying ? verificationSchema.parse(input) : discovery && !approved ? parseDiscoveryRunDefinition(input) : parseTestDefinition(input);
     // Ordinary tests can include reviewed credentials. Discovery accepts
     // literal fixture values and checks public-control eligibility separately.
     if (!discovery || approved) assertCredentialsReviewed(definition);
@@ -215,7 +223,7 @@ async function executeTest(
     if (outputDir) await mkdir(outputDir, { recursive: true });
     browser =
       suppliedBrowser ?? (await chromium.launch({ headless: !options.headed }));
-    context = await browser.newContext({ serviceWorkers: "block", ...(discovery && { acceptDownloads: false }) });
+    context = await browser.newContext({ serviceWorkers: "block", ...((discovery || verifying) && { acceptDownloads: false }) });
     signal?.addEventListener("abort", cancel, { once: true });
     signal?.throwIfAborted();
     context.setDefaultTimeout(timeout);
@@ -329,7 +337,7 @@ async function executeTest(
           await flowPage?.check();
         }
         const stepTimeoutMs = targetTimeoutMs ?? timeout;
-        if (approved) result.timeoutMs = index===0 ? startupTimeout : stepTimeoutMs;
+        if (approved || verifying) result.timeoutMs = index===0 && flowPage ? startupTimeout : stepTimeoutMs;
         const deadline = performance.now() + stepTimeoutMs;
         const remainingStepTime = () => {
           const remaining = Math.ceil(deadline - performance.now());
@@ -357,6 +365,7 @@ async function executeTest(
             waitUntil: "domcontentloaded",
             ...(flowPage && { timeout: startupTimeout }),
           });
+          if (verifying && !flowPage && !response?.ok()) throw Error("Navigation failed.");
           if (flowPage) {
             await flowPage.check();
             if (!response?.ok()) throw new DiscoveryRunFailure("setup");
@@ -475,7 +484,7 @@ async function executeTest(
           }
           // A saved exact link can end the flow without an authored boundary.
           // Continuing on another page still requires a reviewed transition.
-          const terminalLinkFingerprint = !program?.gates.some(g=>g.offset>index) && index === definition.steps.length - 1 &&
+          const terminalLinkFingerprint = !verifying && !program?.gates.some(g=>g.offset>index) && index === definition.steps.length - 1 &&
               !transition && action.kind === "click" && flowTarget?.type === "link"
             ? flowTarget.linkDestinationFingerprint : undefined;
           if (flowPage && (!approved || flowTarget)) {
@@ -737,6 +746,11 @@ async function executeTest(
         result.status = checkingAssertion
           ? "assertion-failed"
           : "execution-error";
+        if (verifying) {
+          result.error=checkingAssertion ? "Expected result was not observed." : "The selected action or page could not be verified.";
+          report.status=result.status;
+          continue;
+        }
         if (error instanceof AmbiguousIntentError) {
           // Evidence comes from the live DOM, not an AI guess or error parsing.
           // Execution deliberately stops without acting on any candidate.
@@ -855,7 +869,7 @@ async function executeTest(
         progress?.({total:definition.steps.length,results:report.steps.slice()});
       }
     }
-    if (program && report.status==="passed" && !report.steps.some(s=>s.status==="passed" && s.actionKind?.startsWith("assert-")))
+    if (!verifying && program && report.status==="passed" && !report.steps.some(s=>s.status==="passed" && s.actionKind?.startsWith("assert-")))
       throw new DiscoveryRunFailure("setup");
   } catch (error) {
     report.status = "execution-error";

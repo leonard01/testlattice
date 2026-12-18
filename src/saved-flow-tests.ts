@@ -206,6 +206,12 @@ export function createSavedFlowTests(root: string, flows: ReturnType<typeof crea
       const { title, snapshot } = await resolve();
       return stage(title, snapshot, async () => (await resolve()).snapshot);
     },
+    async forVerification(id:string) {
+      const draft=drafts.get(id);
+      if (!draft || draft.expires<=Date.now() || JSON.stringify(await draft.refresh())!==JSON.stringify(draft.snapshot))
+        throw new DiscoveryElementStoreError(409,"Refresh the saved-flow draft.");
+      return [draft.snapshot.flow,...journeyPages(draft.snapshot.journey)];
+    },
     async forApproval(input: unknown) {
       const parsed = approveInput.safeParse(input);
       if (!parsed.success) throw new DiscoveryElementStoreError(400, "Review and explicitly approve every step of the saved-flow draft.");
