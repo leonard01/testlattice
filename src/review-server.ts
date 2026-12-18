@@ -7,6 +7,8 @@ import { join, resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID, createHash } from "node:crypto";
 import { createVisualStorage } from "./visual-storage.js";
+import { previousFiles, readPrevious, retainPrevious } from "./standard-revisions.js";
+import { checkEditorContent } from "./editor-projection.js";
 import { VisualIssue } from "./visual-graph.js";
 import { generateDraft, GeneratedDraftValidationError, InspectionAccessError, type ModelProvider } from "./generation.js";
 import { assertInstructionCoverageReviewed } from "./requirement-preservation.js";
@@ -298,7 +300,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
   const [builder, ...modules] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-graph.js",
     "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-diagnostics.js",
-    "visual-review.js", "visual-tools.js", "visual-builder.js"]
+    "visual-review.js", "visual-tools.js", "editor-adapter.js", "editor-switch.js", "visual-builder.js"]
     .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
   const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
     .replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript)
@@ -748,6 +750,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       for (const test of suite.tests) byTest.set(test.id, key);
       return { key, label: "Current · " + suite.name };
     });
+    if (jobs.size) {
+      for (const [id,key] of [...byTest]) {
+        const ancestors = await previousFiles(savedDir,id).catch(()=>new Map<string,string>());
+        for (const prior of ancestors.keys()) byTest.set(prior,key);
+      }
+    }
     const recorded = new Map<string, string>();
     const record = (suite?: SuiteIdentity) => {
       if (suite?.kind === "named") recorded.set(asRunKey(suite), "As run · " + suite.name);
@@ -999,7 +1007,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   /**
    * A revision supersedes an approved test rather than creating another
    * visible version. Write and validate the replacement first; only then
-   * delete the superseded saved file. Do not touch the original on errors.
+   * archive the superseded bytes outside the runnable catalogue.
    */
   async function saveApproved(
     definition: TestDefinition,
@@ -1007,7 +1015,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     base?: URL,
     draftId?: string,
     suiteChoice?: unknown,
-  ): Promise<{ id: string; file: string; replacedId?: string }> {
+  ): Promise<{ id: string; file: string; replacedId?: string; version:number }> {
     return serializePersistence(async () => {
     let replacedPath: string | undefined;
     if (activeDeletion) throw new Error("Cannot save a test while deleting a website suite");
@@ -1017,7 +1025,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           (activeRun && suites.get(activeRun)?.entries.some((entry) => entry.fileId === replacesId))) {
         throw new Error("Cannot replace a test while it is running in a test suite");
       }
-      await readSaved(replacesId);
+      const previous = await readSaved(replacesId);
+      definition = {...definition,id:previous.id,version:previous.version+1};
       replacedPath = await findSavedFile(savedDir, replacesId);
     }
     const sourceUrl = base?.href ?? definition.sourceUrl;
@@ -1041,7 +1050,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     }
     if (replacesId && replacedPath) {
       try {
-        await unlink(replacedPath);
+        await retainPrevious(savedDir,id,replacesId,replacedPath);
         if (dirname(replacedPath) !== savedDir) await rmdir(dirname(replacedPath)).catch(() => {});
       } catch (error) {
         // Never leave a new duplicate if removing the superseded test failed.
@@ -1049,18 +1058,10 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         await placement?.restore();
         throw error;
       }
-      // Stale failing executions for the replaced script should not clutter
-      // current-session history. Remove their report/trace/screenshot files too.
-      for (const [runId, job] of jobs) {
-        if (job.fileId !== replacesId || job.state === "running" || job.testSuite?.kind === "named") continue;
-        jobs.delete(runId);
-        await rm(job.outputDir, { recursive: true, force: true }).catch(() => {
-          // A disk cleanup error must not roll back an already saved revision.
-        });
-      }
+      // Completed reports retain their original immutable file IDs.
     }
     if (draftId) await deleteDraft(savedDir, draftId).catch(() => {});
-    return { id, file, ...(replacesId ? { replacedId: replacesId } : {}) };
+    return { id, file, version:approved.version, ...(replacesId ? { replacedId: replacesId } : {}) };
     });
   }
 
@@ -1341,11 +1342,26 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         }
         return;
       }
+      const revisionPath = /^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)\/revisions\/(reviewed-\d{13}-[a-f0-9]{8}\.json)$/.exec(path);
+      if (req.method === "GET" && revisionPath) {
+        try {
+          await readSaved(revisionPath[1]);
+          const definition = await readPrevious(savedDir,revisionPath[1],revisionPath[2]);
+          checkEditorContent(definition);
+          json(res,200,{id:revisionPath[2],definition});
+        } catch { json(res,404,{error:"Historical revision unavailable."}); }
+        return;
+      }
       const savedTestPath = /^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)$/.exec(path);
       if (req.method === "GET" && savedTestPath) {
         try {
           const { definition, flowSource } = await readApproved(savedTestPath[1]);
-          json(res, 200, { id: savedTestPath[1], definition, flowSource });
+          if (new URL(req.url ?? "/","http://127.0.0.1").searchParams.has("canvas")) {
+            try { checkEditorContent(definition,flowSource); }
+            catch { json(res,409,{error:"Possible credentials. Keep this test in Standard editor."}); return; }
+          }
+          const revisions = [...(await previousFiles(savedDir,savedTestPath[1])).keys()];
+          json(res, 200, { id: savedTestPath[1], definition, flowSource, ...(revisions.length && {revisions}) });
         } catch (error) {
           json(res, 404, { error: error instanceof Error && error.message.startsWith("The saved-flow test") ? error.message : "Saved test not found" });
         }
@@ -1435,7 +1451,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve|inspect)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft|removeDraft)$/.exec(path)?.[1];
-      const visualAction = /^\/api\/visual-drafts\/(save|open|restore|delete|validate|approve)$/.exec(path)?.[1];
+      const visualAction = /^\/api\/visual-drafts\/(save|open|restore|delete|validate|approve|steps)$/.exec(path)?.[1];
       if (req.method !== "POST" || (!visualAction && !transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
@@ -3199,12 +3215,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           throw new Error("Invalid saved test to replace");
         }
         if (data?.draftId !== undefined && typeof data.draftId !== "string") throw new Error("Invalid working draft ID");
-        const { id, file, replacedId } = await saveApproved(
+        const { id, file, replacedId, version } = await saveApproved(
           definition, data?.replaceId as string | undefined, base, data?.draftId as string | undefined,
           data?.suiteChoice === null ? null : suiteChoiceSchema.optional().parse(data?.suiteChoice),
         );
         json(res, 200, {
-          id, file, replacedId,
+          id, file, replacedId, version,
           sourceUrl: base.href,
           siteUrl: websiteOrigin(base.href),
           message: replacedId

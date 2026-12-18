@@ -2044,6 +2044,13 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         </dialog>
       </div>
       <div id="draft" hidden>
+        <div class="actions" id="editor-views">
+          <strong>Standard editor</strong>
+          <button type="button" class="secondary" id="show-graphical">Graphical builder</button>
+          <label id="prior-label" hidden>Previous revision <select id="prior-revision"></select></label>
+          <button type="button" class="secondary" hidden id="prior-open">Inspect revision</button>
+          <span id="switch-error" class="error" role="alert"></span>
+        </div>
         <p id="draft-title" style="font-weight:700"></p>
         <p class="muted">The saved test uses the name you supplied in Test Instructions, not the AI's suggested title.</p>
         <p id="draft-hint" class="muted"></p>
@@ -3636,7 +3643,7 @@ const elementImageDialog = $("element-image-preview");
       label.append(input);
       parent.append(label);
     }
-    function beginEdit(card, step, index, failureEvidence) {
+    function beginEdit(card, step, index, failureEvidence, canvasEdit) {
       const edits = make("div", null, "edits");
       const clone = JSON.parse(JSON.stringify(step));
       labeledInput(edits, "Description", clone.description, (v) => { clone.description = v; });
@@ -4013,6 +4020,7 @@ const elementImageDialog = $("element-image-preview");
         }
         if (expectationChanged && step.action.kind !== clone.action.kind && !window.confirm("Confirm that this assertion change reflects the original test requirements.")) return;
         if (expectationChanged && isAssertion) clone.action.provenance = "human-confirmed";
+        if (canvasEdit && !canvasEdit.accept(clone)) return;
         invalidateCoverageForStep(definition.steps[index].id);
         definition.steps[index] = clone;
         approvals.delete(index);
@@ -4020,10 +4028,16 @@ const elementImageDialog = $("element-image-preview");
         $("approved-tests").value = "";
         updateRunButton();
         renderSteps();
+        canvasEdit?.applied();
       };
       const cancel = make("button", "Cancel", "secondary");
       cancel.type = "button";
-      cancel.onclick = () => { edits.remove(); const edit = card.querySelector("button.textbtn"); if (edit) edit.disabled = false; };
+      cancel.onclick = () => {
+        edits.remove();
+        const edit = card.querySelector("button.textbtn");
+        if (edit) edit.disabled = false;
+        canvasEdit?.cancel();
+      };
       buttons.append(apply, cancel);
       edits.append(buttons);
       card.append(edits);
@@ -4315,7 +4329,27 @@ const elementImageDialog = $("element-image-preview");
         return { wrapper, open };
       };
     }
+    const previousRevisions = new WeakMap();
+    function showPreviousRevisions() {
+      const files = previousRevisions.get(definition) ?? [];
+      $("prior-label").hidden = $("prior-open").hidden = !files.length;
+      $("prior-revision").replaceChildren(...files.map(id => new Option(id,id)));
+    }
+    function standardStepCard(step,index) {
+      const card = make("article", null, "step");
+      const top = make("header");
+      top.append(make("strong", "Step " + (index + 1)),make("span",step.action.kind,"pill"));
+      if (isDomWideAssertion(step.action)) {
+        const scopeBadge = make("span", "DOM-wide", "pill warn");
+        scopeBadge.title = domWideExplanation;
+        top.append(scopeBadge);
+      }
+      card.append(top,make("p", step.description, "step-summary"),make("div", describeAction(step.action), "action"));
+      return card;
+    }
     function renderSteps() {
+      showPreviousRevisions();
+      $("switch-error").textContent = "";
       hideException();
       $("review-workspace").hidden = false;
       showWorkspace("draft");
@@ -4380,19 +4414,8 @@ const elementImageDialog = $("element-image-preview");
       for (const id of expandedStepIds) if (!definition.steps.some(step => step.id === id)) expandedStepIds.delete(id);
       renderTestDesignIssues();
       for (const [index, step] of definition.steps.entries()) {
-        const card = make("article", null, "step");
-        const top = make("header");
-        top.append(make("strong", "Step " + (index + 1)));
-        const tag = make("span", step.action.kind, "pill");
-        top.append(tag);
-        if (isDomWideAssertion(step.action)) {
-          const scopeBadge = make("span", "DOM-wide", "pill warn");
-          scopeBadge.title = domWideExplanation;
-          top.append(scopeBadge);
-        }
-        card.append(top);
-        card.append(make("p", step.description, "step-summary"));
-        card.append(make("div", describeAction(step.action), "action"));
+        const card = standardStepCard(step,index);
+        const top = card.firstElementChild;
         const details = make("details", null, "step-details");
         details.append(make("summary", "Technical details"));
         details.open = expandedStepIds.has(step.id);
@@ -7372,6 +7395,7 @@ const elementImageDialog = $("element-image-preview");
         }
         flowTestReview = null;
         definition = payload.definition;
+        if (payload.revisions) previousRevisions.set(definition,payload.revisions);
         testSuiteChoice = existingSuiteChoice(id);
         lastSavedId = "";
         savedFingerprint = "";
@@ -8296,6 +8320,9 @@ const elementImageDialog = $("element-image-preview");
           throw new Error(data.error || "Could not save test");
         }
         definition.title = testName;
+        definition.version = data.version;
+        previousRevisions.set(definition,data.replacedId ? [data.replacedId,...(previousRevisions.get(definition) ?? [])] : []);
+        showPreviousRevisions();
         editingSavedId = null;
         workingDraftId = null;
         await refreshDraftCatalog();

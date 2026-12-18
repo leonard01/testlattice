@@ -343,13 +343,14 @@ async function openItem({ test, flow }, targetKey) {
   status("Loading definition…");
   renderLibrary();
   try {
-    const view = flow ? await inspect(flow) : await requestJSON("/api/tests/" + encodeURIComponent(test.id));
+    const view = flow ? await inspect(flow) : await requestJSON("/api/tests/" + encodeURIComponent(test.id)+"?canvas=1");
     if (token !== generation || suite !== activeSuiteId) return;
     if (currentDraft !== draft || currentBlocks !== blocks || currentLinks !== links) {
       status("The canvas changed during loading. Choose the item again.", true);
       return;
     }
-    const block = { key: newKey(), view, approved: !!test };
+    safeStandardView(view,sensitiveDraft);
+    const block = { key: newKey(), view, approved: !!test, ...(test && {fileId:test.id}) };
     if (draft && flow) {
       projectPath([block], new Set());
       const reference = { ...flow };
@@ -374,7 +375,7 @@ async function openItem({ test, flow }, targetKey) {
     blocks = next;
     if (test && view.flowSource) expanded.add(block.key);
     selected = block.key;
-    status(test ? "Read-only inspection. Standard definitions cannot be edited graphically." : "");
+    status(test ? "Read-only inspection. Open Standard editor to start a working copy." : "");
     draw(true);
   } catch (error) {
     if (token === generation) status(error.message + " Refresh the library or review the source.", true);
@@ -447,6 +448,8 @@ function properties(node) {
   }
   const { step, source, block } = node;
   const action = step?.action, flow = block?.view?.flowSource;
+  if (step && standardCanvas && !standardCanvas.readOnly)
+    panel.append(button("Edit fields",()=>editCanonicalStep(step)));
   const editable = draft && node.id === block?.key;
   if (editable) editingControls(node, panel);
   if (editable && block.reference) dependencyPanel(block, panel);
@@ -518,7 +521,7 @@ function properties(node) {
     else if (reconnect.has(node.id) && !linkError(reconnect.get(node.id)))
       panel.append(button("Reconnect", () => commitLink(reconnect.get(node.id))));
     if (to) panel.append(button("Select outgoing arrow", () => inspectEdge({ from: node.id, to })));
-  } else if (!draft && (node.kind === "End" || (node.kind === "Reusable flow" && !node.issue))) {
+  } else if (!standardCanvas && !draft && (node.kind === "End" || (node.kind === "Reusable flow" && !node.issue))) {
     panel.append(button(breaks.has(node.id) ? "Reconnect" : "Disconnect incoming arrow", () => {
       remember();
       insertBefore = undefined;
@@ -608,17 +611,21 @@ function draw(layout = false) {
     showCandidates();
   } else {
     nodes = blocks.length ? projectPath(blocks, expanded) : [];
+    if (standardCanvas) {
+      for (const node of nodes) if (node.step) node.number = standardCanvas.data.steps.indexOf(node.step)+1;
+    }
     edges = connections(nodes, breaks);
     problem = nodes.length && pathProblem(nodes, edges);
     vb("candidates").replaceChildren();
   }
   vb("connect").hidden = !draft;
+  vb("standard").hidden = !!standardCanvas || (!draft && !blocks[0]?.fileId);
   vb("empty").hidden = !!nodes.length;
   vb("path").dataset.error = String(!!problem);
   vb("path").textContent = !nodes.length ? "" : problem || (draft ?
     "Draft only · " + blocks.length + (blocks.length === 1 ? " node" : " nodes") + " · No execution" : "Connected preview · No execution");
   syncWorking();
-  vb("title").textContent = draft?.name ?? (blocks.length === 1 ? blocks[0].view.definition.title : "Test canvas");
+  vb("title").textContent = draft?.name ?? (blocks.length === 1 ? blocks[0].title ?? blocks[0].view.definition.title : "Test canvas");
   vb("details").hidden = vb("author").hidden = vb("summary").hidden = !draft;
   if (draft) {
     vb("summary").replaceChildren(make("strong", draft.suiteName), make("p", draft.description, "muted"));
@@ -626,7 +633,9 @@ function draw(layout = false) {
   }
   for (const key of ["layout", "fit", "clear", "in", "out"]) vb(key).disabled = !nodes.length;
   if (layout) {
-    positions = autoLayout(nodes, !!draft);
+    const initial = autoLayout(nodes, !!draft);
+    positions = standardCanvas ? reconcileLayout(initial,standardCanvas.layout ?? positions,cardWidth,cardHeight) : initial;
+    if (standardCanvas) standardCanvas.layout = undefined;
     if (!grouping) for (const node of nodes) if (moved.has(node.id)) positions.set(node.id, moved.get(node.id));
   }
   cards.replaceChildren(...nodes.map(node => {
@@ -778,6 +787,7 @@ vb("search").oninput = renderLibrary;
 initPersistence();
 initReview();
 initTools();
+initSwitching();
 document.addEventListener("open-visual-builder", refresh);
 document.addEventListener("flow-suite-context", () => {
   if (suite !== activeSuiteId && !document.getElementById("visual-builder").hidden) refresh();

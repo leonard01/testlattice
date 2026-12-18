@@ -140,11 +140,40 @@
       #vb-tools, #vb-lifecycle { min-width:0; }
       #vb-results { max-height:150px; }
     }
+    .editor-switch { width:min(880px,94vw); max-height:92vh; overflow:auto; padding:18px;
+      background:var(--ui-background); color:var(--ui-text); border:1px solid var(--ui-border); border-radius:12px; }
+    .editor-switch::backdrop { background:#07112099; }
+    .editor-switch h2 { margin:0; font-size:18px; }
+    .editor-switch .step, .editor-switch p { overflow-wrap:anywhere; }
+    .editor-switch .step .action, .editor-switch .step-summary { white-space:pre-wrap; }
+    .editor-switch .switch-bar { position:sticky; top:-18px; background:var(--ui-background);
+      display:flex; align-items:center; gap:12px; flex-wrap:wrap; z-index:2; padding:12px 0; }
+    .switch-bar h2 { margin-right:auto; }
+    #canvas-editor { width:min(1560px,96vw); }
+    #canvas-editor #visual-builder :is(#vb-clear,#vb-new,#vb-toggle,#vb-full,#vb-library,#vb-standard) { display:none; }
+    #vb-standard-view .step { padding:14px; margin:12px 0; background:var(--ui-surface); }
+    #vb-standard-view label { display:block; margin:10px 0; }
+    #vb-standard-view :is(input,textarea) { width:100%; }
+    #vb-standard-view summary { cursor:pointer; }
+    #vb-standard-view pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+    #vb-standard-error, #canvas-edit-error { color:var(--ui-danger); }
   </style>
+  <dialog class="editor-switch" id="vb-standard-view" aria-labelledby="vb-standard-heading">
+    <div class="switch-bar">
+      <h2 id="vb-standard-heading">Standard editor</h2>
+      <button type="button" id="vb-back">Graphical builder</button>
+    </div>
+    <p id="vb-origin" class="muted"></p>
+    <p>Changes update the same working copy. Validate, save or approve in Graphical builder.</p>
+    <p id="vb-standard-error" role="alert"></p>
+    <div id="vb-step-list"></div>
+    <button type="button" class="secondary" id="vb-add-check">Add URL check</button>
+  </dialog>
   <div class="vb-bar">
     <button id="vb-new" type="button">New Test</button>
     <button class="secondary" id="vb-toggle" aria-controls="vb-library" aria-expanded="true">Library</button>
     <strong id="vb-title">Test canvas</strong>
+    <button class="secondary" id="vb-standard" type="button" hidden>Standard editor</button>
     <button class="secondary" id="vb-details" hidden>Test details</button>
     <button class="secondary" id="vb-layout">Auto layout</button>
     <button class="secondary" id="vb-fit">Fit view</button>
@@ -267,3 +296,16 @@
     <span id="vb-help" class="muted">Drag the background to pan or a card to move it. Arrow keys move the focused item. Layout never changes step order.</span>
   </div>
 </section>
+<dialog class="editor-switch" id="canvas-editor" aria-label="Graphical builder">
+  <div class="switch-bar">
+    <h2>Graphical builder</h2>
+    <button type="button" id="canvas-return">Standard editor</button>
+  </div>
+  <p id="canvas-context" class="muted"></p>
+  <div id="canvas-host"></div>
+  <dialog class="editor-switch" id="canvas-edit" aria-label="Edit step">
+    <h2>Edit step</h2>
+    <p id="canvas-edit-error" role="alert"></p>
+    <div id="canvas-fields"></div>
+  </dialog>
+</dialog>

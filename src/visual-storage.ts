@@ -11,6 +11,7 @@ const addresses = (graph:Graph) => [graph.page,...graph.blocks.flatMap(b =>
   [b.page,b.destination,b.reference?.url,b.reference?.destinationUrl,b.target?.page])];
 import type { Sources } from "./visual-compiler.js";
 import { reviewVisual } from "./visual-review.js";
+import { projectSteps } from "./editor-projection.js";
 
 const id = z.string().uuid(), file = z.string().regex(SAVED_NAME);
 const header = z.object({schemaVersion:z.literal(1), testId:id, base:file.optional(), graph:visualGraph,
@@ -113,7 +114,7 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       pending.delete(ticket);
       check(prior && prior.expires > Date.now(),"Validate again before approval.");
     }
-    const logicalId = testId || prior?.id || randomUUID();
+    const logicalId = testId || prior?.id || (operation === "steps" ? "unsaved" : randomUUID());
     const sources = await getSources(suiteId);
     // A removed source may stay in its original draft. Disallow introducing
     // references to pages belonging exclusively to a different suite.
@@ -121,6 +122,9 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
     check(addresses(graph).every(url => !url || retained.has(url) || !sources.foreignPages?.has(url)),
       "Choose pages in the current suite.");
     check(graph.blocks.every(b => !b.reference?.component?.suiteId || b.reference.component.suiteId === suiteId),invalid);
+    if (operation === "steps") {
+      return projectSteps(graph,sources,logicalId,head ? head.definition.version : 1,head || undefined);
+    }
     const metadata = {schemaVersion:1 as const,testId:logicalId,base,graph,updated:Date.now()};
     async function validate() {
       const result = await reviewVisual(graph,sources,logicalId,head ? head.definition.version+1 : 1);

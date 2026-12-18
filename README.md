@@ -1,5 +1,7 @@
 # TestLattice
 
+On the development branch, switch between **Standard editor** and **Graphical builder** to work on the same test. Edits stay in the current tab until you explicitly save. Review pinned steps in context and return to the original editor for approval. Graphical approvals remain inspection-only. [Switch editors and inspect past revisions](docs/manual-testing/editor-switch.md)
+
 [Version 0.3.10 release candidate and validation guide](docs/releases/v0.3.10.md)
 
 On the development branch, open **Discovery → Visual Test Builder (Experimental)**. Choose a named suite and **New Test**. Connect cards in the intended order, search inside flows and select a validation issue to locate its source. Save unfinished work and recover edits in the same browser. **Validate** checks the path and pinned dependencies. **Approve** creates a separate revision for inspection. Use Flows and New Test for executable tests. Use only synthetic, non-sensitive data. [Try the builder](docs/manual-testing/visual-builder.md) · [Manage revisions](docs/manual-testing/visual-persistence.md) · [Review and navigate a graph](docs/manual-testing/visual-review.md)

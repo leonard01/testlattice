@@ -62,6 +62,18 @@ test("visual builder keeps a reviewed two-page flow and its approved snapshot in
       return response.json();
     };
     const approved = await snapshot();
+    await test.step("4A-T01/03/09/11 signed journey switches as a read-only snapshot",async()=>{
+      await click("Graphical builder");
+      const view=page.locator("#canvas-editor");
+      await expect(view).toContainText(stored.id);
+      await expect(view.locator(".vb-node")).toHaveCount(7);
+      await view.locator('.vb-node[data-kind="Action"]').first().click();
+      await expect(view.locator("#vb-properties")).toContainText("Sandbox project");
+      await expect(view.getByRole("button",{name:"Edit fields"})).toHaveCount(0);
+      await click("Standard editor");
+      await expect(view).not.toBeVisible();
+      expect(await snapshot()).toEqual(approved);
+    });
     await click("Discovery");
     await click(builder);
     await page.getByLabel("Active test suite", { exact: true }).selectOption(suite);
