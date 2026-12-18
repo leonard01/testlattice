@@ -641,6 +641,7 @@ function draw(layout = false) {
     vb("candidates").replaceChildren();
   }
   vb("connect").hidden = !draft || hasBranches();
+  vb("verify").hidden = !draft && !(standardCanvas && standardCanvas.data===definition);
   vb("standard").hidden = !!standardCanvas || (!draft && !blocks[0]?.fileId);
   vb("empty").hidden = !!nodes.length;
   vb("path").dataset.error = String(!!problem);
@@ -810,6 +811,7 @@ initPersistence();
 initReview();
 initTools();
 initSwitching();
+initVerification();
 document.addEventListener("open-visual-builder", refresh);
 document.addEventListener("flow-suite-context", () => {
   if (suite !== activeSuiteId && !document.getElementById("visual-builder").hidden) refresh();

@@ -14,6 +14,7 @@ const linkError = edge => inspectGraph(graphKeys(), [...links, edge]).error;
 const placement = () => insertBefore ?? (vb("detached").checked || !graph.complete ? null : "end");
 
 function clearGraph() {
+  visualVerifySession = undefined;
   branchInsertion = undefined;
   links = [];
   pageSet = graph = chosenEdge = connecting = linkDrag = undefined;

@@ -7,6 +7,8 @@ import { join, resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID, createHash } from "node:crypto";
 import { executionNodes, prepareExecution } from "./visual-execution.js";
+import { createVerificationSessions } from "./verification-session.js";
+import type { Sources } from "./visual-compiler.js";
 import { createVisualStorage } from "./visual-storage.js";
 import { loadLayout, saveLayout } from "./standard-layout.js";
 import { previousFiles, readPrevious, retainPrevious } from "./standard-revisions.js";
@@ -306,7 +308,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
   const [builder, ...modules] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-graph.js",
     "conditional-graph.js", "condition-editor.js", "visual-conditional.js", "conditional-outline.js", "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-diagnostics.js",
-    "visual-review.js", "visual-tools.js", "editor-adapter.js", "editor-switch.js", "visual-execution.js", "visual-builder.js"]
+    "visual-review.js", "visual-tools.js", "editor-adapter.js", "editor-switch.js", "visual-execution.js", "verification.js", "visual-builder.js"]
     .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
   const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
     .replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript)
@@ -1014,7 +1016,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       credentialFlowsExcluded:choices.some(page => page.credentialFlowsExcluded)};
   }
 
-  const visual = createVisualStorage(savedDir, async suiteId => ({
+  const visualSources=async (suiteId:string):Promise<Sources> => ({
     verifyDestination:(payload,proof)=>savedFlowTests.verifyVisual("destination",payload,proof),
     ...await visualChoices(suiteId), targets:manualFlows.draftTargets, recall:discoveryElements.recall,
     foreignPages:new Set((await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(),null)).pages
@@ -1025,7 +1027,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const {flow, continuation} = await components.resolve(ref.component,true);
       return {pages:[flow,...continuation]};
     },
-  }), (name,url,id)=>assertUniqueName(name,url,undefined,undefined,id),savedFlowTests,async ({definition,bindings},ms)=>{
+  });
+  const visual = createVisualStorage(savedDir,visualSources, (name,url,id)=>assertUniqueName(name,url,undefined,undefined,id),savedFlowTests,async ({definition,bindings},ms)=>{
     const [click,boundary]=bindings as [{target:import("./discovery-flow-run-policy.js").FlowTarget},
       {transition:import("./runner.js").ReviewedFlowTransition}];
     const transition=boundary.transition;
@@ -1033,6 +1036,18 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       suppliedBrowser,ms,{transitions:[transition]});
     return report.status==="passed" && report.steps.at(-1)?.transition?.actualUrl===transition.destination;
   });
+
+  const verification=createVerificationSessions({graphical:visualSources,flow:savedFlowTests.forVerification},
+    suppliedBrowser,id=>{
+      if (activeRun || activePreflight || activeDeletion || flowVerificationRunning || transferring)
+        throw new VisualIssue("Finish the active operation before verifying a draft.");
+      const owner="verify:"+id;
+      activeRun=owner;
+      flowVerificationRunning=true;
+      return ()=>{
+        if (activeRun===owner) {activeRun=null;flowVerificationRunning=false;}
+      };
+    });
 
   async function writeNewApproved(sourceUrl: string | undefined, record: (id: string) => unknown) {
     const id = "reviewed-" + Date.now() + "-" + randomUUID().slice(0, 8) + ".json";
@@ -1565,8 +1580,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve|inspect)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft|removeDraft)$/.exec(path)?.[1];
+      const verifyAction=/^\/api\/verification\/(plan|start|list|cancel|clear)$/.exec(path)?.[1];
       const visualAction = /^\/api\/visual-drafts\/(save|open|restore|delete|validate|approve|steps|destination)$/.exec(path)?.[1];
-      if (req.method !== "POST" || (!layoutPath && !visualAction && !transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/run/cancel", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
+      if (req.method !== "POST" || (!verifyAction && !layoutPath && !visualAction && !transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/run/cancel", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
       }
@@ -1581,9 +1597,20 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       let body: unknown;
       try {
-        body = await readJSON(req,visualAction ? 2*1024*1024 : transferAction==="preview" || transferAction==="select" || transferAction==="import" ? 16*1024*1024 : MAX_BODY_BYTES);
+        body = await readJSON(req,verifyAction || visualAction ? 2*1024*1024 : transferAction==="preview" || transferAction==="select" || transferAction==="import" ? 16*1024*1024 : MAX_BODY_BYTES);
       } catch (error) {
         json(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+      if (verifyAction) {
+        res.setHeader("Cache-Control","no-store");
+        try {
+          const result=await serializePersistence(()=>verification.handle(verifyAction,body));
+          json(res,verifyAction==="start"?202:200,result);
+        } catch(error) {
+          json(res,409,{error:error instanceof VisualIssue ? error.message :
+            "Incomplete or blocked scope. Check the working steps, navigation, credentials and current source revisions."});
+        }
         return;
       }
       if(layoutPath) {
@@ -3396,6 +3423,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   });
   reviewServer.on("close",()=>{void guidedDiscovery.close();});
   reviewServer.once("close", () => previews.clear());
+  reviewServer.once("close",verification.close);
   return reviewServer;
 }
 

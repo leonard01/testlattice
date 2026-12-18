@@ -71,6 +71,23 @@
     .execution-view {width:min(940px,94vw);max-height:90vh;overflow:auto;overflow-wrap:anywhere;color:inherit;background:var(--ui-background)}
     .result-map {position:relative;overflow:auto;height:228px;margin:12px auto;background:radial-gradient(#8885 1px,transparent 1px) 0 0/16px 16px}
     .result-map button {position:absolute;width:208px;height:82px;border:2px solid;white-space:pre-line;overflow:hidden;text-align:left}
+    .verify-panel { max-width:860px; border:1px solid var(--ui-border); border-radius:16px; padding:22px; }
+    .verify-panel > h2 { display:inline-block; margin:0 18px 12px 0; }
+    .verify-panel > button:first-of-type { float:right; margin:0 0 10px 14px; }
+    .verify-panel > p { clear:both; }
+    .verify-panel section:empty { display:none; }
+    .verify-panel details summary { overflow-wrap:anywhere; }
+    .verify-panel .verify-tools { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin:12px 0; }
+    .verify-tools label { flex:1 1 200px; min-width:0; }
+    .verify-tools select { width:100%; display:block; margin-top:5px; }
+    .verify-panel .verify-status { padding:12px; border-left:4px solid var(--ui-primary); background:var(--ui-accent-surface); }
+    .verify-panel [data-state="passed"] { border-left-color:var(--ui-success); }
+    .verify-panel [data-state="ERROR"], .verify-panel [data-state="execution-error"],
+      .verify-panel [data-state="assertion-failed"] { border-left-color:var(--ui-danger); }
+    .verify-panel .verify-warn { border-left:4px solid var(--ui-warning); padding:8px 12px; }
+    .verify-panel ol { padding-left:24px; }
+    .verify-panel li { padding:4px 0; }
+    .verify-panel pre { font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
     .execution-view details {border-left:3px solid var(--ui-muted);margin:10px 0;padding:8px 12px}
     .execution-view summary {cursor:pointer;font-weight:600}
     .execution-view select {max-width:100%}
@@ -184,6 +201,7 @@
   <dialog class="editor-switch" id="vb-standard-view" aria-labelledby="vb-standard-heading">
     <div class="switch-bar">
       <h2 id="vb-standard-heading">Standard editor</h2>
+      <button type="button" id="vb-verify-standard">Verify</button>
       <button type="button" id="vb-back">Graphical builder</button>
     </div>
     <p id="vb-origin" class="muted"></p>
@@ -197,6 +215,7 @@
     <button class="secondary" id="vb-toggle" aria-controls="vb-library" aria-expanded="true">Library</button>
     <strong id="vb-title">Test canvas</strong>
     <button class="secondary" id="vb-standard" type="button" hidden>Standard editor</button>
+    <button id="vb-verify" hidden>Verify</button>
     <button class="secondary" id="vb-details" hidden>Test details</button>
     <button class="secondary" id="vb-layout">Auto layout</button>
     <button class="secondary" id="vb-fit">Fit view</button>
