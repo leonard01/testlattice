@@ -2245,10 +2245,6 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             }
             const siteUrl = input.siteUrl;
             await serializePersistence(async () => {
-              const snapshot = await testSuites.list();
-              if (snapshot.suites.some(suite => suite.kind === "named" && suite.tests.some(t => t.siteUrl === siteUrl))) {
-                throw new TestSuiteStoreError(409, "This website has approved tests in named suites. Manage their membership in Test Management.");
-              }
               const folder = websiteDirectory(savedDir, siteUrl);
               const matching = (await listSavedFiles(savedDir))
                 .filter((entry) => dirname(entry.path) === folder);
@@ -2262,6 +2258,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
                     websiteOrigin(definition.sourceUrl) !== siteUrl) {
                   throw new Error("Website suite contains scripts with mismatched metadata");
                 }
+              }
+              // Immutable files cannot be deleted even by changing suite
+              // membership. Report that restriction before a movable membership.
+              const snapshot = await testSuites.list();
+              if (snapshot.suites.some(suite => suite.kind === "named" && suite.tests.some(t => t.siteUrl === siteUrl))) {
+                throw new TestSuiteStoreError(409, "This website has approved tests in named suites. Manage their membership in Test Management.");
               }
               for (const entry of matching) await unlink(entry.path);
               await rmdir(folder).catch(() => {});
