@@ -166,7 +166,11 @@ async function executeTest(
   const progress = (event:RunProgress)=>(textCapture?.progress ?? options.progress)?.(
     program ? {...event,decisions:decisions.slice()} : event);
   const manualText = (id:string) => !approved || approved.newText.has(id) || textCapture?.findSteps?.has(id);
-  const cancel = () => { void context?.close().catch(() => {}); };
+  // Playwright may return immediately from a second close while the first
+  // close is still pending. Keep the execution lock until teardown finishes.
+  let closing:Promise<void>|undefined;
+  const closeContext = () => closing ??= context?.close();
+  const cancel = () => { void closeContext()?.catch(() => {}); };
   try {
     signal?.throwIfAborted();
     const definition = verifying ? verificationSchema.parse(input) : discovery && !approved ? parseDiscoveryRunDefinition(input) : parseTestDefinition(input);
@@ -224,7 +228,6 @@ async function executeTest(
     browser =
       suppliedBrowser ?? (await chromium.launch({ headless: !options.headed }));
     context = await browser.newContext({ serviceWorkers: "block", ...((discovery || verifying) && { acceptDownloads: false }) });
-    signal?.addEventListener("abort", cancel, { once: true });
     signal?.throwIfAborted();
     context.setDefaultTimeout(timeout);
     context.setDefaultNavigationTimeout(timeout);
@@ -233,7 +236,12 @@ async function executeTest(
       await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
       tracing = true;
     }
+    // Do not close a context underneath newPage(). An abort during setup
+    // must still stop before any navigation or other application contact.
+    signal?.throwIfAborted();
     page = await context.newPage();
+    signal?.addEventListener("abort", cancel, { once: true });
+    signal?.throwIfAborted();
     const startupTimeout = Math.max(30_000, timeout);
     if (discovery) flowPage = await restrictFlowPage(context, page, base.href, startupTimeout);
     report.status = "passed";
@@ -913,7 +921,11 @@ async function executeTest(
       await flowPage?.settle();
       const events = await flowPage?.windowEvidence();
       if (events?.length) report.windowEvents = events;
-      await context?.close();
+    } catch (error) {
+      report.evidenceErrors.push(`Window evidence: ${message(error)}`);
+    }
+    try {
+      await closeContext();
     } catch (error) {
       report.evidenceErrors.push(`Context cleanup: ${message(error)}`);
     }
