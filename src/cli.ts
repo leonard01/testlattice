@@ -1,8 +1,6 @@
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { resolve, join, dirname, basename } from "node:path";
 import { parseArgs } from "node:util";
-import { runTest } from "./runner.js";
-import { generatePlaywrightSpec } from "./export.js";
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -24,6 +22,7 @@ async function main() {
     // CLI export accepts a validated definition; the review UI download is
     // restricted to already-approved saved cases.
     const input = JSON.parse(await readFile(positionals[1], "utf8")) as unknown;
+    const { generatePlaywrightSpec } = await import("./export.js");
     const source = generatePlaywrightSpec(input, {
       baseURL: values["base-url"]!,
       timeoutMs: Number(values.timeout),
@@ -72,6 +71,8 @@ async function main() {
     process.exitCode = 2;
     return;
   }
+  // Report unreadable input without paying the browser module startup cost.
+  const { runTest } = await import("./runner.js");
   const report = await runTest(input, {
     baseURL: values["base-url"]!,
     outputDir,
