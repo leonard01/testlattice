@@ -51,12 +51,12 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
   // Called under the review server persistence lock. No second mutable index:
   // publishing the reviewed file advances the head and consumes its draft.
   async function readApproved(input:unknown,fileId:string,location:string) {
-    const raw=input as VisualApproved;
+    const raw=input as {schemaVersion?:unknown;graph?:{schemaVersion?:unknown};definition?:{schemaVersion?:unknown};signature?:unknown};
     const conditional=raw?.graph?.schemaVersion===2;
     if (conditional) {
       const {signature,...payload}=raw;
-      check(Number(raw.schemaVersion)===2 && raw.schemaVersion===raw.definition?.schemaVersion &&
-        typeof raw.schemaVersion==="number" && signature && await security?.verifyVisual("approval",payload,signature),
+      check(raw.schemaVersion===2 && raw.definition?.schemaVersion===2 &&
+        typeof signature==="string" && await security?.verifyVisual("approval",payload,signature),
         "Cannot verify the conditional program.");
     }
     const item = approved.parse(conditional ? {...raw,schemaVersion:1,definition:{...raw.definition,schemaVersion:1}} : raw);

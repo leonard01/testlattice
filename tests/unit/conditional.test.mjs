@@ -105,7 +105,7 @@ test("G5-T18–21 validate arms, convergence, structure, limits and non-exponent
   g.blocks[0].condition=and(and(and(and(url))));
   assert.ok(!visualGraph.safeParse(g).success);
   g.blocks[0].condition=or(and(...Array(6).fill(url)),and(...Array(5).fill(url)));
-  await assert.rejects(compile(g),/ten observations/);
+  assert.ok(!visualGraph.safeParse(g).success);
   for (const timeoutMs of [0,1000,3000,5000,10000]) assert.equal(conditionProblem({page,timeoutMs,condition:and(url)}),"");
   assert.ok(conditionProblem({page,timeoutMs:1000,condition:and()}));
   assert.ok(!visualGraph.safeParse({...program(1),schemaVersion:1}).success);

@@ -41,6 +41,9 @@ function group(depth:number):z.ZodType<Group> {
   const child = depth===3 ? leaf : z.union([leaf,group(depth+1)]);
   return z.object({op:z.enum(["AND","OR"]),children:z.array(child).max(10)}).strict();
 }
+function leafCount(node:Group|ConditionLeaf):number {
+  return "children" in node ? node.children.reduce((sum,c)=>sum+leafCount(c),0) : 1;
+}
 const block = z.object({
   key, kind: z.enum(["Reusable flow", "Action", "Verification", "Page transition","IF","Join"]),
   join:key.optional(), condition:group(1).optional(),
@@ -61,7 +64,7 @@ export const visualGraph = z.object({
   grouping:z.boolean(), expanded:z.array(key).max(500), closedVisits:z.array(card).max(10000),
   moved:z.array(z.tuple([card, z.object({ x:coordinate, y:coordinate }).strict()])).max(10000),
 }).strict().refine(graph => !sensitiveDraft(graph) &&
-  graph.blocks.every(b=>b.kind==="IF" || (!b.join && !b.condition)) &&
+  graph.blocks.every(b=>b.kind==="IF" ? b.condition && leafCount(b.condition)<=10 : !b.join && !b.condition) &&
   (graph.schemaVersion===2 ? graph.blocks.some(b=>b.kind==="IF") && !graph.grouping :
     graph.links.length<=501 && graph.links.every(e=>!e.arm) && graph.blocks.every(b=>b.kind!=="IF" && b.kind!=="Join")));
 export type Graph = z.infer<typeof visualGraph>;

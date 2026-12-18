@@ -9,6 +9,9 @@ export const palette = ["Action", "Verification", "Reusable flow", "Page transit
 // in a graph. Pattern checks cannot classify arbitrary free text.
 export function sensitiveDraft(graph) {
   const unsafe = /(?:https?:\/\/[^/\s"]*@|(?:password|passcode|pwd|api[_-]?key|secret|authorization|cookie|token|session[_-]?id|otp)["']?\s*(?:=|:|%3d)|\bbearer\s+\S+|\bbasic\s+[a-z0-9+/]{12,}={0,2}|REPLACE_WITH_YOUR_(?:USERNAME|PASSWORD)|-----BEGIN [^"]*PRIVATE KEY)/i;
+  const sensitiveCondition = node => node?.children ? node.children.some(sensitiveCondition) :
+    !!node?.target && /password|passcode|one.time.code|user.?name|login|token|credential|secret/i.test(node.target.name);
+  if (graph.blocks.some(b=>b.condition && sensitiveCondition(b.condition))) return true;
   return unsafe.test(JSON.stringify(graph).replaceAll('\\"','"')) || graph.blocks.some(b =>
     b.value !== undefined && /\b(user[\s_-]?name|login|pass[\s_-]?(word|code)|pwd|otp|verification[\s_-]?code|auth[\s_-]?token|secret)\b/i.test(
       [b.description, b.target?.name, b.target?.type, b.action].join(" ")));

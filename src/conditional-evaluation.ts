@@ -126,13 +126,19 @@ export function observeCondition(page:Page,gate:Gate,check:()=>Promise<void>):Ob
     requireObservation(probe,"Missing observation binding.");
     // Native CSS lookup has no Playwright actionability or implicit locator waits.
     const amount=await page.evaluate(css=>document.querySelectorAll(css).length,probe.selector);
-    if (type==="count") return amount;
+    if (type==="count") {
+      await check();
+      return amount;
+    }
     const existence=type==="exists" || type==="not exists", visibility=type==="visible" || type==="not visible";
-    if (!amount && (existence || visibility)) return false;
+    if (!amount && (existence || visibility)) {
+      await check();
+      return false;
+    }
     requireObservation(amount===1,amount?"Ambiguous saved element.":"Required element is missing.");
     const handle=await page.evaluateHandle(css=>document.querySelector(css)!,probe.selector);
     try {
-      requireObservation(await readPinnedDiscoveryIdentity(page,handle,gate.page,probe.identity,probe.source)===probe.identity,
+      requireObservation(probe.identity && await readPinnedDiscoveryIdentity(page,handle,gate.page,probe.identity,probe.source)===probe.identity,
         "Saved element identity changed.");
       const value=await handle.evaluate((el,{type,selector})=>{
         if (!(el instanceof HTMLElement) || !el.isConnected || document.querySelectorAll(selector).length!==1 ||

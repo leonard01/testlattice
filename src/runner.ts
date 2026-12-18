@@ -475,7 +475,7 @@ async function executeTest(
           }
           // A saved exact link can end the flow without an authored boundary.
           // Continuing on another page still requires a reviewed transition.
-          const terminalLinkFingerprint = index === definition.steps.length - 1 &&
+          const terminalLinkFingerprint = !program?.gates.some(g=>g.offset>index) && index === definition.steps.length - 1 &&
               !transition && action.kind === "click" && flowTarget?.type === "link"
             ? flowTarget.linkDestinationFingerprint : undefined;
           if (flowPage && (!approved || flowTarget)) {
