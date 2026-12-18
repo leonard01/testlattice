@@ -84,6 +84,16 @@
     #vb-inspection, #vb-review-update { width:min(740px,90vw); background:var(--ui-background); color:inherit; }
     #vb-definition, #vb-comparison { white-space:pre-wrap; overflow-wrap:anywhere; max-height:55vh; overflow:auto; }
     #visual-builder .vb-insert { position:absolute; z-index:2; min-height:26px; width:26px; height:26px; padding:0; font-size:18px; line-height:1; border-radius:50%; transform:translate(-50%,-50%); }
+    #visual-builder .vb-insert[data-arm] { width:86px; font-size:14px; font-weight:700; border-radius:16px; border:2px solid var(--ui-primary); }
+    #visual-builder .vb-insert[data-arm=TRUE] { border-color:var(--ui-success); }
+    #visual-builder .vb-node[data-kind=IF] { border:2px solid var(--ui-primary); background:var(--ui-accent-surface); }
+    #visual-builder .vb-node[data-kind=Join] { border-radius:28px; border:2px solid var(--ui-muted); }
+    .branch-tree, .branch-tree details, #vb-properties .condition-group {
+      min-width:0; overflow-wrap:anywhere; padding:5px 0 5px 10px; margin:6px 0; border-left:2px solid var(--ui-border); }
+    .branch-tree summary { cursor:pointer; font-weight:600; padding:5px; }
+    .branch-tree [data-outcome=passed] { border-color:var(--ui-success); }
+    .branch-tree [data-outcome=ERROR] { border-color:var(--ui-danger); }
+    @media(max-width:600px) { .branch-tree details { padding-left:5px; } }
     #visual-builder .vb-insert[aria-pressed=true] { color:var(--ui-on-primary); background:var(--ui-primary); }
     #vb-properties .vb-tools { display:flex; gap:4px; flex-wrap:wrap; padding:8px 0; border-top:1px solid var(--ui-border); }
     #vb-properties .vb-delete { color:var(--ui-danger); }

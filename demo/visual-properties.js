@@ -51,6 +51,7 @@ function loadTargets(page) {
     for (const block of blocks) if (block.page === page && !block.view) updateCard(block,false);
     queueReview();
     vb("target")?.populate();
+    if (currentBlock(selected)?.kind==="IF" && currentBlock(selected).page===page) select(selected);
     if (draft && !graph.complete && !busy) {
       refreshCandidates();
       showCandidates();

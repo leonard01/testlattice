@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { branchPlan } from "../demo/conditional-graph.js";
 import { inspectGraph } from "../demo/visual-graph.js";
 import { sensitiveDraft } from "../demo/visual-model.js";
 import { canonicalDiscoveryPageURL } from "./discovery-element-store.js";
@@ -29,8 +30,20 @@ const reference = z.object({
 const target = z.object({
   id, page, name: label, type: label, revision, targetIdentity: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
+const leaf = z.object({
+  type:z.enum(["exists","not exists","visible","not visible","text equals","text contains","text excludes",
+    "URL matches","count","enabled","disabled","checked","unchecked","input value"]),
+  target:target.optional(), expected:label.optional(), compare:z.enum(["=","!=","<","<=",">",">="]).optional(),
+}).strict();
+export type ConditionLeaf = z.infer<typeof leaf>;
+export type Group = {op:"AND"|"OR";children:(Group|ConditionLeaf)[]};
+function group(depth:number):z.ZodType<Group> {
+  const child = depth===3 ? leaf : z.union([leaf,group(depth+1)]);
+  return z.object({op:z.enum(["AND","OR"]),children:z.array(child).max(10)}).strict();
+}
 const block = z.object({
-  key, kind: z.enum(["Reusable flow", "Action", "Verification", "Page transition"]),
+  key, kind: z.enum(["Reusable flow", "Action", "Verification", "Page transition","IF","Join"]),
+  join:key.optional(), condition:group(1).optional(),
   page: page.optional(), description: field.optional(), reference: reference.optional(), target: target.optional(),
   action: z.enum(["fill","click","clear","select-option","select-radio","enter-number","set-slider",
     "set-date","set-time","set-color","check","uncheck","turn-on","turn-off","expand","collapse","attach-demo-file"]).optional(),
@@ -43,18 +56,21 @@ const block = z.object({
 const coordinate = z.number().finite().min(-1e7).max(1e7);
 const card = z.string().min(1).max(2000);
 export const visualGraph = z.object({
-  schemaVersion:z.literal(1), suiteId:id, name:label.min(1), description:field, page:page.optional(),
-  blocks:z.array(block).max(500), links:z.array(z.object({ from:endpoint, to:endpoint }).strict()).max(501),
+  schemaVersion:z.union([z.literal(1),z.literal(2)]), suiteId:id, name:label.min(1), description:field, page:page.optional(),
+  blocks:z.array(block).max(500), links:z.array(z.object({ from:endpoint, to:endpoint, arm:z.enum(["TRUE","FALSE"]).optional() }).strict()).max(751),
   grouping:z.boolean(), expanded:z.array(key).max(500), closedVisits:z.array(card).max(10000),
   moved:z.array(z.tuple([card, z.object({ x:coordinate, y:coordinate }).strict()])).max(10000),
-}).strict().refine(graph => !sensitiveDraft(graph));
+}).strict().refine(graph => !sensitiveDraft(graph) &&
+  graph.blocks.every(b=>b.kind==="IF" || (!b.join && !b.condition)) &&
+  (graph.schemaVersion===2 ? graph.blocks.some(b=>b.kind==="IF") && !graph.grouping :
+    graph.links.length<=501 && graph.links.every(e=>!e.arm) && graph.blocks.every(b=>b.kind!=="IF" && b.kind!=="Join")));
 export type Graph = z.infer<typeof visualGraph>;
 export type Block = Graph["blocks"][number];
 export type Pin = z.infer<typeof reference>;
 
 export function orderedBlocks(graph: Graph) {
   const byKey = new Map(graph.blocks.map(b => [b.key, b]));
-  const path = inspectGraph(graph.blocks.map(b => b.key), graph.links);
+  const path = graph.schemaVersion===2 ? branchPlan(graph.blocks,graph.links) : inspectGraph(graph.blocks.map(b => b.key), graph.links);
   if (path.error) throw new VisualIssue(path.error,[{severity:"error",code:"path.invalid",message:path.error}]);
   return path.complete ? path.order.slice(1,-1).map(key => byKey.get(key)!) : undefined;
 }

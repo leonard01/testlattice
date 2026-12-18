@@ -7,7 +7,7 @@ const fingerprint = data => JSON.stringify(data, (_, value) => value && typeof v
 
 function authoredGraph() {
   const {name, description, suiteId, page} = draft;
-  return {schemaVersion:1,name,description,suiteId,page,links,grouping,expanded:[...expanded],
+  return {schemaVersion:hasBranches()?2:1,name,description,suiteId,page,links,grouping,expanded:[...expanded],
     closedVisits:[...closedVisits],moved:[...moved],blocks:blocks.map(({view, approved, target, ...item}) => {
       if (!target) return item;
       const {id,page,name,type,revision,targetIdentity} = target;
@@ -145,11 +145,12 @@ async function restoreGraph(data, record, saved) {
   const restored = [];
   for (const b of data.blocks) {
     const block = {...b};
-    if (b.target) {
+    if (b.target || b.kind==="IF" && b.page) {
       if (!targets.has(b.page)) {
         const params = new URLSearchParams({suiteId:suite,url:b.page});
         targets.set(b.page,await requestJSON("/api/test-suites/targets?"+params).catch(() => null));
       }
+      if (!b.target) { restored.push(block); continue; }
       const catalogue = targets.get(b.page);
       const current = catalogue?.elements.find(t => t.id === b.target.id);
       block.target = {actions:[],selector:"",...b.target};
@@ -217,7 +218,7 @@ function showRecoveries() {
       const raw = localStorage.getItem(key);
       try {
         const {version,record,graph,updated} = JSON.parse(raw);
-        if (version !== 1 || graph.schemaVersion !== 1 || graph.suiteId !== suite || !Number.isFinite(updated) ||
+        if (version !== 1 || ![1,2].includes(graph.schemaVersion) || graph.suiteId !== suite || !Number.isFinite(updated) ||
           !Array.isArray(graph.blocks) || sensitiveDraft(graph)) throw Error();
         const latest = record && records.find(r => r.testId === record.testId);
         const conflict = record && (!latest || (record.stamp || record.fileId) !== (latest.stamp || latest.fileId));

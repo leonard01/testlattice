@@ -26,7 +26,7 @@ function updateMatches() {
         [{id:b.key,title:draftTitle(b),kind:b.kind,page:b.page,destination:b.destination}];
       for (const row of rows) {
         const child = row.id !== b.key;
-        const fields = [row.title,row.kind,row.page,row.destination,row.source?.element,row.source?.action,
+        const fields = [row.id,row.title,row.kind,row.page,row.destination,row.source?.element,row.source?.action,
           !child && b.target?.name,!child && b.reference?.name,!child && b.action,!child && b.assertion];
         if (fields.some(f=>typeof f === "string" && f.toLowerCase().includes(query))) matches.push({id:row.id,child});
       }
@@ -47,6 +47,7 @@ function showMatchCount() {
 function revealNode(id,edge) {
   const owner = id.split("/")[0];
   if (owner !== "start" && !currentBlock(owner)) return;
+  if (hasBranches()) for (const step of graph.ancestors.get(owner) ?? []) closedVisits.delete(step.id);
   const priorScale = scale;
   selected = id;
   if (id !== owner) expanded.add(owner);

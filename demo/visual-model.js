@@ -66,6 +66,8 @@ export function interaction(block) {
 }
 
 export function draftTitle(block) {
+  if (block.kind === "IF") return conditionSummary(block.condition);
+  if (block.kind === "Join") return "Common continuation";
   if (block.description) return block.description;
   if (block.view) return block.view.flowSource.name;
   if (block.kind === "Action" && block.target)

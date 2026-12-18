@@ -14,6 +14,7 @@ const linkError = edge => inspectGraph(graphKeys(), [...links, edge]).error;
 const placement = () => insertBefore ?? (vb("detached").checked || !graph.complete ? null : "end");
 
 function clearGraph() {
+  branchInsertion = undefined;
   links = [];
   pageSet = graph = chosenEdge = connecting = linkDrag = undefined;
   closedVisits.clear();
@@ -23,13 +24,16 @@ function clearGraph() {
 }
 
 function localProblem(block) {
+  if (block.kind==="IF") return conditionProblem(block,catalogues.get(block.page));
+  if (block.kind==="Join") return "";
   return block.kind === "Page transition" ? transitionProblem(block, predecessor(block.key)) :
     draftProblem(block, catalogues.get(block.page), predecessor(block.key), hasFollowingStep(block.key));
 }
 
 function visibleDraft() {
-  graph = inspectGraph(graphKeys(), links);
+  graph = hasBranches() ? branchPlan(blocks,links) : inspectGraph(graphKeys(), links);
   items = new Map([["start", { kind: "Start", page: draft.page }], ...blocks.map(b => [b.key, b]), ["end", { kind: "End" }]]);
+  if (hasBranches()) return branchProjection();
   const available = draftPages();
   const issues = pageIssues(graph, items, available);
   const shown = [], arrows = [];
@@ -262,7 +266,7 @@ function cancelConnection() {
 function drawPorts(reposition = false) {
   if (!reposition) vb("ports").replaceChildren();
   vb("proposals").replaceChildren();
-  if (!draft) return;
+  if (!draft || hasBranches()) return;
   const first = new Map(), last = new Map();
   for (const node of nodes) {
     if (!first.has(node.owner)) first.set(node.owner, node.id);

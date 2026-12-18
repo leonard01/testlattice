@@ -53,7 +53,7 @@ function refreshReview() {
     const stale = !!b.reference && (!b.view || !library.some(item => item.flow && samePin(b.reference,item.flow)));
     const problem = stale ? "" : localProblem(b);
     const flow = b.kind === "Reusable flow", children = b.view?.flowSource?.steps;
-    const steps = flow ? children?.length : b.mode === "interaction" ? 0 : 1;
+    const steps = ["IF","Join"].includes(b.kind) ? 0 : flow ? children?.length : b.mode === "interaction" ? 0 : 1;
     const assertions = flow ? b.view?.definition.steps.filter(s => s.action.kind.startsWith("assert-")).length :
       Number(b.kind === "Verification" && !!b.assertion);
     const pages = children?.flatMap(s => [s.pageUrl,s.destinationUrl].filter(Boolean)) || [];
@@ -65,7 +65,7 @@ function refreshReview() {
     unknown ||= steps == null || stale;
     return {key:b.key, entry, exit, steps, assertions, pages, stale, problem, code:problemCode(b,problem), xpath:b.by === "xpath"};
   });
-  liveIssues = diagnoseVisual(rows,graph,draft.page,available);
+  liveIssues = hasBranches() ? branchIssues(rows) : diagnoseVisual(rows,graph,draft.page,available);
   const unresolved = !graph.complete || unknown || rows.some(r => r.problem || !r.entry || !r.exit);
   const count = (n,label) => n + " " + label + (n === 1 ? "" : "s");
   vb("stats").textContent = count(blocks.length,"node") + " · " + (knownSteps ? count(knownSteps,"canonical step") :
@@ -102,7 +102,7 @@ async function validateTest() {
     if (!response.ok || !payload.ticket || !payload.definition || !Array.isArray(checkedIssues) ||
         checkedIssues.some(i => i.severity === "error")) throw Error(payload.error || "Check the validation results.");
     validation = payload;
-    knownSteps = payload.definition.steps.length;
+    knownSteps = payload.definition.stepCount ?? payload.definition.steps.length;
     if (payload.review) vb("validation").open = true;
     expiryTimer = setTimeout(() => {
       if (epoch !== checkEpoch) return;
@@ -132,7 +132,7 @@ async function validateTest() {
 function showIdeas(verified,unknown) {
   const panel = vb("ideas");
   panel.replaceChildren();
-  if (!vb("advice").checked || !graph.complete || !blocks.length || unknown) return;
+  if (hasBranches() || !vb("advice").checked || !graph.complete || !blocks.length || unknown) return;
   const tail = currentBlock(graph.prior.get("end"));
   const page = pagesOf(tail).exit;
   if (!page || !draftPages().has(page)) return;

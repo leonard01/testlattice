@@ -18,7 +18,13 @@ function snapshot() {
 function updateTools() {
   vb("undo").disabled = !history.canUndo;
   vb("redo").disabled = !history.canRedo;
-  vb("paste").disabled = !clipboard;
+  vb("paste").disabled = !clipboard || hasBranches();
+  if (branchInsertion && !links.includes(branchInsertion)) branchInsertion = undefined;
+  if (branchInsertion) {
+    vb("cancel-insert").hidden = false;
+    vb("insertion").textContent = "Insert after "+branchInsertion.from+" "+(branchInsertion.arm || "");
+    return;
+  }
   vb("cancel-insert").hidden = !insertBefore;
   vb("insertion").textContent = insertBefore ? insertBefore === "end" ? "Insert before End" :
     "Insert before " + nameFor(insertBefore) : placement() ? "Add at end" : "Add unconnected";
@@ -103,6 +109,7 @@ vb("form").onsubmit = event => {
 function insertBlock(block, before = placement()) {
   if (!draft) return;
   if (blocks.length >= 500) return status("Draft limit reached. Split the test before adding more nodes.",true);
+  if (hasBranches() || block.kind==="IF") return insertConditional(block,before);
   if (before && !graph.prior.has(before)) return status("Choose an existing arrow or add unconnected.", true);
   remember();
   status("");
@@ -123,7 +130,13 @@ for (const kind of palette) {
   vb("palette").append(add);
 }
 
+const addIf = button("+ IF",()=>insertBlock({key:newKey(),kind:"IF",join:newKey(),
+  condition:{op:"AND",children:[{type:"exists"}]},timeoutMs:0}));
+addIf.setAttribute("aria-label","Add IF");
+vb("palette").append(addIf);
+
 function pickInsertion(key) {
+  branchInsertion = undefined;
   insertBefore = key;
   updateTools();
   for (const plus of vb("inserts").children) plus.setAttribute("aria-pressed", String(plus.dataset.before === key));
@@ -143,6 +156,7 @@ function editBlock(key, changes) {
 function manage(operation) {
   if (!draft) return;
   const block = currentBlock(selected);
+  if (hasBranches()) return operation==="delete" && deleteConditional(block);
   if (operation === "paste" && clipboard) {
     const before = insertBefore ?? (vb("detached").checked ? null : graph.next.get(selected) ?? placement());
     insertBlock({ ...clipboard, key: newKey() }, before);
@@ -418,9 +432,11 @@ const help = {
 
 function editingControls(node, panel) {
   const { block } = node;
+  if (["IF","Join"].includes(block.kind)) return branchProperties(block,panel);
   configuration(node, panel);
   const tools = make("div", null, "vb-tools");
   for (const [id, text] of [["earlier", "Move earlier"], ["later", "Move later"], ["copy", "Copy"], ["duplicate", "Duplicate"], ["delete", "Delete node"]]) {
+    if (hasBranches() && id!=="delete") continue;
     const control = button(text, () => manage(id));
     control.disabled = id === "earlier" && !predecessor(node.id) || id === "later" && !currentBlock(graph.next.get(node.id));
     if (id === "delete") control.classList.add("vb-delete");
@@ -519,7 +535,7 @@ function properties(node) {
       draw(true);
     }));
   }
-  if (draft && items.has(node.id)) {
+  if (draft && !hasBranches() && items.has(node.id)) {
     const from = graph.prior.get(node.id), to = graph.next.get(node.id);
     if (from) panel.append(button("Disconnect incoming arrow", () => cutLink({ from, to: node.id })));
     else if (reconnect.has(node.id) && !linkError(reconnect.get(node.id)))
@@ -555,6 +571,7 @@ function placeInsert(plus,a,b) {
 
 // A move changes geometry only. Keep the existing buttons and listeners.
 function repositionEdges() {
+  if (hasBranches()) return paintBranches();
   let insertion = 0;
   const arrows = vb("edges").children, controls = vb("inserts").children;
   edges.forEach(({from,to,edge},i)=>{
@@ -566,6 +583,7 @@ function repositionEdges() {
 }
 
 function paintEdges() {
+  if (hasBranches()) return paintBranches();
   vb("inserts").replaceChildren();
   vb("edges").replaceChildren(...edges.map(({ from, to, edge }) => {
     if (edge && !grouping) {
@@ -622,7 +640,7 @@ function draw(layout = false) {
     problem = nodes.length && pathProblem(nodes, edges);
     vb("candidates").replaceChildren();
   }
-  vb("connect").hidden = !draft;
+  vb("connect").hidden = !draft || hasBranches();
   vb("standard").hidden = !!standardCanvas || (!draft && !blocks[0]?.fileId);
   vb("empty").hidden = !!nodes.length;
   vb("path").dataset.error = String(!!problem);
@@ -637,7 +655,7 @@ function draw(layout = false) {
   }
   for (const key of ["layout", "fit", "clear", "in", "out"]) vb(key).disabled = !nodes.length;
   if (layout) {
-    const initial = autoLayout(nodes, !!draft);
+    const initial = hasBranches() ? branchLayout() : autoLayout(nodes, !!draft);
     positions = standardCanvas ? reconcileLayout(initial,standardCanvas.layout ?? positions,cardWidth,cardHeight) : initial;
     if (standardCanvas) standardCanvas.layout = undefined;
     if (!grouping) for (const node of nodes) if (moved.has(node.id)) positions.set(node.id, moved.get(node.id));
@@ -650,7 +668,7 @@ function draw(layout = false) {
     card.dataset.incomplete = String(!!node.incomplete);
     card.style.width = cardWidth + "px";
     card.style.height = cardHeight + "px";
-    const broken = draft ? !grouping && items.has(node.id) &&
+    const broken = hasBranches() ? false : draft ? !grouping && items.has(node.id) &&
       ((node.id !== "start" && !graph.prior.has(node.id)) || (node.id !== "end" && !graph.next.has(node.id))) :
       node.issue || breaks.has(node.id);
     if (node.visitLabel) card.dataset.visit = node.visitLabel;
@@ -773,7 +791,7 @@ vb("toggle").onclick = () => {
 vb("fit").onclick = fit;
 vb("layout").onclick = () => {
   if (!grouping && moved.size) { remember(); moved.clear(); }
-  positions = autoLayout(nodes,!!draft);
+  positions = hasBranches() ? branchLayout() : autoLayout(nodes,!!draft);
   for (const card of cards.children) place(card);
   repositionEdges();
   syncWorking();

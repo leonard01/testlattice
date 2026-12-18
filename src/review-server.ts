@@ -304,7 +304,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";")
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
   const [builder, ...modules] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-graph.js",
-    "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-diagnostics.js",
+    "conditional-graph.js", "condition-editor.js", "visual-conditional.js", "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-diagnostics.js",
     "visual-review.js", "visual-tools.js", "editor-adapter.js", "editor-switch.js", "visual-execution.js", "visual-builder.js"]
     .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
   const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
