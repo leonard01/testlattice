@@ -17,6 +17,17 @@ function once<T,R>(read:(value:T)=>Promise<R>) {
 
 export async function reviewVisual(graph:Graph, original:Sources, id:string, version:number) {
   const sources = {...original,targets:once(original.targets),source:once(original.source),recall:once(original.recall)};
+  if (graph.schemaVersion===2) {
+    try {
+      const result=await compileVisual(graph,sources,id,version);
+      const issues=graph.blocks.filter(b=>b.by==="xpath").map(b=>({severity:"warning" as const,node:b.key,
+        code:"locator.xpath",message:"Review the XPath on this path."}));
+      return {result,issues};
+    } catch(error) {
+      const message=error instanceof VisualIssue ? error.message : "Review all pages, conditions, bindings and steps.";
+      throw new VisualIssue(message,[{severity:"error",node:/^item-\d+/.exec(message)?.[0],code:"branch.invalid",message}]);
+    }
+  }
   const pages = new Set(sources.pages);
   const byKey = new Map(graph.blocks.map(b=>[b.key,b]));
   const path = inspectGraph([...byKey.keys()],graph.links);

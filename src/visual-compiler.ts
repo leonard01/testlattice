@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import {branchPlan,conditionProblem} from "../demo/conditional-graph.js";
+import type {Probe} from "./conditional-evaluation.js";
+import type {Group} from "./visual-graph.js";
 import { draftProblem } from "../demo/visual-model.js";
 import { transitionProblem } from "../demo/visual-graph.js";
 import { authoredStepSchema, resolveOrdinarySteps, type createManualDiscoveryFlowStore, type ResolvedManualFlow } from "./manual-discovery-flow-store.js";
@@ -60,8 +63,62 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
   const base = new URL(page), identity = { id, title:graph.name, version };
   const steps = [testStepSchema.parse({id:"start",description:"Open starting page",action:{kind:"navigate",url:page}})];
   const bindings:unknown[] = [];
+  const plan=graph.schemaVersion===2 ? branchPlan(graph.blocks,graph.links) : undefined;
+  const byKey=new Map(order.map(b=>[b.key,b]));
+  const exits=new Map([["start",{page,verified:false}]]);
+  let verified=false, offset=1;
+  function enter(key:string,index:number) {
+    // Each vertex finishes before any successor. Meet page by equality,
+    // assertion coverage by intersection, without materialising full paths.
+    if (index) {
+      verified ||= steps.slice(offset).some(s=>s.action.kind.startsWith("assert-"));
+      exits.set(order![index-1].key,{page,verified});
+    }
+    offset=steps.length;
+    const parents=plan!.incoming.get(key)!.map(k=>exits.get(k)!);
+    page=parents[0].page;
+    check(parents.every(p=>p.page===page),key+" · Both arms must reach the same reviewed page.");
+    verified=parents.every(p=>p.verified);
+  }
   for (const [index,b] of order.entries()) {
-    const previous = order[index-1], next = order[index+1], prefix = b.key + " · ";
+    if (plan) enter(b.key,index);
+    const previous = plan ? byKey.get(plan.prior.get(b.key)!) : order[index-1];
+    const next = plan ? byKey.get(plan.next.get(b.key)!) : order[index+1], prefix = b.key + " · ";
+    if (b.kind==="Join") {
+      fields(b,[]);
+      check(!b.page && !b.description,prefix+"Join inherits the page of both arms.");
+      continue;
+    }
+    if (b.kind==="IF") {
+      fields(b,["join","condition","timeoutMs"]);
+      check(b.page===page && b.condition && b.join,prefix+"Match the current page and configure the condition.");
+      const catalogue=await sources.targets(page);
+      const issue=conditionProblem(b,catalogue);
+      check(!issue,prefix+issue);
+      const saved=await sources.recall({url:page}), probes:(Probe|null)[]=[];
+      function bind(group:Group) {
+        for (const child of group.children) {
+          if ("children" in child) bind(child);
+          else if (child.type==="URL matches") {
+            ensureAllowedNavigation(child.expected!,base);
+            probes.push(null);
+          } else {
+            const element=saved.elements.find(e=>e.id===child.target?.id);
+            check(element?.identityFingerprint && !element.positionTarget && !element.credentialField &&
+              saved.revision===child.target?.revision,prefix+"Review the saved element identity and revision.");
+            probes.push({selector:element.locator.selector,identity:element.identityFingerprint,source:element.sharedFrom?.sourceUrl});
+          }
+        }
+      }
+      bind(b.condition);
+      bindings.push({key:b.key,probes});
+      continue;
+    }
+    if (plan && b.waitForNextMs!==undefined) {
+      const following=next?.mode==="interaction" ? byKey.get(plan.next.get(next.key)!) : next;
+      check(following && ["Action","Verification","Reusable flow"].includes(following.kind),
+        prefix+"A next-step wait cannot cross an IF, navigation or Join.");
+    }
     if (b.kind === "Reusable flow") {
       fields(b, ["reference"]);
       const ref = b.reference;
@@ -81,6 +138,11 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
       const mapped = mapManualFlow(first,identity,rest);
       const children = mapped.definition.steps.slice(1);
       check(children.length > 0 && children.length === ref.stepCount, prefix + "Review the flow step count.");
+      if (plan) {
+        const last=resolved.pages.at(-1)!.steps.at(-1)?.step;
+        if (last && "waitForNextMs" in last && last.waitForNextMs!==undefined)
+          check(next && ["Action","Verification","Reusable flow"].includes(next.kind),prefix+"Check the final flow wait.");
+      }
       steps.push(...children.map(step => ({...step,id:b.key+"/"+step.id})));
       // Preserve source IDs (including predecessor links), timings and restricted
       // target semantics alongside the canonical, instance-qualified step IDs.
@@ -152,6 +214,10 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
       check(step.success, prefix + "Review the assertion, target and expectation.");
       steps.push(step.data);
     }
+  }
+  if (plan) {
+    enter("end",order.length);
+    check(verified,"Every Start-to-End path needs an assertion. Add a shared verification after the Join.");
   }
   const candidate = {schemaVersion:1,...identity,sourceUrl:graph.page,steps};
   if (reviewing) {
