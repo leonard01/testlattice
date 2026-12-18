@@ -67,3 +67,28 @@ export async function authorJourney(page: Page, home: string) {
   await field("Step 3 expected text").fill("Package catalog");
   await save();
 }
+
+export async function authorOverview(page:Page,home:string) {
+  const click=(name:string)=>button(page,name).click();
+  const field=(name:string)=>page.getByLabel(name,{exact:true});
+  await click("Discovery");
+  await click("New suite");
+  await page.getByRole("dialog").getByRole("textbox", { name: "Suite name" }).fill("Setup");
+  await field("Page 1 URL").fill(home);
+  await click("Create suite");
+  await click("Flows");
+  await field("Pages for flows").selectOption(home);
+  await click("New Flow");
+  await page.locator("#manual-flow-name").fill("Project heading");
+  await click("Add step");
+  await field("Step 1 element").selectOption({ label: "Visible heading" });
+  await field("Step 1 expected text").fill("Project setup");
+  await click("Save flow");
+  await expect(page.locator("#manual-flow-save-status")).toContainText(/saved/i);
+  await click("Saved suite flows");
+  await click("Add Flow");
+  await field("Saved flow to insert").selectOption({ label: "Project heading · " + home + " (page flow) · Compatible" });
+  await page.locator("#gf-name").fill("Project overview");
+  await click("Save flow");
+  await expect(page.locator("#gf-status")).toContainText("Flow saved");
+}
