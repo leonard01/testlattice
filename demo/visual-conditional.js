@@ -150,16 +150,18 @@ function paintBranches() {
     const arm = edge?.arm, side = arm==="TRUE"?-1:arm==="FALSE"?1:0;
     const x = a.x+cardWidth/2, y = a.y+cardHeight, end = b.x+cardWidth/2;
     const direct = arm && items.get(edge.from).join===to;
-    const mid = y+40;
+    const joining = graph.joins.has(to);
+    const mid = joining && !direct ? b.y-40 : y+40;
     const path = document.createElementNS("http://www.w3.org/2000/svg","path");
-    const lane = direct ? x+side*106 : end;
+    const exitSide = joining && !direct ? (x<end?-1:1) : 0;
+    const lane = direct ? x+side*106 : end+exitSide*48;
     path.setAttribute("d","M"+(x+side*48)+" "+y+" V"+mid+" H"+lane+
       (direct?" V"+(b.y-20)+" H"+(end+side*48):"")+" V"+b.y);
     if (edge) {
       const plus = button(arm ? arm+(collapsed?" …":" +") : "+",()=>collapsed ? revealNode(from) : chooseBranch(edge));
       plus.className = "vb-insert";
       if (arm) plus.dataset.arm=arm;
-      plus.style.left = (arm ? x+side*76 : lane+24)+"px";
+      plus.style.left = (arm ? x+side*76 : joining ? lane+exitSide*42 : lane+24)+"px";
       plus.style.top = mid+"px";
       plus.setAttribute("aria-label",(collapsed?"Show IF ":"Insert after ")+edge.from+(arm?" "+arm:""));
       plus.setAttribute("aria-pressed",String(branchInsertion===edge));

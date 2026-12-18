@@ -87,6 +87,7 @@ type RunJob = {
   controller?:AbortController;
   progress?:RunProgress;
   revisionDigest?:string;
+  evidenceProof?:string;
   id: string;
   fileId: string;
   state: "running" | "finished" | "error";
@@ -304,7 +305,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";")
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
   const [builder, ...modules] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-graph.js",
-    "conditional-graph.js", "condition-editor.js", "visual-conditional.js", "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-diagnostics.js",
+    "conditional-graph.js", "condition-editor.js", "visual-conditional.js", "conditional-outline.js", "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-diagnostics.js",
     "visual-review.js", "visual-tools.js", "editor-adapter.js", "editor-switch.js", "visual-execution.js", "visual-builder.js"]
     .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
   const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
@@ -597,6 +598,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         ...entry,
         report: entry.runId && jobs.has(entry.runId)
           ? "/api/runs/" + entry.runId + "/report.json" : undefined,
+        conditional:!!(entry.runId && jobs.get(entry.runId)?.report?.decisions),
         detailAvailable: Boolean(entry.runId && jobs.has(entry.runId)),
       })),
       report: suite.state === "finished"
@@ -611,12 +613,14 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   async function persistRun(job: RunJob, state: "finished" | "error"): Promise<void> {
     await mkdir(job.outputDir, { recursive: true });
     if (state === "finished" && job.report?.executionKind) {
+      if (job.report.decisions) job.evidenceProof=await savedFlowTests.sealVisual("run",
+        [job.id,job.fileId,job.revisionDigest,job.report]);
       await writeFile(join(job.outputDir, "report.json"), JSON.stringify(job.report, null, 2) + "\n");
     }
     await writeFile(join(job.outputDir, "run-metadata.json"), JSON.stringify({
       schemaVersion: 1, fileId: job.fileId, suiteId: job.suiteId,
       startedAt: job.startedAt, state, error: job.error, baseURL: job.baseURL, testSuite: job.testSuite, version: job.version,
-      revisionDigest:job.revisionDigest,
+      revisionDigest:job.revisionDigest,evidenceProof:job.evidenceProof,
     }, null, 2) + "\n");
   }
 
@@ -671,7 +675,10 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const startedAt = validISO(details.startedAt) ? details.startedAt :
         report && validISO(report.startedAt) ? report.startedAt : undefined;
       if (!startedAt) continue;
+      if (report?.decisions && !(typeof details.evidenceProof==="string" &&
+        await savedFlowTests.verifyVisual("run",[id,details.fileId,details.revisionDigest,report],details.evidenceProof))) continue;
       restored.push({
+        evidenceProof:typeof details.evidenceProof==="string" ? details.evidenceProof : undefined,
         id,
         fileId: typeof details.fileId === "string" && SAVED_NAME.test(details.fileId)
           ? details.fileId : "",
@@ -782,6 +789,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         : testSuite && asRunKey(testSuite) === selectedScope);
     type HistoryEntry = {
       kind: "batch" | "single";
+      conditional?:boolean;
       id: string;
       siteUrl: string;
       startedAt: string;
@@ -798,7 +806,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       if (!members.length) continue;
       const passed = members.filter(entry => entry.verdict === "passed").length;
       entries.push({
-        kind: "batch", id: suite.id, siteUrl, testSuite: suite.testSuite,
+        kind: "batch", conditional:members.some(m=>m.runId && jobs.get(m.runId)?.report?.decisions), id: suite.id, siteUrl, testSuite: suite.testSuite,
         startedAt: suite.startedAt, verdict: passed === members.length ? "passed" : "failed",
         title: suite.testSuite?.name ?? siteUrl, summary: {
           total: members.length, passed,
@@ -813,7 +821,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const siteUrl = historySiteOf(run.baseURL);
       const passed = run.report?.status === "passed";
       entries.push({
-        kind: "single", id: run.id, siteUrl, testSuite: run.testSuite,
+        kind: "single", conditional:!!run.report?.decisions, id: run.id, siteUrl, testSuite: run.testSuite,
         startedAt: run.startedAt, verdict: passed ? "passed" : "failed",
         title: run.report?.title ?? "One test script",
         summary: { total: 1, passed: passed ? 1 : 0,
@@ -1148,7 +1156,18 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       new Set(job.report.steps.map(s=>s.id)).size!==job.report.steps.length)) throw Error();
     const history=[...jobs.values()].filter(other=>lineage.has(other.fileId) && other.state==="finished")
       .map(({id,fileId,startedAt,version,report})=>({id,fileId,startedAt,version,status:report?.cancelled?"cancelled":report?.status}));
-    return {id:job.id,fileId:job.fileId,version:definition.version,title:definition.title,steps,history,
+    const tree=graphical?.graph.schemaVersion===2 ? graphical.graph : undefined;
+    const coverage=tree?.blocks.filter(b=>b.kind==="IF").map(({key})=>{
+      const counts={id:key,TRUE:0,FALSE:0,ERROR:0};
+      for (const run of jobs.values()) {
+        if (run.fileId!==job.fileId || run.state!=="finished" || run.revisionDigest!==job.revisionDigest ||
+          !run.evidenceProof) continue;
+        const decision=run.report?.decisions?.find(d=>d.id===key && d.reach==="selected");
+        if (decision && decision.outcome!=="not evaluated") counts[decision.outcome]++;
+      }
+      return counts;
+    });
+    return {id:job.id,fileId:job.fileId,version:definition.version,title:definition.title,steps,history,tree,coverage,
       layout:graphical?.graph.moved ?? (await loadLayout(savedDir,job.fileId))?.positions,sourceUrl:definition.sourceUrl,flowSource,job:await snapshot(job)};
   }
 

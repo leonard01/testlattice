@@ -62,7 +62,7 @@ export const checks = {
 };
 
 export function interaction(block) {
-  return block.target?.actions.find(item => item.id === block.action);
+  return block.target?.actions?.find(item => item.id === block.action);
 }
 
 export function draftTitle(block) {

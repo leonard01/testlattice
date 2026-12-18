@@ -290,6 +290,17 @@ function initSwitching() {
   const dialog = vb("standard-view");
   vb("standard").onclick = async ()=>{
     if (!draft) return loadSavedForEditing(blocks[0]?.fileId);
+    vb("add-check").hidden=hasBranches();
+    vb("origin").nextElementSibling.hidden=hasBranches();
+    if (hasBranches()) {
+      const data=authoredGraph();
+      if (sensitiveDraft(data)) return status("Remove sensitive data before switching.",true);
+      vb("standard-error").textContent="";
+      vb("origin").textContent=draft.name+" · Read only · Return to Graphical builder to edit";
+      vb("step-list").replaceChildren(conditionalOutline(data));
+      dialog.showModal();
+      return;
+    }
     let rows;
     await duringOperation(async ()=>{
       const data = authoredGraph();

@@ -12,6 +12,7 @@ export type ExpectationProvenance =
   | "inferred";
 export type RunStatus = "passed" | "assertion-failed" | "execution-error";
 export interface StepResult {
+  reach?:"not taken"|"unknown"|"skipped";
   timeoutMs?: number;
   id: string;
   description: string;
@@ -58,6 +59,7 @@ export interface FlowWindowEvent {
   closedByRunner: boolean;
 }
 export interface RunReport {
+  decisions?:import("./conditional-evaluation.js").Decision[];
   windowEvents?: FlowWindowEvent[];
   schemaVersion: 1;
   testId: string | null;

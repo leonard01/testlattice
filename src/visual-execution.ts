@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import {branchPlan} from "../demo/conditional-graph.js";
+import type {Probe,Program} from "./conditional-evaluation.js";
 import type { FlowTarget } from "./discovery-flow-run-policy.js";
 import type { ResolvedManualFlow } from "./manual-discovery-flow-store.js";
 import type { ReviewedFlowTransition } from "./runner.js";
@@ -9,6 +11,7 @@ import type { VisualApproved } from "./visual-storage.js";
 type Child = Pick<ResolvedManualFlow["steps"][number],"step"|"componentPath"> & {target?:FlowTarget};
 type Binding = {
   key:string;
+  probes?:(Probe|null)[];
   visits?:Array<{url:string;steps:Child[]}>;
   transition?:ReviewedFlowTransition;
 } & Partial<Child>;
@@ -27,11 +30,19 @@ export function prepareExecution(item:VisualApproved) {
   const findSteps=new Set<string>(), newText=new Set<string>(), headingSteps=new Set<string>();
   const transitions:ReviewedFlowTransition[]=[], regions=new Map<string,TextRegionLocator>();
   const readinessWaits=new Map<string,number>();
+  const plan=item.graph.schemaVersion===2 ? branchPlan(item.graph.blocks,item.graph.links) : undefined;
+  const program:Program|undefined=plan ? {gates:[],steps:new Map()} : undefined;
+  const exits=new Map([["start",item.graph.page]]);
+  let owner="start";
+  function record(id:string) {
+    if (program) program.steps.set(id,{owner,page:page!,scope:plan!.ancestors.get(owner)!});
+  }
   let offset=1, consumed=0, page=item.graph.page;
   function child({step,target,componentPath}:Child,prefix="") {
     const id=prefix+step.id;
     const canonical=steps[offset++];
     check(canonical?.id===id,invalid);
+    record(id);
     if(componentPath) paths.set(id,componentPath);
     if ("elementId" in step) {
       check(target && (target.identityFingerprint || target.positionTarget) && target.timeoutMs===step.timeoutMs,invalid);
@@ -52,9 +63,24 @@ export function prepareExecution(item:VisualApproved) {
       }
     }
   }
+  record("start");
   for(const b of order) {
+    if (plan) {
+      exits.set(owner,page);
+      owner=b.key;
+      const entries=plan.incoming.get(owner)!.map(key=>exits.get(key));
+      check(entries[0] && entries.every(entry=>entry===entries[0]),invalid);
+      page=entries[0];
+    }
     const binding=item.bindings[consumed] as Binding|undefined;
-    if(b.reference) {
+    if (b.kind==="Join") continue;
+    if (b.kind==="IF") {
+      check(program && b.page===page && b.condition && b.timeoutMs!==undefined &&
+        binding?.key===b.key && binding.probes,invalid);
+      program.gates.push({id:b.key,offset,scope:plan!.ancestors.get(b.key)!,tree:b.condition,
+        timeoutMs:b.timeoutMs,page,probes:binding.probes});
+      consumed++;
+    } else if(b.reference) {
       check(binding?.key===b.key && binding.visits?.length && b.reference.url===page,invalid);
       consumed++;
       const start=offset;
@@ -82,6 +108,7 @@ export function prepareExecution(item:VisualApproved) {
     } else {
       const step=steps[offset++];
       check(step?.id===b.key && b.page===page,invalid);
+      record(step.id);
       if(step.action.kind==="navigate") {
         check(b.mode==="navigate" && step.action.url===b.destination,invalid);
         page=step.action.url;
@@ -89,7 +116,7 @@ export function prepareExecution(item:VisualApproved) {
     }
   }
   check(offset===steps.length && consumed===item.bindings.length,invalid);
-  return {targets,capture:{transitions,findSteps,newText,headingSteps,regions,readinessWaits,approved:{newText,paths}}};
+  return {targets,capture:{transitions,findSteps,newText,headingSteps,regions,readinessWaits,approved:{newText,paths,program}}};
 }
 
 // Attestations and protected selectors stay server-side. Stable canonical IDs
@@ -111,7 +138,8 @@ export function executionNodes(item:VisualApproved) {
   let page=item.graph.page;
   return item.definition.steps.map(step=>{
     const transition=capture.transitions.find(t=>t.stepId===step.id);
-    const node={...step,page,meta:meta.get(step.id),transition};
+    const mapped=capture.approved.program?.steps.get(step.id);
+    const node={...step,page:mapped?.page ?? page,owner:mapped?.owner,meta:meta.get(step.id),transition};
     if(transition) page=transition.destination;
     else if(step.action.kind==="navigate") page=step.action.url;
     return node;

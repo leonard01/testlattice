@@ -28,7 +28,9 @@ import type { PreviewCapture } from "./discovery-element-previews.js";
 import { captureVisibleFlowText, observeFlowText, type DiscoveryTextObservation } from "./discovery-visible-text.js";
 import type { TextRegionLocator } from "./discovery-text-region.js";
 
-export type RunProgress = {active?:string; total:number; results:StepResult[]};
+import {evaluateCondition,observeCondition,reach,unobserved,type Decision,type Program} from "./conditional-evaluation.js";
+
+export type RunProgress = {decisions?:Decision[];active?:string; total:number; results:StepResult[]};
 interface RunEvents {
   signal?:AbortSignal;
   progress?:(event:RunProgress)=>void;
@@ -94,7 +96,7 @@ type FlowTargets = ReadonlyMap<string, FlowTarget>;
 export type ReviewedFlowTransition = { stepId: string; source: string; destination: string };
 
 type FlowTextCapture = RunEvents & {
-  approved?:{newText:Set<string>; paths:Map<string,string[]>};
+  approved?:{program?:Program;newText:Set<string>; paths:Map<string,string[]>};
   readinessWaits?: ReadonlyMap<string, number>;
   transitions?: readonly ReviewedFlowTransition[];
   afterStepId?: string;
@@ -150,8 +152,11 @@ async function executeTest(
     page: Page | undefined;
   let tracing = false;
   const signal = textCapture?.signal ?? options.signal;
-  const progress = textCapture?.progress ?? options.progress;
-  const approved = textCapture?.approved;
+  const approved = textCapture?.approved, program=approved?.program;
+  const decisions:Decision[]=[];
+  if (program) report.decisions=decisions;
+  const progress = (event:RunProgress)=>(textCapture?.progress ?? options.progress)?.(
+    program ? {...event,decisions:decisions.slice()} : event);
   const manualText = (id:string) => !approved || approved.newText.has(id) || textCapture?.findSteps?.has(id);
   const cancel = () => { void context?.close().catch(() => {}); };
   try {
@@ -189,7 +194,7 @@ async function executeTest(
       const target = discovery?.get(stepId);
       if (index <= precedingBoundary || definition.steps[index]?.action.kind !== "click" ||
           !target?.identityFingerprint || target.positionTarget || !["link", "button"].includes(target.type) ||
-          source !== precedingPage || destination === source ||
+          source !== (program ? program.steps.get(stepId)?.page : precedingPage) || destination === source ||
           !safeTransitionAddress(source, destination))
         throw new DiscoveryRunFailure("transition");
       precedingPage = destination;
@@ -248,7 +253,30 @@ async function executeTest(
     let observationComplete = false;
     const defaultStepTimeout=timeout;
     let expectedPage = base.href;
-    for (const [index, step] of definition.steps.entries()) {
+    // The approved sequence is an instruction pool, ordered by structured
+    // regions. Conditions with no intervening steps share the same offset.
+    for (let index=0;index<=definition.steps.length;index++) {
+      if (program) for (const gate of program.gates) {
+        if (gate.offset!==index) continue;
+        signal?.throwIfAborted();
+        const state=reach(gate.scope,decisions);
+        if (state!=="selected" || report.status!=="passed") {
+          decisions.push(unobserved(gate,state==="selected"?"skipped":state));
+          continue;
+        }
+        progress({active:gate.id,total:definition.steps.length,results:report.steps.slice()});
+        const choice=await evaluateCondition(gate,observeCondition(page,gate,flowPage!.check),signal);
+        decisions.push(choice);
+        if (choice.outcome==="ERROR") {
+          report.status="execution-error";
+          report.error=gate.id+" · "+choice.error;
+        }
+      }
+      if (index===definition.steps.length) break;
+      const step=definition.steps[index];
+      const mapping=program?.steps.get(step.id);
+      if (program && !mapping) throw new DiscoveryRunFailure("setup");
+      const state=mapping && reach(mapping.scope,decisions);
       signal?.throwIfAborted();
       const transition = transitionByStep.get(step.id);
       const result: StepResult = {
@@ -262,10 +290,15 @@ async function executeTest(
           ? { domWideAssertion: true } : {}),
         status: "skipped",
         durationMs: 0,
-        ...((approved || transitions.length) && { pageUrl: expectedPage }),
+        ...((approved || transitions.length) && { pageUrl: mapping?.page ?? expectedPage }),
         ...(approved?.paths.has(step.id) && {componentPath:approved.paths.get(step.id)}),
         ...(transition && { transition: { expectedUrl: transition.destination } }),
       };
+      if (state && (state!=="selected" || report.status!=="passed")) {
+        result.reach=state==="selected" ? "skipped" : state;
+        report.steps.push(result);
+        continue;
+      }
       if (transition) expectedPage = transition.destination;
       if (approved && step.action.kind==="navigate") expectedPage=step.action.url;
       report.steps.push(result);
@@ -276,7 +309,8 @@ async function executeTest(
       const readinessWaitMs = textCapture?.readinessWaits?.get(step.id);
       const timeout=approved && readinessWaitMs!==undefined ? readinessWaitMs : defaultStepTimeout;
       // The reviewed document can commit before its controls have rendered.
-      const followsTransition = !!report.steps[index - 1]?.transition?.actualUrl;
+      const followsTransition = !!(program ? report.steps.slice(0,-1).reverse().find(s=>!s.reach)
+        : report.steps[index-1])?.transition?.actualUrl;
       const targetTimeoutMs = flowTarget ? flowTarget.timeoutMs ?? readinessWaitMs ?? options.timeoutMs ??
         (transition || followsTransition || flowTarget.positionTarget ? timeout : undefined) : undefined;
       if (result.transition) result.transition.timeoutMs = targetTimeoutMs;
@@ -821,10 +855,16 @@ async function executeTest(
         progress?.({total:definition.steps.length,results:report.steps.slice()});
       }
     }
+    if (program && report.status==="passed" && !report.steps.some(s=>s.status==="passed" && s.actionKind?.startsWith("assert-")))
+      throw new DiscoveryRunFailure("setup");
   } catch (error) {
     report.status = "execution-error";
     report.error = discovery ? flowRunMessage.setup : message(error);
   } finally {
+    if (program) for (const gate of program.gates.slice(decisions.length)) {
+      const state=reach(gate.scope,decisions);
+      decisions.push(unobserved(gate,state==="selected"?"skipped":state));
+    }
     signal?.removeEventListener("abort", cancel);
     if (signal?.aborted) {
       report.cancelled=true;

@@ -263,7 +263,8 @@ function showRecords() {
       row.append(button("Inspect",() => duringOperation(async () => {
         const {definition,graph} = await visualPost("open",addressOf(item));
         vb("definition").textContent = JSON.stringify(definition,null,2);
-        const flows = graph.blocks.filter(b=>b.reference);
+        if (graph.schemaVersion===2) vb("definition").replaceChildren(conditionalOutline(graph));
+        const flows = graph.schemaVersion===2 ? [] : graph.blocks.filter(b=>b.reference);
         vb("history-source").hidden = !flows.length;
         vb("history-source").open = false;
         vb("history").replaceChildren(...flows.map(b=>{

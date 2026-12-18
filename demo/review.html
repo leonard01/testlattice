@@ -5936,7 +5936,7 @@ const elementImageDialog = $("element-image-preview");
       const didPass = report?.status === "passed";
       const savedFlow = !!report?.executionKind;
       $("run-summary").textContent = (report?.cancelled ? "Cancelled — " : didPass ? "✓ PASSED — " : "✕ FAILED — ") + title +
-        (report?.executionKind==="graphical" ? " · Graphical test" : savedFlow ? " · " + (reportedSteps.some(step => step.actionKind === "assert-text") ? "Flow test with text checks" : "Interaction-only test") : "");
+        (report?.decisions ? " · Selected path only · see Graphical results for coverage" : report?.executionKind==="graphical" ? " · Graphical test" : savedFlow ? " · " + (reportedSteps.some(step => step.actionKind === "assert-text") ? "Flow test with text checks" : "Interaction-only test") : "");
       $("run-summary").classList.toggle("run-passed", didPass);
       $("run-summary").classList.toggle("run-failed", !didPass);
       renderRunReportMeta(result, startedAt);
@@ -6037,7 +6037,7 @@ const elementImageDialog = $("element-image-preview");
         const head = make("div", null, "result-head");
         const heading = make("div");
         heading.append(make("strong", "Step " + (index + 1) + " · " + step.description));
-        heading.append(make("span", savedFlow && step.status === "skipped" ? "not executed" : step.status, "verdict " + step.status));
+        heading.append(make("span", step.reach || (savedFlow && step.status === "skipped" ? "not executed" : step.status), "verdict " + step.status));
         const learning=(result.learningCandidates||[]).find(c=>c.stepId===step.id);
         if(learning)heading.append(make("span",learningLabel(learning.status),"pill"));
 
@@ -6822,7 +6822,7 @@ const elementImageDialog = $("element-image-preview");
           if (entry.testSuite?.kind === "named" && entry.kind !== "batch") content.append(make("span","As run · " + entry.testSuite.name,"muted"));
           content.append(make("span",siteName,"muted"),make("span",new Date(entry.startedAt).toLocaleString(),"muted"));
           const verdict = make("td");
-          verdict.append(make("span",entry.verdict.toUpperCase(),"verdict "+(entry.verdict==="passed"?"passed":"assertion-failed")));
+          verdict.append(make("span",entry.verdict.toUpperCase()+(entry.conditional?" · selected paths only":""),"verdict "+(entry.verdict==="passed"?"passed":"assertion-failed")));
           const totals = make("td",entry.summary.passed+" / "+entry.summary.total+" passed");
           if(entry.summary.errors) totals.append(make("div",entry.summary.errors+" runner error(s)","muted"));
           const action = make("td");
@@ -7192,7 +7192,7 @@ const elementImageDialog = $("element-image-preview");
         const head = make("div", null, "result-head");
         const label = make("div");
         label.append(make("strong", "#" + number + " · " + item.title),
-          make("span", suiteTestLabels[status], "verdict " + status));
+          make("span", suiteTestLabels[status]+(item.conditional?" · selected path only":""), "verdict " + status));
         head.append(label);
         if (item.durationMs !== undefined) {
           head.append(make("span", (item.durationMs / 1000).toFixed(1) + " s", "muted"));

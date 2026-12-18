@@ -60,7 +60,10 @@ function runRevision(item) {
       status.textContent=[job.report?.cancelled?"Cancelled":job.report?.status ?? job.state,
         completed+" / "+(progress?.total ?? job.report?.steps.length ?? "…")+" completed",
         (job.report?.durationMs ?? Math.max(0,Date.now()-Date.parse(job.startedAt)))+" ms",job.error,job.report?.error].filter(Boolean).join(" · ");
-      if(terminal) cancel.hidden=true;
+      if(terminal) {
+        cancel.hidden=true;
+        if (model?.tree) model=await fetchGraph(id).catch(()=>null);
+      }
       else if(cancel.disabled) status.textContent+=" · Cancellation pending";
       if(model && model.id===id && model.fileId===item.fileId) drawResults(body,model,job,follow.checked);
       else body.textContent="Exact revision unavailable. No nodes mapped.";
@@ -88,9 +91,9 @@ function evidenceRows(model,job) {
   const results=new Map((report?.steps ?? job.progress?.results ?? []).map(s=>[s.id,s]));
   return model.steps.map(step=>{
     const result=results.get(step.id);
-    let state=result?.status ?? (live ? (step.id===job.progress?.active?"running":"pending"):"unknown");
+    let state=result?.reach ?? result?.status ?? (live ? (step.id===job.progress?.active?"running":"pending"):"unknown");
     if(report?.cancelled && state==="execution-error") state="cancelled";
-    const duration=state!=="skipped" ? result?.durationMs : undefined;
+    const duration=!result?.reach && state!=="skipped" ? result?.durationMs : undefined;
     return {step,result,state,duration};
   });
 }
@@ -98,7 +101,7 @@ function evidenceRows(model,job) {
 function aggregateRows(rows) {
   const counts=new Map();
   for(const {state} of rows) counts.set(state,(counts.get(state)??0)+1);
-  const first=["execution-error","assertion-failed","cancelled","blocked","unknown","running","pending","skipped","passed"].find(s=>counts.has(s));
+  const first=["execution-error","assertion-failed","cancelled","blocked","unknown","running","pending","skipped","not taken","passed"].find(s=>counts.has(s));
   const measured=rows.filter(r=>r.state!=="skipped");
   const duration=measured.length && measured.every(r=>Number.isFinite(r.duration)) ?
     measured.reduce((sum,r)=>sum+r.duration,0)+" ms":"unknown duration";
@@ -124,6 +127,16 @@ function evidenceText(row) {
 }
 
 function compareEvidence(a,b,container) {
+  if (a.tree || b.tree) {
+    container.replaceChildren(make("h3","Selected run → comparison run"));
+    for (const model of [a,b]) {
+      container.append(make("h4",model.title+" · v"+model.version+" · "+model.id));
+      const box=make("div");
+      drawResults(box,model,model.job,false);
+      container.append(box);
+    }
+    return;
+  }
   const before=new Map(evidenceRows(a,a.job).map(row=>[row.step.id,row]));
   const after=new Map(evidenceRows(b,b.job).map(row=>[row.step.id,row]));
   container.replaceChildren(make("h3","Selected run → comparison run"),
@@ -173,6 +186,15 @@ function resultMap(rows,model,container) {
 }
 
 function drawResults(container,model,job,follow) {
+  if (model.tree) {
+    const previous=new Map([...container.querySelectorAll("details")].map(d=>[d.dataset.group,d.open]));
+    container.replaceChildren(conditionalOutline(model.tree,model,job,previous));
+    if (follow && job.progress?.active) {
+      const id=model.steps.find(s=>s.id===job.progress.active)?.owner || job.progress.active;
+      container.querySelector('[data-group="'+CSS.escape(id)+'"]')?.scrollIntoView({block:"nearest"});
+    }
+    return;
+  }
   const rows=evidenceRows(model,job);
   const open=new Set([...container.querySelectorAll("details[open]")].map(d=>d.dataset.group));
   const first=!container.childElementCount;

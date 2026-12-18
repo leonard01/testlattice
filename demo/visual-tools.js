@@ -58,7 +58,7 @@ function revealNode(id,edge) {
   card?.focus({preventScroll:true});
   if (edge) inspectEdge(edge);
   else select(id);
-  scale = priorScale;
+  scale = hasBranches() ? Math.max(.9,priorScale) : priorScale;
   fitOnResize = false;
   pan = {x:canvas.clientWidth/2-(point.x+cardWidth/2)*scale,y:canvas.clientHeight/2-(point.y+cardHeight/2)*scale};
   transform();

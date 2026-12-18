@@ -20,6 +20,11 @@ const header = z.object({schemaVersion:z.literal(1), testId:id, base:file.option
 const draft = header.extend({kind:z.literal("visual-draft"),stamp:id,incomplete:z.boolean()}).strict();
 const approved = header.extend({kind:z.literal("visual-approved"),fileId:file,definition:testDefinitionSchema,
   bindings:z.array(z.unknown()),signature:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
+// Persist a distinct version tag even on the nested instruction pool. A
+// standalone CLI parser must reject it without its signed control graph.
+function visibleDefinition(graph:Graph,definition:VisualApproved["definition"]) {
+  return graph.schemaVersion===2 ? {schemaVersion:2,stepCount:definition.steps.length} : definition;
+}
 const address = z.object({suiteId:id,testId:id, fileId:file.optional(), stamp:id.optional()}).strict();
 const changes = z.object({suiteId:id,testId:id.optional(),stamp:id.optional(),base:file.optional(),graph:visualGraph}).strict();
 export type VisualApproved = z.infer<typeof approved>;
@@ -46,12 +51,20 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
   // Called under the review server persistence lock. No second mutable index:
   // publishing the reviewed file advances the head and consumes its draft.
   async function readApproved(input:unknown,fileId:string,location:string) {
-    const item = approved.parse(input);
+    const raw=input as VisualApproved;
+    const conditional=raw?.graph?.schemaVersion===2;
+    if (conditional) {
+      const {signature,...payload}=raw;
+      check(Number(raw.schemaVersion)===2 && raw.schemaVersion===raw.definition?.schemaVersion &&
+        typeof raw.schemaVersion==="number" && signature && await security?.verifyVisual("approval",payload,signature),
+        "Cannot verify the conditional program.");
+    }
+    const item = approved.parse(conditional ? {...raw,schemaVersion:1,definition:{...raw.definition,schemaVersion:1}} : raw);
     const {signature,...payload} = item;
     check(item.fileId === fileId && item.testId === item.definition.id && item.graph.page &&
       item.graph.page === item.definition.sourceUrl && dirname(location) === websiteDirectory(root,item.graph.page),
       "Check the stored graphical revision.");
-    check(!signature || await security?.verifyVisual("approval",payload,signature),
+    check(conditional || !signature || await security?.verifyVisual("approval",payload,signature),
       "Cannot verify the approved snapshot. Restore the original file and workspace key.");
     return item;
   }
@@ -96,7 +109,8 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       check(path && i>0,"Connect the preceding click and destination first.");
       const click = path[i-1], boundary = path[i];
       check(click.kind==="Action" && click.action==="click" && boundary.mode==="interaction",invalid);
-      const prefix = {...graph,page:click.page,blocks:[click,boundary],links:[
+      check(graph.links.some(e=>e.from===click.key && e.to===key),invalid);
+      const prefix = {...graph,schemaVersion:1 as const,page:click.page,blocks:[click,boundary],links:[
         {from:"start",to:click.key},{from:click.key,to:key},{from:key,to:"end"}]};
       const result = await compileVisual(prefix,await getSources(suiteId),randomUUID(),1,true);
       check(await observe(result,boundary.windowMs ?? 5000),"Destination was not verified. Check the click, page and observation window.");
@@ -117,7 +131,7 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
         (r.kind === "visual-approved" ? r.fileId === a.fileId && !a.stamp : !a.fileId && r.stamp === a.stamp));
       check(item,conflict);
       if (operation === "open") return {graph:item.graph,record:summary(item),
-        ...(item.kind === "visual-approved" && {definition:item.definition})};
+        ...(item.kind === "visual-approved" && {definition:visibleDefinition(item.graph,item.definition)})};
       check(item.kind === "visual-draft","Only drafts may be deleted.");
       await unlink(path(item.testId));
       return {deleted:true};
@@ -149,6 +163,7 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       "Choose pages in the current suite.");
     check(graph.blocks.every(b => !b.reference?.component?.suiteId || b.reference.component.suiteId === suiteId),invalid);
     if (operation === "steps") {
+      check(graph.schemaVersion===1,"Conditional structure is read-only. Return to the graphical builder.");
       return projectSteps(graph,sources,logicalId,head ? head.definition.version : 1,head || undefined);
     }
     const metadata = {schemaVersion:1 as const,testId:logicalId,base,graph,updated:Date.now()};
@@ -173,16 +188,19 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       const next = randomUUID();
       if (pending.size >= 100) pending.delete(pending.keys().next().value!);
       pending.set(next,{id:logicalId,hash,expires:Date.now()+600000});
-      return {ticket:next,definition:result.definition,issues,...(warnings && {review:digest([next,hash])})};
+      return {ticket:next,definition:visibleDefinition(graph,result.definition),issues,...(warnings && {review:digest([next,hash])})};
     }
     check(prior?.hash === hash,"Graph or sources changed. Validate again.");
     check(!warnings || ("review" in parsed.data && parsed.data.review === digest([ticket,hash])),
       "Validate and acknowledge the current warnings before approval.");
     const fileId = "reviewed-"+Date.now()+"-"+randomUUID().slice(0,8)+".json";
     const item = approved.parse({...metadata,...result,kind:"visual-approved",fileId});
-    if (security) item.signature = await security.sealVisual("approval",item);
-    await replaceDiscoveryJSON(join(websiteDirectory(root,graph.page!),fileId),JSON.stringify(item),true);
-    return {record:summary(item),definition:item.definition};
+    const output=graph.schemaVersion===2 ?
+      {...item,schemaVersion:2,definition:{...item.definition,schemaVersion:2}} : item;
+    check(security || graph.schemaVersion===1,"Signing is required for conditional tests.");
+    if (security) item.signature = output.signature = await security.sealVisual("approval",output);
+    await replaceDiscoveryJSON(join(websiteDirectory(root,graph.page!),fileId),JSON.stringify(output),true);
+    return {record:summary(item),definition:visibleDefinition(graph,item.definition)};
   }
   return {list,handle,readApproved};
 }

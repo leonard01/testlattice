@@ -307,7 +307,7 @@ async function refresh() {
   const token = ++generation;
   catalogues.clear();
   targetLoads.clear();
-  for (const block of blocks) if (block.target) loadTargets(block.page);
+  for (const block of blocks) if (block.target || block.kind==="IF") loadTargets(block.page);
   if (vb("target")) {
     loadTargets(currentBlock(selected)?.page);
     vb("target").populate();
