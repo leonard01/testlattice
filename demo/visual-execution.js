@@ -4,7 +4,7 @@ function executionDialog(title) {
   const panel=make("dialog","","editor-switch execution-view");
   panel.setAttribute("aria-label",title);
   const heading=make("h2",title);
-  panel.append(heading,button("Close results",()=>panel.close()));
+  panel.append(heading,button(title==="Saved element preview"?"Close preview":"Close results",()=>panel.close()));
   panel.onclose=()=>panel.remove();
   document.body.append(panel);
   panel.showModal();
@@ -37,7 +37,7 @@ function runRevision(item) {
     launch.disabled=timeout.disabled=true;
     status.textContent="Starting approved revision…";
     try {
-      const job=await runPost("/api/run",{id:item.fileId,approvedRevision:item.fileId,testSuiteId:item.suiteId,
+      const job=await runPost("/api/run",{id:item.fileId,approvedRevision:item.fileId,revisionHead:item.head,testSuiteId:item.suiteId,
         baseURL:item.page,timeoutMs:Number(timeout.value)});
       id=job.id;
       cancel.hidden=false;
@@ -61,6 +61,7 @@ function runRevision(item) {
         completed+" / "+(progress?.total ?? job.report?.steps.length ?? "…")+" completed",
         (job.report?.durationMs ?? Math.max(0,Date.now()-Date.parse(job.startedAt)))+" ms",job.error,job.report?.error].filter(Boolean).join(" · ");
       if(terminal) cancel.hidden=true;
+      else if(cancel.disabled) status.textContent+=" · Cancellation pending";
       if(model && model.id===id && model.fileId===item.fileId) drawResults(body,model,job,follow.checked);
       else body.textContent="Exact revision unavailable. No nodes mapped.";
       if(terminal) body.prepend(button("Inspect history",()=>inspectRun(id)));
@@ -112,8 +113,8 @@ function evidenceText(row) {
   return [
     state+" · "+(duration==null?"unknown duration":duration+" ms"),
     "Page "+(result?.pageUrl ?? step.page ?? "unknown"),
-    "Action "+(step.meta?.action ?? action.kind)+" · "+(result?.textMatch ?? action.match ?? action.scope ?? ""),
-    "Target "+display(action.target ?? action.url),
+    ["Action "+(step.meta?.action ?? action.kind),result?.textMatch ?? action.match,action.scope].filter(Boolean).join(" · "),
+    "Target "+display(action.target ?? action.url ?? (action.kind==="assert-url" ? "Page URL":undefined)),
     "Expected "+display(result?.expected ?? action.expected ?? result?.transition?.expectedUrl),
     (result?.observedIsDiagnostic?"Diagnostic ":"Observed ")+display(result?.observed ?? result?.transition?.actualUrl ?? result?.flowText?.evidence),
     result?.transition?.attemptedUrl && "Attempted "+result.transition.attemptedUrl,
@@ -147,7 +148,8 @@ function resultMap(rows,model,container) {
     const position=points.get(step.id) ?? points.get(standard) ?? points.get(key);
     return {id:step.id,key,position,i};
   });
-  const initial=new Map(nodes.map(({id,i})=>[id,{x:(i%4)*240,y:Math.floor(i/4)*110}]));
+  const columns=Math.max(1,Math.min(4,Math.floor((window.innerWidth-115)/240)));
+  const initial=new Map(nodes.map(({id,i})=>[id,{x:(i%columns)*240,y:Math.floor(i/columns)*110}]));
   const pins=new Map(nodes.flatMap(({id,position,key},i)=>position && nodes.findIndex(n=>n.key===key)===i?[[id,position]]:[]));
   const coords=reconcileLayout(initial,pins,210,86);
   const map=make("div","","result-map");

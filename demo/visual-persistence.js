@@ -129,6 +129,9 @@ function persist(operation) {
       history = editHistory();
     }
     setSaved(response.record);
+    if(operation==="approve") void refreshApprovedTests(response.record.fileId).catch(()=>{
+      resultText("Approved. Refresh Run Tests to reload the catalogue.",true);
+    });
     draw();
     resultText(operation === "approve" ? "Approved v" + response.record.version + " · select Run approved in the revision list" :
       response.record.status === "Incomplete" ? "Saved · incomplete. Validate to review." : "Draft saved");

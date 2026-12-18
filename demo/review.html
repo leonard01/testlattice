@@ -1276,6 +1276,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               <div class="actions">
                 <button type="button" id="element-recall-button" class="secondary">Recall saved elements</button>
                 <button type="submit" id="element-scan-button">Scan page</button>
+                <label class="discovery-preview-option"><input type="checkbox" id="builder-preview-opt"> Keep masked control crops in this tab for the builder (synthetic pages only, up to 30 minutes)</label>
                 <label class="discovery-preview-option" title="Capture previews for public or synthetic pages"><input type="checkbox" id="element-preview-enabled" aria-label="Capture previews for this public or synthetic page"> Capture previews<span class="discovery-capture-scope"> for this public or synthetic page</span></label>
               </div>
             </form>
@@ -2843,6 +2844,39 @@ const elementImageDialog = $("element-image-preview");
       elementImageDialog.style.removeProperty("--element-preview-width");
       elementPreviewBody.scrollTop = 0;
     });
+
+    // Explicit opt-in for a short-lived, masked control crop only. The existing
+    // Elements review and all its server handles still expire on leaving Elements.
+    const builderCrops=new Map();
+    async function retainBuilderCrops(reviewId,scan,saved,ids) {
+      if(!reviewId || !scan?.preview || !$("builder-preview-opt").checked) return;
+      const until=Date.parse(scan.observedAt)+30*60000;
+      if(!Number.isFinite(until) || until<=Date.now()) return;
+      for(const id of ids.slice(0,12)) {
+        const target=saved.elements.find(e=>e.id===id);
+        if(!target || target.credentialField || (target.flowFieldEvidence && target.flowFieldEvidence!=="text") ||
+          !scan.preview.elementIds.includes(id)) continue;
+        const response=await fetch("/api/discovery-elements/preview",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({reviewId,observationId:scan.preview.id,elementId:id,url:scan.url,contextPx:0})});
+        if(!response.ok || response.headers.get("Content-Type")!=="image/png") continue;
+        const image=await response.blob();
+        if(image.size>512000 || until<=Date.now()) continue;
+        if(builderCrops.size>=12) builderCrops.values().next().value.expire();
+        builderCrops.get(id)?.expire();
+        const url=URL.createObjectURL(image);
+        const expire=()=>{
+          if(builderCrops.get(id)?.url!==url) return;
+          builderCrops.delete(id);
+          URL.revokeObjectURL(url);
+          document.querySelectorAll(".builder-crop").forEach(el=>{
+            if(el.dataset.crop===url) el.replaceChildren(make("p","Preview expired."));
+          });
+        };
+        builderCrops.set(id,{page:scan.url,revision:saved.revision,url,expire});
+        setTimeout(expire,until-Date.now());
+      }
+    }
+    window.addEventListener("pagehide",()=>{for(const crop of builderCrops.values()) crop.expire();});
 
     function previewCell(element, observation, reviewId) {
       const cell = make("td");
@@ -10353,6 +10387,8 @@ const elementImageDialog = $("element-image-preview");
         groupRecall.hidden = true;
         try {
           const result = await post("save", payload);
+          if(capturePreview.checked && elementReview && scanPreview?.url===result.url)
+            await retainBuilderCrops(elementReview.id,scanPreview,result,items.map(item=>item.id)).catch(()=>{});
           showSaved(result);
           for (const item of items) originalGroupNames?.set(item.id,item.name);
           keepGroupDraft();

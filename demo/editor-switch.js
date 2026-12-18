@@ -55,8 +55,28 @@ async function showStandardCanvas(prior) {
     if (!prior) block.title = $("test-name").value;
     const builder = $("visual-builder");
     const dialog = $("canvas-editor");
-    const layout = standardLayouts.get(data);
+    let layout = standardLayouts.get(data);
+    const path=head && "/api/tests/"+encodeURIComponent(head)+"/layout";
+    if(!layout && path) {
+      const saved=await requestJSON(path+(prior?"?prior="+encodeURIComponent(prior):""));
+      if(saved.layout) layout={...saved.layout,positions:new Map(saved.layout.positions)};
+      if(original!==definition || head!==(editingSavedId || lastSavedId) || standardCanvas || currentWorkspace!=="draft")
+        throw Error("The selected revision changed. Try again.");
+    }
     const readOnly = !!(prior || flowTestReview);
+    $("canvas-run").hidden=!prior || !data.sourceUrl;
+    $("canvas-run").onclick=()=>{
+      if(prior && standardCanvas?.data===data && data.sourceUrl)
+        runRevision({fileId:prior,head,name:data.title,page:data.sourceUrl,version:data.version});
+    };
+    $("canvas-layout").hidden=!head || readOnly;
+    $("canvas-layout").onclick=async()=>{
+      if(!head || readOnly || standardCanvas?.data!==data) return;
+      try {
+        await runPost(path,{positions:[...positions],expanded:expanded.has("standard")});
+        status("Layout saved for this revision. Test steps unchanged.");
+      }catch(error){status(error.message,true);}
+    };
     const suiteName = runSuites.find(s=>s.id===testSuiteChoice?.id)?.name;
     $("canvas-context").textContent = [
       prior ? "Historical revision · read only" : flowTestReview ? "Pinned flow · read only" :
@@ -139,7 +159,17 @@ function editGraphRow(card,block) {
   if (!block || block.expected !== undefined) field("expected",!block || block.assertion === "assert-url" ?
     "Expected URL / path" : block.assertion === "assert-count" ? "Expected element count" : "Expected text",block?.expected);
   if (block?.value !== undefined) field("value","Input value",block.value);
-  if (block?.destination) field("destination","Destination URL",block.destination);
+  if(block?.locator!==undefined) field("locator","Target value",block.locator);
+  if(block?.by==="role") field("role","Target role",block.role);
+  if(block?.assertion==="assert-text") {
+    field("match","Matching (exact or contains)",block.match);
+    field("scope","Scope (target or search-results)",block.scope);
+  }
+  if(block?.kind==="Action") {
+    field("timeoutMs","Step timeout in ms (blank for default)",block.timeoutMs);
+    field("waitForNextMs","Maximum wait for next step in ms",block.waitForNextMs);
+  }
+  if (block?.destination && block.mode==="navigate") field("destination","Destination URL",block.destination);
   form.append(apply,cancel);
   stepEdit = form;
   card.append(form);
@@ -156,7 +186,12 @@ function editGraphRow(card,block) {
       candidate.links = splitEdge(candidate.links,"end",nextKey);
     }
     for (const [key,input] of fields) {
-      if (input.value !== (row[key] ?? "") || !block) row[key] = input.value;
+      if (input.value !== String(row[key] ?? "") || !block) {
+        if(key==="timeoutMs" || key==="waitForNextMs") {
+          if(input.value==="") delete row[key];
+          else row[key]=Number(input.value);
+        } else row[key]=input.value;
+      }
     }
     if (row.assertion === "assert-text" && row.expected !== block.expected) {
       if (!row.expected && !confirm("Assert an intentionally empty string?")) return;
@@ -173,7 +208,7 @@ function editGraphRow(card,block) {
       if (fingerprint(before) !== fingerprint(authoredGraph())) throw Error("The working copy changed. Cancel and reopen this editor.");
       if (fingerprint(before) !== fingerprint(candidate)) {
         remember();
-        if (block) blocks = replaceFields(blocks,nextKey,row);
+        if (block) blocks = replaceFields(blocks,nextKey,{timeoutMs:undefined,waitForNextMs:undefined,...row});
         else {
           ++serial;
           const prior = positions;
@@ -236,6 +271,7 @@ function showLinearSteps(rows) {
         card.append(make("p",[block.page,block.afterKey && "After "+block.afterKey,
           block.timeoutMs && flowTimeoutLabel(block.timeoutMs),block.waitForNextMs && nextStepWaitLabel(block.waitForNextMs)]
           .filter(Boolean).join(" · "),"muted"));
+        card.append(make("p","Editable fields below. Change action type, saved target or connections on the canvas.","muted"));
         card.append(button("Edit fields",()=>editGraphRow(card,block)));
       }
       list.append(card);
@@ -258,6 +294,10 @@ function initSwitching() {
     await duringOperation(async ()=>{
       const data = authoredGraph();
       if (sensitiveDraft(data)) throw Error("Remove sensitive data before switching.");
+      if(!graph.complete) {
+        const disconnected=blocks.filter(b=>!graph.prior.has(b.key) || !graph.next.has(b.key));
+        throw Error("Connect Start through every node to End before switching. Cannot order "+(disconnected.map(b=>b.key).join(", ") || "the disconnected path")+". Your draft is unchanged.");
+      }
       const response = await editableRows(data);
       if (fingerprint(data) !== fingerprint(authoredGraph())) throw Error("The draft changed. Retry the switch.");
       rows = response.rows;

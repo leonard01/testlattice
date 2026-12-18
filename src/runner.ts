@@ -246,6 +246,7 @@ async function executeTest(
     let visibleTextAtStart: typeof visibleTextBeforeAction;
     const initialRegionText = new Map<string, Awaited<ReturnType<typeof captureVisibleFlowText>>>();
     let observationComplete = false;
+    const defaultStepTimeout=timeout;
     let expectedPage = base.href;
     for (const [index, step] of definition.steps.entries()) {
       signal?.throwIfAborted();
@@ -273,6 +274,7 @@ async function executeTest(
       const stepStarted = performance.now();
       const flowTarget = discovery?.get(step.id);
       const readinessWaitMs = textCapture?.readinessWaits?.get(step.id);
+      const timeout=approved && readinessWaitMs!==undefined ? readinessWaitMs : defaultStepTimeout;
       // The reviewed document can commit before its controls have rendered.
       const followsTransition = !!report.steps[index - 1]?.transition?.actualUrl;
       const targetTimeoutMs = flowTarget ? flowTarget.timeoutMs ?? readinessWaitMs ?? options.timeoutMs ??

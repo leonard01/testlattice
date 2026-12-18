@@ -74,6 +74,9 @@
     .execution-view details {border-left:3px solid var(--ui-muted);margin:10px 0;padding:8px 12px}
     .execution-view summary {cursor:pointer;font-weight:600}
     .execution-view select {max-width:100%}
+    .execution-view section:empty {display:none}
+    .execution-view button + button {margin:6px 0 0 6px}
+    .execution-view .result-map button {margin:0}
     .execution-view pre {white-space:pre-wrap;overflow-wrap:anywhere}
     .execution-view [data-state=passed] {border-color:#229669}
     .execution-view [data-state=running] {border-color:#458ee8}
@@ -309,6 +312,8 @@
 <dialog class="editor-switch" id="canvas-editor" aria-label="Graphical builder">
   <div class="switch-bar">
     <h2>Graphical builder</h2>
+    <button type="button" id="canvas-run" hidden>Run this approved revision</button>
+    <button type="button" id="canvas-layout" class="secondary">Save layout</button>
     <button type="button" id="canvas-return">Standard editor</button>
   </div>
   <p id="canvas-context" class="muted"></p>

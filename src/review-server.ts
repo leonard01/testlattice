@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID, createHash } from "node:crypto";
 import { executionNodes, prepareExecution } from "./visual-execution.js";
 import { createVisualStorage } from "./visual-storage.js";
+import { loadLayout, saveLayout } from "./standard-layout.js";
 import { previousFiles, readPrevious, retainPrevious } from "./standard-revisions.js";
 import { checkEditorContent } from "./editor-projection.js";
 import { VisualIssue } from "./visual-graph.js";
@@ -85,6 +86,7 @@ const advancedDiscoveryRoutes = new Set([
 type RunJob = {
   controller?:AbortController;
   progress?:RunProgress;
+  revisionDigest?:string;
   id: string;
   fileId: string;
   state: "running" | "finished" | "error";
@@ -614,6 +616,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     await writeFile(join(job.outputDir, "run-metadata.json"), JSON.stringify({
       schemaVersion: 1, fileId: job.fileId, suiteId: job.suiteId,
       startedAt: job.startedAt, state, error: job.error, baseURL: job.baseURL, testSuite: job.testSuite, version: job.version,
+      revisionDigest:job.revisionDigest,
     }, null, 2) + "\n");
   }
 
@@ -674,6 +677,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           ? details.fileId : "",
         state, startedAt, outputDir: folder, testSuite: suiteIdentity(details.testSuite),
         version: typeof details.version === "number" ? details.version : undefined,
+        revisionDigest:typeof details.revisionDigest==="string" ? details.revisionDigest : undefined,
         ...(typeof details.baseURL === "string" ? { baseURL: details.baseURL } : {}),
         ...(report && state === "finished" ? { report } : {}),
         ...(state === "error" && typeof details.error === "string"
@@ -881,6 +885,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     const files = await listSavedFiles(savedDir);
     const paths = files;
     const superseded=new Set<string>();
+    const unverifiable=new Set<string>();
     const tests: Array<{
       id: string; title: string; steps: number;
       sourceUrl: string | null; siteUrl: string | null;
@@ -898,9 +903,16 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           ...(graphical && {kind:"graphical" as const,pinnedSuiteId:graphical.graph.suiteId,logicalId:graphical.testId}),
           ...(flowTest && { kind: "saved-flow" as const }),
         });
-      } catch { /* Skip unreadable or invalid definitions */ }
+      } catch {
+        // A damaged successor must not silently promote an older signed
+        // snapshot. Use untrusted metadata only to withhold the lineage.
+        try {
+          const raw=JSON.parse(await readFile(entry.path,"utf8"));
+          if(raw?.kind==="visual-approved" && typeof raw.testId==="string") unverifiable.add(raw.testId);
+        } catch { /* Cannot identify a damaged file without metadata. */ }
+      }
     }
-    const heads=tests.filter(t=>!superseded.has(t.id));
+    const heads=tests.filter(t=>!superseded.has(t.id) && (!t.logicalId || !unverifiable.has(t.logicalId)));
     return all ? heads : heads.slice(0,1000);
   }
 
@@ -1085,7 +1097,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     });
   }
 
+  function revisionDigest(saved:Awaited<ReturnType<typeof readApproved>>) {
+    return createHash("sha256").update(JSON.stringify([saved.definition,saved.graphical?.signature,saved.flowSource])).digest("hex");
+  }
+
   function executeSavedCase(job: RunJob, saved: Awaited<ReturnType<typeof readApproved>>, base: URL, timeoutMs: number) {
+    job.revisionDigest=revisionDigest(saved);
     const controller=job.controller=new AbortController();
     const events={signal:controller.signal,progress:(event:RunProgress)=>{job.progress=event;}};
     if (saved.graphical) {
@@ -1094,7 +1111,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         .then((report):RunReport=>({...report,executionKind:"graphical"}));
     }
     if (saved.flowTest) return runMappedManualFlow(saved.flowTest.flow, saved.definition, suppliedBrowser, timeoutMs,
-      events, journeyPages(saved.flowTest.journey)).then((report): RunReport => ({ ...report, executionKind: "saved-flow" }));
+      {signal:controller.signal}, journeyPages(saved.flowTest.journey)).then((report): RunReport => ({ ...report, executionKind: "saved-flow" }));
     return runTest(saved.definition, {
       ...learningOptions(job), ...events, baseURL: base.href, outputDir: job.outputDir, timeoutMs,
       onAssertionSearchIndex: (stepId, entries) => job.assertionSearchIndex?.set(stepId, entries),
@@ -1116,7 +1133,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
     }
     if(!file) throw Error();
-    const {definition,graphical,flowSource}=await readApprovedFile(file,job.fileId);
+    const saved=await readApprovedFile(file,job.fileId);
+    if(job.revisionDigest && job.revisionDigest!==revisionDigest(saved)) throw Error();
+    const {definition,graphical,flowSource}=saved;
     checkEditorContent(definition,flowSource);
     if(job.version!==undefined && job.version!==definition.version) throw Error();
     if(graphical) {
@@ -1130,7 +1149,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     const history=[...jobs.values()].filter(other=>lineage.has(other.fileId) && other.state==="finished")
       .map(({id,fileId,startedAt,version,report})=>({id,fileId,startedAt,version,status:report?.cancelled?"cancelled":report?.status}));
     return {id:job.id,fileId:job.fileId,version:definition.version,title:definition.title,steps,history,
-      layout:graphical?.graph.moved,sourceUrl:definition.sourceUrl,flowSource,job:await snapshot(job)};
+      layout:graphical?.graph.moved ?? (await loadLayout(savedDir,job.fileId))?.positions,sourceUrl:definition.sourceUrl,flowSource,job:await snapshot(job)};
   }
 
   async function snapshot(job: RunJob) {
@@ -1401,6 +1420,17 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         }
         return;
       }
+      const layoutPath=/^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)\/layout$/.exec(path);
+      if(req.method==="GET" && layoutPath) {
+        try {
+          const head=layoutPath[1];
+          await readApproved(head);
+          const file=new URL(req.url!,"http://localhost").searchParams.get("prior") || head;
+          if(file!==head) await readPrevious(savedDir,head,file);
+          json(res,200,{layout:await loadLayout(savedDir,file)});
+        } catch {json(res,409,{error:"Check the saved revision and layout."});}
+        return;
+      }
       const revisionPath = /^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)\/revisions\/(reviewed-\d{13}-[a-f0-9]{8}\.json)$/.exec(path);
       if (req.method === "GET" && revisionPath) {
         try {
@@ -1517,7 +1547,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve|inspect)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft|removeDraft)$/.exec(path)?.[1];
       const visualAction = /^\/api\/visual-drafts\/(save|open|restore|delete|validate|approve|steps|destination)$/.exec(path)?.[1];
-      if (req.method !== "POST" || (!visualAction && !transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/run/cancel", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
+      if (req.method !== "POST" || (!layoutPath && !visualAction && !transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/run/cancel", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
       }
@@ -1535,6 +1565,14 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         body = await readJSON(req,visualAction ? 2*1024*1024 : transferAction==="preview" || transferAction==="select" || transferAction==="import" ? 16*1024*1024 : MAX_BODY_BYTES);
       } catch (error) {
         json(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+      if(layoutPath) {
+        try {
+          const file=layoutPath[1];
+          await serializePersistence(async()=>saveLayout(savedDir,file,body,await readSaved(file)));
+          json(res,200,{saved:true});
+        } catch {json(res,409,{error:"Save the current test revision before saving its layout."});}
         return;
       }
       if (visualAction) {
@@ -3024,9 +3062,18 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60000) {
             throw new Error("Timeout must be between 100 and 60000 ms");
           }
-          saved = await readApproved(fileId);
+          const head=input.revisionHead;
+          if(head!==undefined) {
+            if(typeof head!=="string" || !SAVED_NAME.test(head) || input.approvedRevision!==fileId)
+              throw Error("Select the exact archived file.");
+            await readSaved(head);
+            const archived=await readPrevious(savedDir,head,fileId);
+            checkEditorContent(archived);
+            if(archived.sourceUrl!==base.href) throw Error("Use the exact approved address.");
+            saved={definition:archived,graphical:undefined,flowSource:undefined,flowTest:null};
+          } else saved = await readApproved(fileId);
           const catalogue = await testSuites.list();
-          const group = catalogue.suites.find(suite => suite.tests.some(test => test.id === fileId) ||
+          const group = catalogue.suites.find(suite => suite.tests.some(test => test.id === (head ?? fileId)) ||
             (saved.graphical && input.approvedRevision===fileId && suite.id===saved.graphical.graph.suiteId));
           if(saved.graphical) {
             if (!group || group.id!==input.testSuiteId || group.id!==saved.graphical.graph.suiteId ||

@@ -6,6 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {previousFiles,readPrevious,retainPrevious} from "../../dist/standard-revisions.js";
 import {checkEditorContent,projectSteps,sameSnapshot} from "../../dist/editor-projection.js";
+import {prepareExecution,executionNodes} from "../../dist/visual-execution.js";
 import {compileVisual} from "../../dist/visual-compiler.js";
 import {createVisualStorage} from "../../dist/visual-storage.js";
 import {verifyProjection,reconcileLayout,safeStandardView} from "../../demo/editor-adapter.js";
@@ -94,7 +95,28 @@ test("4A-T09 repeated nested instances preserve exact target, timing and predece
     assert.equal(action.target.timeoutMs,5000);
     assert.equal(assertion.step.afterStepId,action.step.id);
   }
+  // Exercise the post-authentication adapter with the persisted JSON shape.
+  // HTTP tests separately require a valid server signature and file identity.
+  const frozen=JSON.parse(JSON.stringify({...snapshot,graph:data,signature:"adapter-only"}));
   resolved.steps[0].element.identityFingerprint="b".repeat(64);
+  const {targets,capture}=prepareExecution(frozen);
+  for(const key of ["item-1/","item-2/"]) {
+    assert.equal(targets.get(key+click).identityFingerprint,"a".repeat(64));
+    assert.equal(targets.get(key+click).timeoutMs,5000);
+    assert.equal(capture.readinessWaits.get(key+check),3000);
+    assert.deepEqual(capture.approved.paths.get(key+click),componentPath);
+    assert.ok(capture.approved.newText.has(key+check));
+  }
+  assert.deepEqual(executionNodes(frozen).slice(1).map(n=>n.meta.instance),["item-2","item-2","item-1","item-1"]);
+  for(const mutate of [
+    x=>delete x.bindings[0].visits[0].steps[0].target,
+    x=>x.bindings[1].visits[0].steps[1].step.afterStepId=randomUUID(),
+    x=>x.bindings.reverse(),x=>x.definition.steps.pop(),x=>delete x.signature,
+  ]) {
+    const changed=structuredClone(frozen);
+    mutate(changed);
+    assert.throws(()=>prepareExecution(changed));
+  }
   await assert.rejects(projectSteps(data,catalogue,id,1,{...snapshot,graph:data}),/bindings have changed/);
   await assert.rejects(projectSteps(data,{...catalogue,flows:[]},id,1));
 });

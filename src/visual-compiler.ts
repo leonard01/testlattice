@@ -129,7 +129,7 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
       fields(b,action ? ["target","action","value","timeoutMs","waitForNextMs"] :
         ["assertion","expected",b.assertion === "find-text" ? "scope" : "afterKey"]);
       const parsed = authoredStepSchema.safeParse({id:stepId(b.key), ...(action ?
-        {elementId:target?.id,action:b.action,value:b.value,timeoutMs:b.timeoutMs,waitForNextMs:b.waitForNextMs} :
+        {elementId:target?.id,action:b.action,...(b.value!==undefined && {value:b.value}),timeoutMs:b.timeoutMs,waitForNextMs:b.waitForNextMs} :
         {action:b.assertion,value:b.expected,...(b.scope === "heading" && {target:"heading"}),
           ...(b.afterKey && {afterStepId:stepId(b.afterKey)})})});
       check(parsed.success, prefix + "Check the interaction, timing and expected value.");

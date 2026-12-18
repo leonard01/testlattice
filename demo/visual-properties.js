@@ -3,6 +3,38 @@
 const catalogues = new Map(), targetLoads = new Map();
 const currentBlock = key => blocks.find(item => item.key === key);
 
+function showBuilderCrop(block,panel,catalogue) {
+  const target=block.target;
+  const crop=builderCrops.get(target.id);
+  if(!crop || crop.page!==block.page || crop.revision!==target.revision || targetProblem(block,catalogue)) {
+    panel.append(make("p",crop?"Preview unavailable · stale target or revision.":"Preview unavailable or expired. Opt in when saving synthetic elements.","muted"));
+    return;
+  }
+  const row=make("section","","builder-crop");
+  row.dataset.crop=crop.url;
+  const image=make("img");
+  image.src=crop.url;
+  image.alt="Scan-time crop of "+target.name;
+  image.style.maxWidth="100%";
+  row.append(image,button("Enlarge preview",async()=>{
+    const params=new URLSearchParams({suiteId:draft.suiteId,url:block.page});
+    const current=await requestJSON("/api/test-suites/targets?"+params).catch(()=>null);
+    if(!row.isConnected) return;
+    if(builderCrops.get(target.id)!==crop || targetProblem(block,current)) {
+      row.replaceChildren(make("p","Preview unavailable · expired or stale revision."));
+      return;
+    }
+    const dialog=executionDialog("Saved element preview");
+    const box=make("div","","builder-crop");
+    box.dataset.crop=crop.url;
+    const large=image.cloneNode();
+    large.style.width="100%";
+    box.append(large);
+    dialog.append(make("p",target.page+" · rev "+target.revision),box);
+  }));
+  panel.append(row);
+}
+
 function loadTargets(page) {
   if (!page || !draft || targetLoads.has(page)) return;
   const params = new URLSearchParams({ suiteId: draft.suiteId, url: page });
@@ -155,7 +187,7 @@ function configuration(node, panel) {
       details.append(make("summary", block.target.name + " · rev " + block.target.revision),
         make("p", "Element ID · " + block.target.id), make("p", block.target.page));
       panel.append(details);
-      note("Preview unavailable. Images expire when you leave Elements. Rescan there to review.");
+      showBuilderCrop(block,panel,catalogues.get(block.page));
       if (block.target.availabilityNote) note(block.target.availabilityNote);
     }
   }

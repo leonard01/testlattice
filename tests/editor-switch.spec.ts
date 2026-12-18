@@ -80,6 +80,12 @@ test("4A-T01/03–06/10/11/13/14 ordinary working copy, immutable revisions and 
     await click("Standard editor");
     expect(await readFile(path,"utf8")).toEqual(bytes);
     expect(contacts).toEqual([]);
+    await click("Graphical builder");
+    const layoutDone=page.waitForResponse(r=>r.url().endsWith("/layout") && r.request().method()==="POST");
+    await click("Save layout");
+    expect((await layoutDone).ok()).toBeTruthy();
+    await click("Standard editor");
+    expect(await readFile(path,"utf8")).toEqual(bytes);
     await click("Approve all steps");
     await click("Save Test");
     await expect(page.locator("#saved")).toContainText("Amended test saved");
@@ -95,7 +101,10 @@ test("4A-T01/03–06/10/11/13/14 ordinary working copy, immutable revisions and 
     expect(amended.steps).toEqual(expected);
     expect(await readFile(join(root,"revisions","standard",head,id),"utf8")).toEqual(bytes);
     expect((await (await request.get(app+"/api/tests/"+head+"/revisions/"+id)).json()).definition).toEqual(original);
+    const layout=await (await request.get(app+"/api/tests/"+head+"/layout")).json();
+    expect(layout.layout.positions.some(([key]:[string])=>key==="standard/empty")).toBe(true);
     await click("Inspect revision");
+    expect(await card.evaluate(el=>el.style.transform)).toEqual(point);
     await card.click();
     await expect(card).toContainText(original.steps[1].description);
     await expect(graph.getByRole("button",{name:"Edit fields"})).toHaveCount(0);
