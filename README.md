@@ -1,5 +1,45 @@
 # TestLattice
 
+**Deterministic testing for an increasingly non-deterministic development landscape.**
+
+Intelligent by design. Deterministic by default. Community-driven.
+
+TestLattice is an open-source, locally operated testing proof of concept built around Playwright. The project has two complementary aims:
+
+### 1. Deterministic testing and intelligent assistance
+
+Make reliable, reproducible and reviewable testing more accessible as AI-assisted and agentic software development accelerates. Replicate the useful characteristics of agentic assistance through deterministic engineering wherever practical: contextual recommendations, observed state, explicit rules, history and systematic test generation. Use optional agentic services when they provide additional value, not as a prerequisite for core testing.
+
+Expected outcomes must remain explicit and reviewable. Suggestions must not silently change assertions or approved tests. Deterministic test rules do not guarantee deterministic behaviour of the application or its environment.
+
+### 2. Community-driven testing practices
+
+Build an open platform through which QA engineers, developers and domain specialists can contribute reusable testing knowledge, rather than only individual test cases. The long-term aim is to turn that knowledge into configurable, shareable testing profiles, generation strategies, verification rules and coverage criteria.
+
+The core provides the testing infrastructure; contributors bring domain expertise; users retain control over what is tested and what constitutes a successful result.
+
+## The next step: domain-aware API testing
+
+The planned v0.4.0 API proof of concept focuses on OpenAPI/Swagger ingestion, configurable deterministic test generation and execution. Subsequent releases will explore domain-aware testing profiles.
+
+For example, an API scanner could recognise transaction submission operations, monetary fields and related endpoints using weighted keyword and structural rules. It could recommend a financial transaction profile, explain the matches and expose relevant configuration options for boundary, precision, duplication or idempotency testing. AML profiles could extend this with explicitly supplied risk rules and thresholds. Endpoint names alone cannot establish business expectations or regulatory compliance.
+
+The proposed architecture favours versioned declarative profiles, with customisable strategies, classification rules, configuration and coverage criteria. Optional specialist agentic reviews could use the same profiles to suggest additional coverage. Profile recognition, the profile format, community distribution and specialist reviews are roadmap concepts, not currently available features.
+
+## Contribute: a reverse bug bounty
+
+Rather than only inviting people to find bugs in TestLattice, we also invite people to contribute knowledge that helps TestLattice find bugs in other authorised test systems.
+
+Have experience in payments, AML, e-commerce, accessibility, data integrity or another domain? Propose a reusable testing profile, generation rule, test oracle, fixture or coverage strategy through [GitHub Issues](https://github.com/leonard01/testlattice/issues). Developers are welcome to fork the project and submit improvements through pull requests.
+
+A useful proposal explains the domain, the signals that identify relevant operations, the scenarios to generate, the expected behaviour and its source, and synthetic examples demonstrating the approach. Contributions should be reviewable, reproducible and safe to execute against authorised fixtures. Do not submit credentials, production data or proprietary rules without permission.
+
+The intended future workflow is to validate community profiles against known fixtures, review their domain assumptions and publish versioned profiles independently of the core where practical. Existing approved suites should not silently change when a profile is updated.
+
+“Reverse bug bounty” describes an open contribution model that improves defect-finding capability, not a paid bounty programme. There is no promised payment, automatic acceptance or deployment. A profile registry and import/export workflow remain future work.
+
+## Try the current development capabilities
+
 **Verify a working test** in either editor on the development branch. Review the entire draft, a prefix, one independent step or a pinned flow instance before confirming browser interactions. Results stay temporary. Only an approved Run adds permanent history. [Try six Verify journeys](docs/manual-testing/verification.md)
 
 On the development branch, switch between **Standard editor** and **Graphical builder** to work on the same test. Edits stay in the current tab until you explicitly save. Review pinned steps in context and return to the original editor for approval. Signed graphical revisions run from the builder or Run Tests. Unsigned legacy snapshots remain inspection-only. [Switch editors and inspect past revisions](docs/manual-testing/editor-switch.md)
@@ -309,7 +349,7 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 ## Limitations and known gaps
 
 - **Live-site compatibility.** Some reviewed switches can report a missed destination. Whole-page Find text can reach its capture limit on large pages.
-- **Reviewed multi-page Discovery.** Reviewed visits and revisits use one Chromium session within the flow budget. Ordinary in-suite transitions are verified against the next step's expected page. Unreviewed or wrong destinations and ambiguous identities stop execution. Saved flow insertion and controlled revision propagation are available; the graphical builder is still planned.
+- **Reviewed multi-page Discovery.** Reviewed visits and revisits use one Chromium session within the flow budget. Ordinary in-suite transitions are verified against the next step's expected page. Unreviewed or wrong destinations and ambiguous identities stop execution. Saved flow insertion and controlled revision propagation are available; the graphical builder is experimental on the v0.4.0 development branch.
 - **Bounded DOM observations.** Use **Rescan** after an interaction to author on the page the reviewed prefix actually reached. After explicitly authorising replay, check the observed URL and review the found controls before saving. Slow or unstable pages can return an incomplete scan, and controls that could not be reliably identified cannot be saved from that scan.
 - **Reviewed query destinations.** Use the exact URL with its functional query in **Switch page** and when recalling flows on that exact page. Sensitive query values and unsupported addresses are refused. **Review destination** checks that the preceding action reaches the expected document.
 - **Supported interactions only:** custom widgets, frames, shadow DOM and complex browser interactions are not comprehensively supported. Credential and sensitive forms are restricted. Dedicated authentication and advanced application memory are disabled.
@@ -330,10 +370,12 @@ These are the directions I'm working towards. Some are experiments, and the orde
 | v0.3.8 | Authoring usability, text verification refinements, experimental Click suggestions and focused compatibility fixes |
 | v0.3.9 | Reusable flow composition, explicit copy and replace, experimental verification suggestions |
 | v0.3.10 (candidate) | Multi-domain suites, shared controls, reviewed transitions and improved previews |
-| v0.4.0 (planned) | Free-form graphical builder, reusable components, basic branching and execution feedback; compatibility improves incrementally |
+| v0.4.0 (in development) | Graphical authoring, reusable flows, structured branching, execution feedback, transient verification, independent UAT and planned deterministic API testing POC |
+| Later v0.4.x — numbers unassigned | Domain-aware API classification, configurable testing profiles and optional specialist agentic reviews; financial transactions as an initial candidate |
+| Future exploration | Declarative community profiles, contribution validation, import/export and versioned distribution |
 | Around stable composition — number unassigned | Reviewed deterministic sign-in using configured accounts and secure credential references |
 | Early v0.4.x — numbers unassigned | Experimental manual interaction recording into ordinary saved flows, with graphical authoring and execution/results improvements in separate increments |
-| Later increments | Integrated recording within Flows (record a full flow, insert recorded steps or re-record a step), screenshot playback, richer components, static parameters, safe test editing with version history and suite automation; deterministic test effectiveness, API discovery and testing, and optional advisory assistance follow the longer-term plan |
+| Later increments | Integrated recording within Flows (record a full flow, insert recorded steps or re-record a step), screenshot playback, richer components, static parameters, safe test editing with version history and suite automation; deterministic test effectiveness and expanded optional advisory assistance follow the longer-term plan |
 
 Authentication is paused in the current product. The graphical builder can ship independently of sign-in. Recording is an early priority and does not depend on full screenshot playback or an expanded graphical editor.
 
