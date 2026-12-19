@@ -809,7 +809,7 @@ test("wrong existing button text assertion searches product div and repairs sele
     await expect(button).toBeDisabled();
     const link = await page.getByRole("link", { name: "View full JSON report" }).getAttribute("href");
     if (!link) throw new Error("Missing failed report");
-    const {report,check} = await retainedReport(link);
+    const {report} = await retainedReport(link);
     expect(report.steps[1]).toMatchObject({
       status: "assertion-failed",
       expected: "Sauce Labs Backpack",
@@ -862,10 +862,23 @@ test("wrong existing button text assertion searches product div and repairs sele
     await expect(picker).toContainText("No uniquely identifiable visible text matched");
     await expect(button).toBeDisabled();
     await searchField.fill("Backpack");
+    const searched = page.waitForResponse(r => r.url() === url + "/api/search-assertion-dom");
     await search.click();
     await expect(picker.locator(".assertion-dom-option")).toHaveCount(1);
     await picker.locator('input[type="radio"]').check();
     await expect(button).toBeEnabled();
+    // Search updates the live diagnostic suggestions before the repair. Check
+    // that exact response and every other field, then freeze the whole report.
+    const {alternatives} = await (await searched).json();
+    expect(alternatives).toMatchObject({
+      query: "Backpack", searched: true, total: 1, searchToken: expect.any(String),
+      attempted: report.steps[1].assertionAlternatives.attempted,
+      candidates: [{tag: "div", target: {by: "text", value: "Sauce Labs Backpack"}}],
+    });
+    const expectedAfterSearch = structuredClone(report);
+    expectedAfterSearch.steps[1].assertionAlternatives = alternatives;
+    const {report: beforeRepair, check} = await retainedReport(link);
+    expect(beforeRepair).toEqual(expectedAfterSearch);
     await button.click();
     await expect(page.locator("#run-status")).toContainText("Run complete", { timeout: 30000 });
     await expect(page.locator("#run-summary")).toContainText("PASSED");
