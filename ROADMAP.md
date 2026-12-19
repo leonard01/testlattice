@@ -4,31 +4,33 @@ This is a personal QA engineering project, so the roadmap is a working set of id
 
 The main direction is deterministic testing: reviewed actions, explicit expected outcomes and reproducible evidence. AI-assisted authoring is optional; the core should work without it.
 
-## Current foundation — v0.3.10
+## Delivered in v0.4.0
 
-Multi-domain suites, reusable flows, reviewed shared controls and page transitions, improved advisory previews, and a more useful regression process. See the [changelog](CHANGELOG.md) for what has actually been released and its limitations.
+The [graphical builder](docs/examples/06-graphical-stock.md) brings actions, reusable flows, reviewed transitions and structured branches together. It builds on v0.3.10 multi-domain suites and shared controls. Start with **+ New Test**, save or recover a draft and [switch editors](docs/manual-testing/editor-switch.md) for supported edits. [Verify](docs/manual-testing/verification.md) tests a working snapshot. Approved revisions run separately or alongside ordinary tests. Reports retain the recorded membership, cancellation outcome and observed branch coverage.
 
-## Next — v0.4.0 graphical builder
+The quality objective remains at least 95% compatibility across eligible websites and at least 95% of eligible site functionality testable. Neither has been demonstrated. Both require a separate benchmark with independent checks of application outcomes.
 
-The development preview supports graphical drafts with page-specific controls, explicit verification settings, maximum waits and pinned flows. Authors can connect cards, group visits, save unfinished work, recover edits and review dependency updates. The builder includes severity filters, issue navigation, step suggestions, search, multi-selection, a minimap and full-screen editing. [Switch editors](docs/manual-testing/editor-switch.md) for supported steps. Signed revisions support graphical execution, reviewed click destinations and mixed suites. [Conditional testing](docs/manual-testing/conditional-testing.md) adds structured IF arms, grouped observations, shared continuations and per-revision coverage. Nested layouts and compatibility remain under review. [Try the review checklist](docs/manual-testing/visual-review.md)
+## Next major capability · v0.5.0
 
-[Verify](docs/manual-testing/verification.md) now uses the same runner for temporary working snapshots in both editors. Review prerequisites, follow actual conditions and compare the latest five attempts. Approved runs retain permanent history. Independent acceptance of the preview is still pending.
+I plan to try deterministic API testing as a separate proof of concept. The initial scope includes the following work.
 
-Website compatibility and capability-based test coverage are ongoing improvement objectives, not claims of current support or prerequisites for every small release.
+- Read OpenAPI/Swagger definitions and support GET and POST operations.
+- Configure happy paths, negative cases, boundaries and expected status checks. Offer adjustable variance and a mode covering every supported generation combination within a hard limit of 5,000 tests.
+- Limit execution to authorised targets with controls for requests that can change data. Report coverage and preserve the evidence needed to reproduce failures.
+- Demonstrate approximately 1,000 cases and evaluate an additional compatible public practice API. Arrange separate independent UAT and a dedicated demonstration recording.
 
-### Candidate checks
+## Subsequent API work
 
-[Begin test and text verification](docs/manual-testing/v0.4-retest.md) simplify graphical entry. History shows full recorded batches with current membership separately. Cancellation keeps observed outcomes. Verify identifies changed drafts where possible. The [GUI demo](docs/manual-testing/v0.4-gui-demo.md), independent retest and human review precede any release decision.
+Explore domain classification with explainable recommendations. A financial transaction profile could propose amount boundaries, precision and duplicate checks. Users would configure business rules explicitly, including any AML or compliance thresholds. Endpoint names cannot establish those expectations.
 
-## v0.5.0 — separate API proof of concept
-
-Carry the API requirements into their own implementation, demonstration and UAT cycle. Plan for OpenAPI/Swagger ingestion, configurable deterministic generation, explicit assertions and browser-independent execution. The first increment excludes AI. Later v0.5.x work will explore domain-aware profile recommendations and configurable generation, with financial transactions as the first candidate. AML, declarative community profiles and optional specialist agentic review remain future ideas.
+Later work includes user-defined chained API journeys, community-authored declarative profiles, validation, import and export, versioned distribution and optional specialist agentic review. These remain proposals.
 
 ## Following increments — authoring and verification
 
-- Improve graphical editing and deterministic suggestions.
+- Improve graphical editing, deterministic suggestions, screenshot playback, richer components and static parameters.
+- Explore recording an entire flow, inserting recorded steps and re-recording individual steps. Explore advanced application memory only after explicit review of safety and retention.
 - Extend text comparisons (planned v0.4.1) and multi-condition, action-linked verification (planned v0.4.2), subject to sizing and dependencies.
-- Explore recording manual browser interactions into reusable flows, with review before adoption. Recorder sequencing remains open.
+- Require review before adopting recorded interactions. Recorder sequencing remains open.
 - Improve timing, navigation, editing/version history, suite automation, coverage and reviewed deterministic sign-in. Sign-in is paused for now. Broader visual redesign is deferred.
 
 ## Experiments and longer-term ideas

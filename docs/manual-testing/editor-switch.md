@@ -13,7 +13,7 @@ Use Node 22. Run `npm ci`, `npx playwright install chromium` and `npm run start:
 ## Start from a graphical draft
 
 1. In **Discovery**, [prepare the reviewed two-page flow](visual-review.md#prepare-a-reviewed-flow) using `http://127.0.0.1:3203/` and `http://127.0.0.1:3203/catalog`. The initial scan and explicit destination review contact the local fixture.
-2. Open **Visual Test Builder (Experimental)**. Choose **New Test**, enter `Catalog path`, choose **Package selection** and the starting URL `http://127.0.0.1:3203/`. Choose **Create test**, **Add Step → Reusable flow**, then **Browse packages**. Expand the flow.
+2. Open **Visual Test Builder (Experimental)**. Choose **+ New Test**, enter `Catalog path`, choose **Package selection** and select **Create test**. Check `http://127.0.0.1:3203/` on **Begin test**. Choose **Add Step → Reusable flow**, then **Browse packages**. Expand the flow.
 3. Select **More actions → Standard editor**. Confirm the four canonical steps in order, including one starting navigation. Check the pinned flow revision, click destination and exact heading `Package catalog`. The flow children are read-only.
 4. Choose **Add URL check**. Enter `Final location` in **Description** and `/catalog` in **Expected URL / path**. Choose **Apply changes**. Return with **Graphical builder**. Check the new card and earlier positions. Use **Undo** and **Redo** to verify this was one edit.
 5. Select **Disconnect incoming arrow** on the last card and try **More actions → Standard editor**. Check the connection error. The disconnected card and expectation must remain. Undo the disconnection and choose **Validate**. Approve only after inspection. This creates an inspection-only revision.
@@ -21,6 +21,7 @@ Use Node 22. Run `npm ci`, `npx playwright install chromium` and `npm run start:
 
 ## Boundaries to review
 
+- For an IF, **More actions → Standard editor** shows the structure read-only. Return via **Graphical builder** to change arms, grouping or pinned dependencies. Advanced standard-origin actions can remain view-only on the canvas.
 - The originating editor owns explicit save and approval. A switch does not generate steps, contact the site, run the test or transfer approval. Standard canvas layout lasts for the open working copy. Saved graphical layout stays with the graph.
 - Signed saved flows and historical files open for inspection. Graphical step editing supports descriptions, explicit values, expectations and direct destinations. Use the canvas for pins, targets, ordering and timing. Incomplete paths, unreviewed click destinations and missing pins require correction there.
 - Finish a separate graphical draft before opening a standard test on its canvas. Save it and clear the canvas to retain it. Sensitive input checks are heuristic.

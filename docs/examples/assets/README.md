@@ -1,5 +1,11 @@
 # Examples screenshot capture register
 
+## v0.4.0 · 19 December 2026
+
+[Graphical stock example](../06-graphical-stock.md) and README use [real Chromium captures](https://github.com/leonard01/testlattice/actions/runs/50509341410) from `13a6219`. The insertion menu in [insert.png](graphical/insert.png) identifies the TRUE connection. [approved.png](graphical/approved.png) shows the saved revision, selected observation, common continuation and header. Both use a disposable synthetic shop with a dynamic loopback port. Older examples retain their original capture dates.
+
+## Earlier examples
+
 The bundled examples and the public Books walkthrough were captured on 11 December 2026 in fresh Chromium sessions using the v0.3.8 authoring candidate, the default dark theme and a 1440 × 1000 viewport. The images show crops of the relevant controls or execution results. The local sessions used synthetic values and the running review server.
 
 ## Capture plan

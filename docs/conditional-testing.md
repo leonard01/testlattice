@@ -1,4 +1,8 @@
-# Conditional testing preview
+# Conditional testing in v0.4.0
+
+Start with [one approved test and two stock states](examples/06-graphical-stock.md). For **In stock**, choose **checked**. Existence only tells you whether the control is on the page. Use **Add condition** for another observation and **Add group** for nested AND/OR logic. Insert an inner IF on an arm for a further decision. Inspect both arms in the standard view and change the structure in the builder.
+
+## Execution and compatibility
 
 A conditional graph uses schema version 2. A signed approval and its instruction pool both carry version 2. The CLI and linear editing endpoints do not accept this program. The review server verifies the complete envelope before reconstituting runner instructions. The graph, dependency pins, resolved bindings and instruction identities are signed together. Ordinary linear graphs remain version 1. Unsigned older approvals are inspection-only. Draft metadata keeps the existing concurrency protocol.
 

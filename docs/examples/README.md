@@ -11,6 +11,7 @@ The application remains a pre-1.0 proof of concept. The composition and text-ver
 | [03 — Books to Scrape and reusable flows](03-reusable-flows.md) | Multi-page flows, composition, revision propagation, suite execution and transfer | Public live sandbox |
 | [04 — Text verification and scope](04-text-verification.md) | Search/refinement, exact text and a deliberately wrong expectation | Bundled |
 | [05 — Delayed controls and Rescan](05-delayed-controls.md) | Dynamic discovery, reviewed prefix replay and execution waits | Bundled |
+| [06 — One approved test, two stock states](06-graphical-stock.md) | Graphical authoring, transient Verify, suite execution and branch evidence in v0.4.0 | Bundled |
 
 ## How to use the examples
 

@@ -154,7 +154,7 @@ After saving at least two test definitions, use **3. Execute and diagnose → Ru
 
 No AI model is contacted when replaying approved cases, and review approvals/expectations are never silently modified. Current-session suite results can be opened from the dashboard, but suite history is not loaded into the UI after a server restart; the saved JSON summary remains available on disk. This is a bounded first version, not a persistent test management system.
 
-## Broader browser actions and assertions (development branch)
+## Broader browser actions and assertions
 
 Generated and reviewed JSON cases may now include:
 

@@ -2,35 +2,40 @@
 
 **Deterministic testing for an increasingly non-deterministic development landscape.**
 
-Intelligent by design. Deterministic by default. Community-driven.
+I started TestLattice to see how much of the useful work of a testing assistant I could reproduce with ordinary engineering. I'm a QA engineer, and I want to see which control the browser found, what it did and why a check passed or failed. This is a personal, open-source experiment built around Playwright.
 
-TestLattice is an open-source, locally operated testing proof of concept built around Playwright. The project has two complementary aims:
+**No LLM account or provider key is required** to discover controls, author tests, verify a draft, run approved revisions or inspect reports. Use trusted local applications and synthetic data. This proof of concept is still experimental.
 
-### 1. Deterministic testing and intelligent assistance
+### 1. Deterministic intelligence
 
-Make reliable, reproducible and reviewable testing more accessible as AI-assisted and agentic software development accelerates. Replicate the useful characteristics of agentic assistance through deterministic engineering wherever practical: contextual recommendations, observed state, explicit rules, history and systematic test generation. Use optional agentic services when they provide additional value, not as a prerequisite for core testing.
-
-Expected outcomes must remain explicit and reviewable. Suggestions must not silently change assertions or approved tests. Deterministic test rules do not guarantee deterministic behaviour of the application or its environment.
+The first aim is to make testing easier through observed page state, contextual suggestions, explicit rules and reproducible execution. An optional agent can help propose a draft. You decide what the result should be. Suggestions must never silently change a check or an approved test.
 
 ### 2. Community-driven testing practices
 
-Build an open platform through which QA engineers, developers and domain specialists can contribute reusable testing knowledge, rather than only individual test cases. The long-term aim is to turn that knowledge into configurable, shareable testing profiles, generation strategies, verification rules and coverage criteria.
+I want developers, QA engineers and domain specialists to be able to share how they test a problem. A domain profile could eventually describe useful examples, generation strategies and verification methods. For now, you can propose a rule, a fixture or an example through [GitHub Issues](https://github.com/leonard01/testlattice/issues).
 
-The core provides the testing infrastructure; contributors bring domain expertise; users retain control over what is tested and what constitutes a successful result.
+## New in v0.4.0
 
-## GUI preview and API roadmap
+The **Visual Test Builder (Experimental)** lets you combine individual actions, checks and reusable flows on one canvas. I wanted to be able to ask a simple question like “What happens when the item is out of stock?” and see the evidence for each answer.
 
-The v0.4.0 development candidate focuses on the graphical builder, reusable multi-page journeys, conditional paths, transient Verify and execution history. [Candidate release notes](docs/releases/v0.4.0.md) cover the scope and remaining limitations. Release approval is pending. [Rehearse the GUI demo](docs/manual-testing/v0.4-gui-demo.md) or [check the candidate](docs/manual-testing/v0.4-retest.md).
+[Watch the v0.4.0 demonstration (WebM, 65 seconds)](https://github.com/leonard01/testlattice/releases/download/v0.4.0/TestLattice-v0.4.0-demo.webm) · [Quick start](#quick-start) · [Illustrated stock example](docs/examples/06-graphical-stock.md) · [Release notes](docs/releases/v0.4.0.md)
 
-The separate v0.5.0 API proof of concept will focus on OpenAPI/Swagger ingestion, configurable deterministic test generation and execution. Later v0.5.x work will explore domain-aware profile recommendations and configurable generation profiles.
+The recording follows the TRUE path of a package journey. An incomplete heading fails exact matching. After correcting the draft, I can verify it, approve a revision and reopen its run in History. The separate stock example below exercises both paths on one revision.
 
-For example, an API scanner could recognise transaction submission operations, monetary fields and related endpoints using weighted keyword and structural rules. It could recommend a financial transaction profile, explain the matches and expose relevant configuration options for boundary, precision, duplication or idempotency testing. AML profiles could extend this with explicitly supplied risk rules and thresholds. Endpoint names alone cannot establish business expectations or regulatory compliance.
+![Practice stock with the In stock checkbox, two actions, a join and a shared check](docs/examples/assets/graphical/approved.png)
 
-The proposed architecture favours versioned declarative profiles, with customisable strategies, classification rules, configuration and coverage criteria. Optional specialist agentic reviews could use the same profiles to suggest additional coverage. Profile recognition, the profile format, community distribution and specialist reviews are roadmap concepts, not currently available features.
+### Try the graphical builder
+
+1. In **Discovery → Elements**, create a suite, add the pages you need and save controls. Open **Visual Test Builder (Experimental) → + New Test**. Check **Begin test** for the starting page. One eligible page is selected automatically.
+2. Use **Add Step** for an action, verification, reusable flow, page transition or IF. Choose the **+** on a connection to insert there. For the stock test, use **In stock** with **checked**. The checkbox exists even when the product is sold out.
+3. Use **Save draft** to keep unfinished work. Open **Verify**, review the scope and confirm before the browser acts. Verify can change the tested application. Its result stays temporary.
+4. **Validate** reviews the graph and dependencies. **Approve** saves a fixed revision. Use **Run saved revision** or select it in **Run Tests**. Inspect the selected path, then change the fixture and repeat to exercise the other arm.
+
+[Build a test](docs/manual-testing/visual-builder.md) · [Switch editors](docs/manual-testing/editor-switch.md) · [Verify a draft](docs/manual-testing/verification.md) · [Understand branch coverage](docs/conditional-testing.md) · [Manage revisions](docs/manual-testing/visual-persistence.md)
 
 ## Contribute: a reverse bug bounty
 
-Rather than only inviting people to find bugs in TestLattice, we also invite people to contribute knowledge that helps TestLattice find bugs in other authorised test systems.
+A useful contribution might help TestLattice find bugs in someone else's authorised test system. I call that a reverse bug bounty.
 
 Have experience in payments, AML, e-commerce, accessibility, data integrity or another domain? Propose a reusable testing profile, generation rule, test oracle, fixture or coverage strategy through [GitHub Issues](https://github.com/leonard01/testlattice/issues). Developers are welcome to fork the project and submit improvements through pull requests.
 
@@ -38,43 +43,7 @@ A useful proposal explains the domain, the signals that identify relevant operat
 
 The intended future workflow is to validate community profiles against known fixtures, review their domain assumptions and publish versioned profiles independently of the core where practical. Existing approved suites should not silently change when a profile is updated.
 
-“Reverse bug bounty” describes an open contribution model that improves defect-finding capability, not a paid bounty programme. There is no promised payment, automatic acceptance or deployment. A profile registry and import/export workflow remain future work.
-
-## Try the current development capabilities
-
-**Verify a working test** in either editor on the development branch. Review the entire draft, a prefix, one independent step or a pinned flow instance before confirming browser interactions. Results stay temporary. Only an approved Run adds permanent history. [Try six Verify journeys](docs/manual-testing/verification.md)
-
-On the development branch, switch between **Standard editor** and **Graphical builder** to work on the same test. Edits stay in the current tab until you explicitly save. Review pinned steps in context and return to the original editor for approval. Signed graphical revisions run from the builder or Run Tests. Unsigned legacy snapshots remain inspection-only. [Switch editors and inspect past revisions](docs/manual-testing/editor-switch.md)
-
-[Version 0.3.10 release candidate and validation guide](docs/releases/v0.3.10.md)
-
-On the development branch, open **Discovery → Visual Test Builder (Experimental)**. Choose a named suite and **New Test**. Connect cards in the intended order, search inside flows and select a validation issue to locate its source. Save unfinished work and recover edits in the same browser. **Validate** checks all paths and pinned dependencies. **Approve** creates a separate immutable revision. Use **Add Step → IF condition** and configure the first observation at the top of Properties. Add conditions or groups for combined logic. Inspect both arms in the read-only Standard editor. [Six conditional journeys](docs/manual-testing/conditional-testing.md) · [Observation and coverage rules](docs/conditional-testing.md). Use only synthetic, non-sensitive data. [Try the builder](docs/manual-testing/visual-builder.md) · [Manage revisions](docs/manual-testing/visual-persistence.md) · [Review and navigate a graph](docs/manual-testing/visual-review.md)
-
-The header keeps **Save draft**, **Verify**, **Validate** and **Approve** or **Run saved revision** together. **More actions** opens test settings and the Standard editor. Use **Add Step** to append, **View** for grouping, selection and the minimap, and **Advanced options** for additional node settings. Expand the validation strip to navigate findings. Zero reported errors before validation does not mean the draft passed. [Compact builder walkthrough](docs/manual-testing/compact-builder.md)
-
-Use **Insert on TRUE**, **Insert on FALSE** or a connection’s **+** to choose a node directly. **Test Management → Drafts** lists saved graphical tests even before a suite has any approved tests. Reopen the draft to **Verify**, **Validate** and **Approve**, then use **Run Tests**. **More actions → Test details** can move a saved draft before its first approval when its dependencies are available in the destination. Conditional tests run as whole tests and do not appear in saved-flow selectors. [Check insertion, suite membership and both outcomes](docs/manual-testing/graphical-library.md)
-
-In a new graphical test, **Begin test** holds the starting page. The builder selects a sole eligible page. With multiple choices, select one there. **Add Step → Verification** checks exact visible text on the incoming page by default. Enter **Expected text**. **Find text location** lets you review and confirm a prefix before observing a possible area. **Advanced options** contains other assertion types, scopes and target settings.
-
-Use **Properties** to choose a saved control and interaction, set maximum waits, enter an explicit assertion or inspect and replace a pinned flow. Count zero requires no matches. An empty text expectation needs explicit selection. Use **Elements** to review temporary images before leaving the scan. Credential-backed flows remain excluded.
-
-Connect draft cards by dragging from an output to an input or selecting both ports with the keyboard. Solid arrows determine the path. Dashed suggestions require acceptance. Choose **View → Group by page** to inspect repeated visits. A page transition can describe direct navigation or the destination expected from a preceding click. Use **Review destination** to verify the preceding click. Conditional graphs use labelled insertions and paired joins. [Try connections and page visits](docs/manual-testing/visual-connections.md)
-
-I started TestLattice as an experiment in AI-assisted software testing. As it developed, I became more interested in the parts that could work reliably without AI: discovering controls, building reusable flows and checking explicit expectations against a real browser.
-
-I'm a QA engineer, and this is a personal project for exploring those ideas. I use AI development tools to help build it, but deterministic execution is the part I want to get right. Optional AI authoring is still available; the core workflow does not depend on it.
-
-The project is a locally operated Playwright proof of concept, not a finished testing platform. There are rough edges, and I'm interested in finding where the approach works and where it breaks.
-
-**Use trusted applications, fixtures and synthetic data only.** Ordinary heading observation can reveal marked-private text. The local POC has a known runtime dependency advisory and intermittent execution, Search and Rescan failures. Long flows can stop during destination capture. Avoid sensitive production data, untrusted imports, public deployment and security-critical testing. [Release limitations and validation results](CHANGELOG.md)
-
-**No AI account or API key is required for Discovery, saved flows, approved test execution or reporting.**
-
-[Examples and walkthroughs](docs/examples/README.md) · [Books to Scrape walkthrough](#walkthrough-a-three-page-books-to-scrape-test) · [Watch the demo](#watch-the-testlattice-v030-demo) · [Current functionality](#current-functionality) · [Quick start](#quick-start) · [Local task-list tutorial](#discovery-to-results-tutorial) · [Known limitations](#limitations-and-known-gaps) · [Release notes](CHANGELOG.md)
-
-> TestLattice is an actively developed proof of concept, not a production-ready testing platform. Each release aims to expand supported functionality and improve reliability. The bundled test sites provide a practical indication of current capabilities; success on these sites does not guarantee compatibility with every website.
-
-See [Suite pages, reusable flows and workspace transfer](docs/group-flows-and-transfer.md) for the v0.3.7 workflow. The [illustrated walkthroughs](docs/examples/README.md) show the updated authoring controls.
+This is a voluntary contribution idea. There is no paid bounty programme, profile registry or automatic distribution.
 
 ## Walkthrough: a three-page Books to Scrape test
 
@@ -148,7 +117,7 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What is available in v0.3.10 |
+| Area | What is available in v0.4.0 |
 | --- | --- |
 | **Discovery** | Create named Test Suites with pages from one or more sites, discover suggested linked pages, choose pages to scan, review optional redacted previews and save controls in separate batches. |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
@@ -156,10 +125,14 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 | **Reusable flow composition** | Insert saved flows alongside individual steps, inspect pinned revisions, verify the composed journey and control which dependent flows receive later edits. |
 | **Experimental Click suggestions** | While adding a Flow step, review a suggested eligible saved Click target, choose another saved target or dismiss the suggestion without changing the draft. A suggestion is advisory, not an executed or approved step. |
 | **Flow verification** | Execute a saved flow directly from Discovery, inspect step outcomes, correct the flow and verify again. |
+| **Graphical Test Builder** | Connect actions, checks and pinned reusable flows across pages. Insert steps on a branch or connection. Save incomplete drafts and review local recovery copies. |
+| **Conditions** | Combine observations with nested AND/OR groups, nest IFs and join branches. Review TRUE and FALSE coverage for each saved revision. |
+| **Editor compatibility** | Switch views on a working copy. Edit supported fields in either view. Conditional structure and dependency changes stay in the builder. |
+| **Transient Verify** | Review and check a draft, a prefix, a supported independent step or a pinned flow instance without adding a permanent run. |
 | **New Test** | Select a saved flow by suite or starting URL, review its resolved steps, approve and save a fixed test snapshot without AI. |
 | **Test Management** | Manage named suites, pages and reusable flows; move approved tests while retaining historical runs. |
 | **Offline asset transfer** | Export or import selected testing assets and workspace bundles with saved dependencies for local review. |
-| **Run Tests** | Run a selected test or suite batch of approved ordinary and saved-flow tests. Each test starts at its own approved URL. |
+| **Run Tests** | Run a selected test or suite batch of approved ordinary, saved-flow and graphical tests. Each test starts at its own approved URL. |
 | **Results** | Inspect passed, failed and skipped steps, first-failure details and available expected/observed evidence. Preview and download supported single-run HTML reports. |
 | **Reports and History** | Open recorded executions, distinguish current membership from the suite as run, and inspect pass/fail trends and heatmaps. |
 | **Optional AI authoring** | Generate proposed steps from natural-language instructions using GroqCloud, review/edit drafts and use incremental reinterpretation or current-run diagnostic suggestions. |
@@ -186,17 +159,19 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 
 ## Quick start
 
-Requires Node.js 22+, npm and Playwright Chromium. The example below checks out the release candidate. Run in Git Bash on Windows or a shell on macOS/Linux:
+Use Node.js 22 and npm. These commands check out the published tag and install the local TypeScript compiler and Chromium.
 
 ```bash
-git clone --depth 1 --branch release/v0.3.10 https://github.com/leonard01/testlattice.git
+git clone --depth 1 --branch v0.4.0 https://github.com/leonard01/testlattice.git
 cd testlattice
-npm ci
+npm ci --include=dev
 npx playwright install chromium
 npm run start:demo
 ```
 
 Open [TestLattice — http://127.0.0.1:3100/](http://127.0.0.1:3100/). Keep the terminal running. This starts the application and its bundled test sites together. No provider key is required.
+
+For the [stock example](docs/examples/06-graphical-stock.md), also start `node dist/demo/conditional-fixture.js` in a second terminal after the build. Open [practice settings](http://127.0.0.1:3204/setup). Stop both processes with Ctrl+C when finished.
 
 | Bundled test site | What to try |
 | --- | --- |
@@ -356,8 +331,13 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 
 ## Limitations and known gaps
 
+- **Graphical tests.** New interactions use saved controls. Some standard-origin steps can only be inspected. Credential-backed flows are excluded. Conditional execution has limited screenshots and traces. A pass applies to the path actually taken.
+- **Working with drafts.** Narrow screens can make graphs hard to read. You may occasionally need to select a page again. A slow scoped Verify was observed during acceptance.
+- **Scope.** No comprehensive accessibility or external website compatibility assessment has been completed. The 95% compatibility and functional testability targets remain unproven. Avoid production data, untrusted imports, public deployment and security-critical use.
+
+- **Safety and reliability.** Treat captures, page text and exported files as potentially sensitive. Check the [previously reported dependency and reliability issues](CHANGELOG.md) before use. Search, Rescan and long destination captures can fail intermittently.
 - **Live-site compatibility.** Some reviewed switches can report a missed destination. Whole-page Find text can reach its capture limit on large pages.
-- **Reviewed multi-page Discovery.** Reviewed visits and revisits use one Chromium session within the flow budget. Ordinary in-suite transitions are verified against the next step's expected page. Unreviewed or wrong destinations and ambiguous identities stop execution. Saved flow insertion and controlled revision propagation are available; the graphical builder is experimental on the v0.4.0 development branch.
+- **Reviewed multi-page Discovery.** Reviewed visits and revisits use one Chromium session within the flow budget. Ordinary in-suite transitions are verified against the next step's expected page. Unreviewed or wrong destinations and ambiguous identities stop execution. Saved flow insertion and controlled revision propagation are available; graphical authoring is experimental.
 - **Bounded DOM observations.** Use **Rescan** after an interaction to author on the page the reviewed prefix actually reached. After explicitly authorising replay, check the observed URL and review the found controls before saving. Slow or unstable pages can return an incomplete scan, and controls that could not be reliably identified cannot be saved from that scan.
 - **Reviewed query destinations.** Use the exact URL with its functional query in **Switch page** and when recalling flows on that exact page. Sensitive query values and unsupported addresses are refused. **Review destination** checks that the preceding action reaches the expected document.
 - **Supported interactions only:** custom widgets, frames, shadow DOM and complex browser interactions are not comprehensively supported. Credential and sensitive forms are restricted. Dedicated authentication and advanced application memory are disabled.
@@ -366,29 +346,13 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 - **Local Chromium POC:** no API, mobile or load testing, or manual interaction recorder yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
 - **History retention.** Correcting an approved ordinary test replaces its runnable version. Previous run reports keep their original URLs and contents. Use **Save as new test** to keep both tests runnable.
 
-See the [v0.3.10 candidate notes](CHANGELOG.md) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
+See the [changelog](CHANGELOG.md) for previous validation results and known issues.
 
 ## What's next
 
-These are the directions I'm working towards. Some are experiments, and the order can change as I learn more:
+v0.4.0 delivers the graphical workflow. Next I plan to explore deterministic API testing in v0.5.0, starting with OpenAPI/Swagger, GET and POST, bounded generation and reproducible failure evidence. Later ideas include explainable domain profiles, configurable business rules and chained journeys.
 
-| Stage | Planned capability |
-| --- | --- |
-| v0.3.7 | Unified suite pages, reusable flows, reviewed navigation and offline workspace transfer |
-| v0.3.8 | Authoring usability, text verification refinements, experimental Click suggestions and focused compatibility fixes |
-| v0.3.9 | Reusable flow composition, explicit copy and replace, experimental verification suggestions |
-| v0.3.10 (candidate) | Multi-domain suites, shared controls, reviewed transitions and improved previews |
-| v0.4.0 (in development) | Graphical authoring, reusable flows, structured branching, execution feedback, transient verification and history fixes. Independent retest pending |
-| v0.5.0 (planned) | Separate deterministic API testing POC with OpenAPI/Swagger import, configuration, execution, demo and UAT |
-| Later v0.5.x | Domain-aware API profile recommendations and configurable generation, starting with financial transactions |
-| Future exploration | AML, optional specialist agentic reviews, declarative community profiles, contribution validation, import/export and versioned distribution |
-| Around stable composition — number unassigned | Reviewed deterministic sign-in using configured accounts and secure credential references |
-| Early v0.4.x — numbers unassigned | Experimental manual interaction recording into ordinary saved flows, with graphical authoring and execution/results improvements in separate increments |
-| Later increments | Integrated recording within Flows (record a full flow, insert recorded steps or re-record a step), screenshot playback, richer components, static parameters, safe test editing with version history and suite automation; deterministic test effectiveness and expanded optional advisory assistance follow the longer-term plan |
-
-Authentication is paused in the current product. The graphical builder can ship independently of sign-in. Recording is an early priority and does not depend on full screenshot playback or an expanded graphical editor.
-
-Planned features and compatibility targets are not claims of current support. The [roadmap](ROADMAP.md) explains the release sequence, authentication scope, execution/results work and capabilities awaiting a release assignment. Published functionality is recorded in the [changelog](CHANGELOG.md).
+The [roadmap](ROADMAP.md) also keeps manual recording, richer verification, reviewed sign-in, application memory and optional specialist assistance visible. Authentication and advanced memory remain paused.
 
 ## CLI and automation
 
@@ -405,13 +369,14 @@ The current execution backend is Playwright. Export applies to supported ordinar
 
 ## Regression testing
 
-Run the focused smoke checks with `npm run test:smoke` or build and use `npm run test:smoke:extended`. The [validation guide](docs/releases/v0.3.10.md) explains focused packs and [the release procedure](docs/public-release-pipeline.md) covers approval and recovery.
+Run the focused smoke checks with `npm run test:smoke` or build and use `npm run test:smoke:extended`. The [validation guide](docs/releases/v0.4.0.md) explains focused packs and [the release procedure](docs/public-release-pipeline.md) covers approval and recovery.
 
 ## Documentation
 
 | Guide | Focus |
 | --- | --- |
 | [Release notes](CHANGELOG.md) | Version history, capabilities and limitations |
+| [Graphical tests in a suite](docs/manual-testing/graphical-library.md) | Insert nodes, verify, approve and exercise both paths |
 | [Examples and walkthroughs](docs/examples/README.md) | Guided practice for the core workflows |
 | [Suite pages and reusable flows](docs/group-flows-and-transfer.md) | Composition, reviewed transitions, revision propagation and workspace transfer |
 | [Live websites and tested interactions](docs/live-site-examples.md) | Practice websites, verified workflows and known limitations |

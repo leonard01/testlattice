@@ -1,6 +1,6 @@
 # Website suite execution history
 
-Open **Test Execution History**. A batch is a dated execution of a recorded set of approved tests. A single run has its own row.
+Open **Test Execution History**. A batch is a dated execution of a recorded set of approved tests. A single run has its own row. **Verify** on a working copy stays temporary. Open a recorded graphical result to inspect the exact revision and selected path. A cancelled execution keeps the observations made before cancellation. See [branch outcome coverage](conditional-testing.md#results).
 
 ## Browsing previous executions
 

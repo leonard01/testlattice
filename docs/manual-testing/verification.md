@@ -1,13 +1,15 @@
-# Verify a working test · experimental preview
+# Verify a working test in v0.4.0
 
 Use Node 22 and synthetic data. On a fresh checkout run `npm ci` (including development dependencies for TypeScript) and `npx playwright install chromium`. Run `npm run start:demo`. After the build, start `node dist/demo/conditional-fixture.js` in a separate terminal. The multi-page fixture already runs with the demo. Stop each with Ctrl+C. Use a new browser profile and unique test and suite names. No API key is needed.
 
 Open [TestLattice](http://127.0.0.1:3100/). For each attempt choose **Verify**, select the **Verification scope** and applicable **Verify target**, then **Review scope**. Check the working snapshot, starting page, possible actions, checks, prerequisites and exclusions. **Confirm and verify** starts a fresh browser. Clicks and submissions can change application data. Use only authorised test pages. Never enter secrets. **Close results** dismisses the view. Use **Cancel verification** to stop an active attempt.
 
+A scoped pass covers the reviewed scope only. After editing the draft, review the scope again. Use [approved runs](v0.4-graphical-execution.md) for permanent evidence.
+
 ## 1. Verify an unfinished draft
 
 1. At [practice settings](http://127.0.0.1:3204/setup) select **stock**, leave **duplicate** off and choose **Apply and reset log**. In TestLattice open **Discovery → Elements → New suite**. Name it `Verify shop`, enter `http://127.0.0.1:3204/` in **Page 1 URL** and choose **Create suite**.
-2. Choose **Scan a single page**, enter the same **Page URL** and **Scan page**. Use **Use suggested name** and tick the checkbox for each of the ten controls. Choose **Save selected elements**. Open **Visual Test Builder (Experimental) → New Test**. Name it `Practice stock`, choose **Create test** and check the shop on **Begin test**.
+2. Choose **Scan a single page**, enter the same **Page URL** and **Scan page**. Use **Use suggested name** and tick the checkbox for each of the ten controls. Choose **Save selected elements**. Open **Visual Test Builder (Experimental) → + New Test**. Name it `Practice stock`, choose **Create test** and check the shop on **Begin test**.
 3. Choose **Add Step → IF condition**. Set **Observation** to checked and **Condition element** to In stock. Select IF → **Insert on TRUE** → **Action**, choose **Reserve item** and click as the interaction. Repeat from IF with **Insert on FALSE** → **Action**, **Notify me** and click. After Join add a click on **Finish visit**. Choose **Add Step → Verification** and leave it unconfigured.
 4. **Entire test** should be blocked. Choose **Selected individual step** for Finish visit. Choose **Review required prefix**. Confirm that the unfinished card is outside scope, then confirm. Expect four completed operations on the observed path, including opening the page and evaluating the IF. Reload settings to check the effects `reserve, continue`. Neither the opposite action nor the unfinished check should run.
 5. Close results. Select the unfinished card and keep the default exact visible text check and set **Expected text** to `Visit complete`. Keep this draft open for journeys 4 and 6.

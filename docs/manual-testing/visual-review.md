@@ -13,12 +13,12 @@ Use Node 22 in a clean checkout. Run `npm ci`, `npx playwright install chromium`
 
 ## Find and resolve an error
 
-1. Choose **Visual Test Builder (Experimental) → New Test**, enter `Catalog review`, select the suite and starting URL `http://127.0.0.1:3203/`, then choose **Create test**.
+1. Choose **Visual Test Builder (Experimental) → + New Test**, enter `Catalog review`, select the suite, then choose **Create test**. Check `http://127.0.0.1:3203/` on **Begin test**.
 2. Choose **Add Step → Reusable flow**, select **Browse packages** and expand it. Expect one authored node, about four canonical steps including Start, one verification and two visits. Collapse and expand again. The counts should stay the same.
 3. Add **Add Step → Verification** named `Catalog outcome`. Choose **URL** and leave the expectation blank. Select **Validate**. Open **Validation** and compare **Errors** and **Information**. Approval must remain disabled.
 4. Choose **View → Group by page**. Select **Visit 2 → Collapse visit**. Select the URL error. The visit opens, the card comes into view and its properties appear. Enter `/catalog`. After a short pause the error should disappear while input focus stays in the field. **Validate** should confirm five canonical steps. No run takes place.
 5. Turn off grouping to use connection ports. Add **Add Step → Page transition** and select **Explicit navigation** back to the starting URL. In **Suggested next steps**, choose **Add URL check**. Verify the exact proposed URL in properties. Undo, dismiss that idea and select **Auto layout**. The dismissal should survive. Turn **View → Step suggestions** off and on. Connection suggestions have a separate switch.
-6. With just the explicit return transition added, validate again. Expect six steps, two pages and three visits. A standalone **After interaction** transition requires reviewed destination evidence in Flows. It cannot be approved as a substitute for navigation.
+6. With just the explicit return transition added, validate again. Expect six steps, two pages and three visits. A standalone **After interaction** transition requires the preceding click and **Review destination**. It cannot be approved as a substitute for navigation.
 
 ## Explore the canvas
 
