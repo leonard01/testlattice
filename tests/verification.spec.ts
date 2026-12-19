@@ -268,9 +268,9 @@ test("Graphical library reopens a conditional draft and runs both branches of th
     await builder.locator("#vb-validation summary").click();
     await prop("Expected text").fill("Visit complete");
     const suiteId=await page.locator("#workspace-suite").inputValue();
+    await click("Fit view");
     await card(1).click();
     await builder.scrollIntoViewIfNeeded();
-    await click("Fit view");
     await capture("00-conditional");
     const insert=builder.getByRole("button",{name:"Insert on TRUE",exact:true});
     await insert.press("Enter");
