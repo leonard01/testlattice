@@ -45,7 +45,7 @@ function compareAttempts(a,b,box) {
   }
 }
 
-function openVerification(visual) {
+function openVerification(visual,findId) {
   const original=definition;
   if (!visual && !standardVerifySessions.has(original)) standardVerifySessions.set(original,crypto.randomUUID());
   const session=visual ? (visualVerifySession ??= crypto.randomUUID()) : standardVerifySessions.get(original);
@@ -98,7 +98,12 @@ function openVerification(visual) {
   controls.append(labelled("Verification scope",scope),targetLabel,review);
   panel.append(make("p","Working draft · Includes unsaved changes. Verification never saves, approves or updates permanent history."),
     controls,notice,alert,preview,historyBox);
+  if (findId) scope.value="through";
   populate();
+  if (findId) {
+    target.value=findId;
+    controls.before(make("p","Find text location · Review the prefix through this check. Confirm only if it is safe to replay. A unique match may offer a narrower area."));
+  }
   panel.addEventListener("close",()=>{epoch++;clearTimeout(timer);clearTimeout(expiry);});
 
   function scheduleExpiry(expires) {
@@ -160,7 +165,7 @@ function openVerification(visual) {
     } finally {if (turn===epoch && !active) review.disabled=false;}
   }
 
-  async function locate(row,attempt) {
+  async function locate(row,attempt,region) {
     try {
       const data=await send("list",{source:source()});
       if (!panel.open) return;
@@ -179,6 +184,7 @@ function openVerification(visual) {
       panel.close();
       if (vb("standard-view").open) vb("standard-view").close();
       revealNode(row.owner);
+      if (region) editBlock(row.owner,{scope:"region",region});
     } else {
       const index=original.steps.findIndex(s=>s.id===row.id);
       if (index<0 || original!==definition) {alert.textContent="Working step changed.";return;}
@@ -227,6 +233,17 @@ function openVerification(visual) {
       }));
     }
     historyBox.append(tools,make("p","Latest five attempts · expire after 60 minutes of inactivity. Screenshots and traces unavailable.","muted"));
+    if (a.location) {
+      const {count,partial,region}=a.location;
+      const row=a.plan.rows.find(r=>r.id===a.plan.targetId);
+      const message=partial ? "Incomplete observation. Location unavailable." :
+        !count ? "No exact match on the reached page." :
+        count>1 ? count+" exact matches. Location is ambiguous." :
+        "One exact match. "+(region ? "Area · "+region.alias : "No unique supported area.");
+      historyBox.append(make("p",row.page+" · "+message));
+      if (region && current.includes(a.id) && !active) historyBox.append(
+        button("Refine search to "+region.alias,()=>locate(row,a,region)));
+    }
     if (a.error) historyBox.append(make("p",a.error,"error"));
     if (!active && attempts.length>1) {
       const compare=make("select"),box=make("section"),bar=make("div","","verify-tools");

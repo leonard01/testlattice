@@ -12,7 +12,8 @@ const session=z.string().uuid();
 const request=z.object({session,source:z.unknown(),scope:z.unknown(),receipt:session.optional(),
   confirm:z.literal(true).optional(),id:z.string().uuid().optional()}).strict();
 type Evidence={id:string;state:string;durationMs?:number;observed?:string;error?:string;details?:Decision["leaves"];timeoutMs?:number};
-type Attempt={id:string;started:number;durationMs?:number;verdict:string;plan:VerifyPlan;results:Evidence[];error?:string};
+type LocationEvidence={count:number;partial:boolean;region?:import("./discovery-text-region.js").SavedTextRegion};
+type Attempt={location?:LocationEvidence;id:string;started:number;durationMs?:number;verdict:string;plan:VerifyPlan;results:Evidence[];error?:string};
 type Workspace={expires:number;attempts:Attempt[];pending?:{receipt:string;snapshot:string;expires:number}};
 type Lock=(id:string)=>()=>void;
 
@@ -138,12 +139,27 @@ export function createVerificationSessions(sources:VerifySources,browser:Browser
       if (Buffer.byteLength(JSON.stringify(results))<=512*1024) attempt.results=results;
     };
     const {definition,baseURL,bindings}=prepared;
-    void runVerification(definition,baseURL,browser,{signal:controller.signal,progress},bindings)
+    // Retain only the exact count and a unique, safe area. Never store the page inventory.
+    let location:LocationEvidence|undefined;
+    const locateText=prepared.locate && plan.targetId ? {
+      id:plan.targetId,
+      observe(observation:import("./discovery-visible-text.js").DiscoveryTextObservation) {
+        const expected=observation.expectation;
+        if (!expected) return;
+        const entry=observation.entries.find(e=>e.text===expected.text.replace(/\s+/g," ").trim());
+        const region=entry?.areas?.length===1 ? entry.areas[0].region : undefined;
+        location={count:expected.after,partial:observation.truncated};
+        if (!location.partial && location.count===1 && region && publicText(region.alias) && publicText(region.locator.value))
+          location.region=region;
+      }
+    } : undefined;
+    void runVerification(definition,baseURL,browser,{signal:controller.signal,progress,locateText},bindings)
       .then(report=>{
         if (!live()) return;
         attempt.results=evidence(plan,report.steps,report.decisions ?? [],undefined,report);
         attempt.durationMs=report.durationMs;
         attempt.verdict=verificationVerdict(plan,attempt.results,report);
+        if (location && ["scope passed","assertion failed"].includes(attempt.verdict)) attempt.location=location;
         if (report.evidenceErrors.length) attempt.error="Evidence or context cleanup failed.";
         else if (report.cancelled) attempt.error="Cancelled. Remaining steps did not run.";
         else if (report.error) attempt.error="Execution stopped. Review the scoped steps and page.";

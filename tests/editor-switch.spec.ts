@@ -144,14 +144,15 @@ test("4A-T02–09/11/12/14/15 graphical graph order, pinned steps, cancelled edi
     await expect(builder.locator("#vb-options")).toContainText("Browse packages");
     await click("New Test");
     await field("Test name").fill("Switch views");
-    await builder.getByRole("dialog").getByLabel("Starting page").selectOption(home);
     await click("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     await click("Add reusable flow");
     await field("Saved flow").selectOption({index:1});
     await click("Expand flow");
     const visits:string[]=[];
     fixture.on("request",r=>visits.push(r.url!));
     await click("Add verification");
+    await builder.getByText("Advanced options",{exact:true}).click();
     await field("Assertion").selectOption("assert-url");
     await field("Expected URL").fill("/catalog?a=1");
     await click("Disconnect incoming arrow");
@@ -161,6 +162,7 @@ test("4A-T02–09/11/12/14/15 graphical graph order, pinned steps, cancelled edi
     await expect(field("Expected URL")).toHaveValue("/catalog?a=1");
     await click("Undo");
     await click("Add verification");
+    await builder.getByText("Advanced options",{exact:true}).click();
     await field("Assertion").selectOption("assert-url");
     await field("Expected URL").fill("/catalog?a=2");
     await click("Move earlier");

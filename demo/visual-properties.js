@@ -110,12 +110,15 @@ function configuration(node, panel) {
     select.value = block[property] ?? "";
     select.onchange = () => {
       const current = currentBlock(id);
-      if (Object.keys(reset).some(key => current[key] !== undefined && current[key] !== "") &&
+      const pristineText=current.assertion==="find-text" && current.scope==="page" && !current.expected;
+      if (!pristineText && Object.keys(reset).some(key => current[key] !== undefined && current[key] !== "") &&
           !confirm("Changing " + label.toLowerCase() + " clears dependent fields. Continue? You can undo this change.")) {
         select.value = current[property] ?? "";
         return;
       }
-      editBlock(id, { ...reset, [property]: select.value || undefined });
+      const changes={...reset,[property]:select.value || undefined};
+      if (property==="assertion" && select.value==="find-text") changes.scope="page";
+      editBlock(id,changes);
     };
     return select;
   }
@@ -143,17 +146,39 @@ function configuration(node, panel) {
     note("Credential-backed flows are excluded.");
     return;
   }
+  const propertiesPanel=panel;
+  if (node.kind==="Verification") {
+    const advanced=make("details");
+    advanced.append(make("summary","Advanced options"));
+    advanced.open=panel.dataset.advanced===id;
+    advanced.ontoggle=()=>{
+      if (advanced.isConnected) propertiesPanel.dataset.advanced=advanced.open ? id : "";
+    };
+    if (block.assertion==="find-text") {
+      note("Text · Exact · "+(block.region ? "Area "+block.region.alias :
+        block.scope==="heading" ? "Visible heading" : block.scope==="page" ? "Visible page text" : "Choose scope")+
+        " · "+(block.page || "Choose a page"));
+      input("Expected text","expected",true);
+      if (block.scope==="page") panel.append(button("Find text location",()=>openVerification(true,id)));
+    } else {
+      note([checks[block.assertion] || "Choose an assertion",block.match,block.scope,
+        block.empty && "Expect empty string",block.target?.name || block.locator].filter(Boolean).join(" · "));
+    }
+    panel.append(advanced);
+    panel=advanced;
+  }
   const resetTarget = { target: undefined, action: undefined, value: undefined, timeoutMs: undefined, waitForNextMs: undefined };
   const page = append(node.kind === "Page transition" ? "Source page" : "Associated page", make("select"));
   pageOptions(page, draft.suiteId, block.page);
   page.onchange = () => {
     const current = currentBlock(id);
-    if ((current.target || current.assertion) &&
+    if ((current.target || current.assertion && !(current.assertion==="find-text" && current.scope==="page" && !current.expected)) &&
         !confirm("Change page? This clears the saved target, interaction, timing and linked action. Review any retained assertion on the new page.")) {
       page.value = current.page ?? "";
       return;
     }
-    editBlock(id, { page: page.value || undefined, ...resetTarget, afterKey: undefined });
+    editBlock(id, { page: page.value || undefined, ...resetTarget, afterKey: undefined,
+      ...(current.region && {scope:undefined,region:undefined}) });
   };
 
   function savedTarget() {
@@ -229,8 +254,8 @@ function configuration(node, panel) {
     }
   } else if (node.kind === "Verification") {
     const clearLocator = { role: undefined, locator: undefined, target: undefined };
-    choose("Assertion", "assertion", { "": "Choose assertion", ...checks }, {
-      ...clearLocator, by: undefined, match: undefined, scope: undefined, expected: undefined, empty: undefined, afterKey: undefined,
+    choose("Assertion", "assertion", { "": "Choose assertion", ...checks, "find-text":"Text", "assert-text":"Text on target" }, {
+      ...clearLocator, by: undefined, match: undefined, scope: undefined, region: undefined, expected: undefined, empty: undefined, afterKey: undefined,
     });
     const kind = block.assertion;
     if (["assert-text", "assert-count", "assert-visible"].includes(kind)) {
@@ -242,9 +267,17 @@ function configuration(node, panel) {
       } else if (block.by) input("Target value", "locator");
     }
     if (kind === "assert-visible") note("The target must be visible.");
-    if (kind === "assert-url") input("Expected URL", "expected").placeholder = "Path or same-origin URL";
+    function expectedInput(label,multiline=false) {
+      const advanced=panel;
+      panel=propertiesPanel;
+      const field=input(label,"expected",multiline);
+      panel.insertBefore(field.parentElement,advanced);
+      panel=advanced;
+      return field;
+    }
+    if (kind === "assert-url") expectedInput("Expected URL").placeholder = "Path or same-origin URL";
     if (kind === "assert-count") {
-      input("Expected count", "expected").inputMode = "numeric";
+      expectedInput("Expected count").inputMode = "numeric";
       note("Use 0 to require no matches. Hidden matches still count.");
     }
     if (kind === "assert-text") {
@@ -262,14 +295,18 @@ function configuration(node, panel) {
       };
       append("Expect empty string", empty);
     }
-    if (kind === "find-text") choose("Scope", "scope", { "": "Choose scope", page: "Whole page", heading: "Visible heading" });
+    if (kind === "find-text") {
+      note("Exact visible text normalises whitespace. For Contains or an empty string, choose Text on target.");
+      choose("Scope","scope",{"":"Choose scope",page:"Whole page",heading:"Visible heading",
+        ...(block.region && {region:"Area · "+block.region.alias})},{region:undefined});
+    }
     if (kind === "assert-new-text") {
       const prior = predecessor(id);
       const options = { "": "Choose preceding action" };
       if (prior?.kind === "Action" && prior.page === block.page) options[prior.key] = draftTitle(prior);
       choose("After action", "afterKey", options);
     }
-    if (["assert-text", "find-text", "assert-new-text"].includes(kind) && !block.empty) input("Expected text", "expected", true);
+    if (["assert-text", "assert-new-text"].includes(kind) && !block.empty) expectedInput("Expected text",true);
   }
   if (node.kind === "Page transition") {
     choose("Transition type", "mode", { "": "Choose navigation", navigate: "Explicit navigation",
@@ -308,5 +345,5 @@ function configuration(node, panel) {
   problem.id = "vb-problem";
   problem.setAttribute("role", "status");
   problem.hidden = !problem.textContent;
-  panel.append(problem);
+  propertiesPanel.append(problem);
 }

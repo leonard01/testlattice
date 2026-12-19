@@ -60,6 +60,37 @@ function pageOptions(control, suiteId, current) {
   control.value = current ?? "";
 }
 
+function startingPages(suiteId) {
+  return projectedPages(suiteId).filter(p=>p.sources.some(source=>source.startingPage)).map(p=>p.url);
+}
+
+function initialPage(suiteId, configured) {
+  const pages=startingPages(suiteId);
+  return configured || (pages.length===1 ? pages[0] : undefined);
+}
+
+function beginProperties(panel) {
+  const pages=startingPages(draft.suiteId);
+  const label=make("label","Starting page"), picker=make("select");
+  picker.setAttribute("aria-label","Starting page");
+  picker.add(new Option("Choose a starting page",""));
+  for (const url of pages) picker.add(new Option(url,url));
+  if (draft.page && !pages.includes(draft.page)) picker.add(new Option("Unavailable · "+draft.page,draft.page));
+  picker.value=draft.page ?? "";
+  picker.onchange=()=>{
+    remember();
+    draft={...draft,page:picker.value || undefined};
+    // Keep every downstream binding intact. Recheck the path on redraw.
+    draw(true);
+    if (blocks.length) status("Starting page changed. Check dependent steps and validate again.");
+  };
+  label.append(picker);
+  panel.append(label);
+  if (!pages.includes(draft.page)) panel.append(make("p",pages.length ?
+    "Choose the starting page here before verifying or approving." :
+    "Mark a starting page in Elements, then refresh this suite. You can save this draft.","vb-warning"));
+}
+
 function showSettings(edit) {
   editingDetails = edit;
   const source = edit ? draft : undefined;
@@ -67,7 +98,6 @@ function showSettings(edit) {
   vb("suite").replaceChildren(new Option("Choose a suite", ""), ...suites.map(s => new Option(suiteLabel(s), s.id)));
   vb("suite").value = source?.suiteId ?? activeSuiteId;
   vb("suite").disabled = edit;
-  pageOptions(vb("start"), vb("suite").value, source?.page);
   vb("settings-title").textContent = edit ? "Test details" : "New graphical test";
   vb("create").textContent = edit ? "Apply changes" : "Create test";
   vb("name").value = source?.name ?? "";
@@ -80,7 +110,6 @@ function showSettings(edit) {
 vb("new").onclick = () => showSettings(false);
 vb("details").onclick = () => showSettings(true);
 vb("cancel").onclick = () => settings.close();
-vb("suite").onchange = () => pageOptions(vb("start"), vb("suite").value);
 vb("form").onsubmit = event => {
   event.preventDefault();
   const suiteId = vb("suite").value, name = vb("name").value.trim();
@@ -90,7 +119,7 @@ vb("form").onsubmit = event => {
     return;
   }
   const next = { name, description: vb("description").value, suiteId, suiteName: chosen.name,
-    page: vb("start").value || undefined };
+    page: initialPage(suiteId,editingDetails ? draft.page : undefined) };
   if (editingDetails) {
     remember();
   } else {
@@ -124,7 +153,9 @@ for (const kind of palette) {
   const add = button("+ " + kind, () => {
     const previous = items.get(graph.prior.get(placement()));
     const page = pagesOf(previous).exit;
-    insertBlock(draftSlot(kind, newKey(), kind === "Reusable flow" ? undefined : page));
+    const block=draftSlot(kind, newKey(), kind === "Reusable flow" ? undefined : page);
+    if (kind==="Verification") Object.assign(block,{assertion:"find-text",scope:"page"});
+    insertBlock(block);
   });
   add.setAttribute("aria-label", "Add " + kind.toLowerCase());
   vb("palette").append(add);
@@ -470,6 +501,7 @@ function properties(node) {
   const action = step?.action, flow = block?.view?.flowSource;
   if (step && standardCanvas && !standardCanvas.readOnly)
     panel.append(button("Edit fields",()=>editCanonicalStep(step)));
+  if (draft && node.id==="start") beginProperties(panel);
   const editable = draft && node.id === block?.key;
   if (editable) editingControls(node, panel);
   if (editable && block.reference) dependencyPanel(block, panel);

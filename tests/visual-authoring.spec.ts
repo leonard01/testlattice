@@ -52,8 +52,8 @@ test("author a graphical path without saved assets and preserve editing boundari
       await click("New Test");
       await settings.getByLabel("Test name").fill("Browse packages");
       await settings.getByLabel("Description").fill("Review project settings");
-      await settings.getByLabel("Starting page").selectOption(home);
       await click("Create test");
+      await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
       await expect(builder.locator("#vb-title")).toHaveText("Browse packages");
       await expect(builder.locator("#vb-summary")).toContainText("Review project settings");
       await expect(captions).toHaveText(["Begin test", "Complete test"]);

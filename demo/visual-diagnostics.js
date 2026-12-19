@@ -13,7 +13,7 @@ export function diagnoseVisual(rows, path, start, pages) {
       if (!path.next.has(row.key)) error("path.outgoing", "Connect an outgoing arrow.", row.key);
     }
   }
-  if (!start || !pages.has(start)) error("page.start", "Choose a current starting page in Test details.", "start");
+  if (!start || !pages.has(start)) error("page.start", "Choose a current starting page on Begin test.", "start");
   const ends = new Map([["start",start], ...rows.map(r => [r.key,r.exit])]);
   let count = 1, checks = 0, known = true;
   for (const row of rows) {

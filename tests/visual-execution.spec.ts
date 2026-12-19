@@ -53,8 +53,8 @@ test("approved repeated visits, shared suite execution, equivalent effects and i
     const suiteId=await page.locator("#workspace-suite").inputValue();
     await click("New Test");
     await field("Test name").fill("Repeated catalog");
-    await builder.getByRole("combobox",{name:"Starting page"}).selectOption(home);
     await click("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     for(let i=0;i<2;i++){
       if(i){
         await click("Add page transition");
@@ -65,6 +65,7 @@ test("approved repeated visits, shared suite execution, equivalent effects and i
       await field("Saved flow").selectOption({index:1});
     }
     await click("Add verification");
+    await builder.getByText("Advanced options",{exact:true}).click();
     await field("Assertion").selectOption("assert-text");
     await field("Target by").selectOption("id");
     await field("Target value").fill("catalog-project");
@@ -208,8 +209,8 @@ test("two approved instances execute their own nested suite component snapshots"
     await expect(builder.locator("#vb-options")).toContainText("Project overview");
     await click("New Test");
     await field("Test name").fill("Twice through project");
-    await builder.getByRole("combobox",{name:"Starting page"}).selectOption(home);
     await click("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     const instanceIds:string[]=[];
     for(let i=0;i<2;i++){
       await click("Add reusable flow");
@@ -285,8 +286,8 @@ test("review one exact click, use transient crops, reject stale evidence and sto
     await press("Visual Test Builder (Experimental)");
     await click("New Test");
     await field("Test name").fill("One click");
-    await builder.getByRole("combobox",{name:"Starting page"}).selectOption(home);
     await click("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     visits.length=0;
     await click("Add action");
     await field("Saved element").selectOption({label:"Open catalog (Link)"});
@@ -303,6 +304,7 @@ test("review one exact click, use transient crops, reject stale evidence and sto
     await operation("Review destination","destination");
     expect(visits).toEqual(["/","/catalog"]);
     await click("Add verification");
+    await builder.getByText("Advanced options",{exact:true}).click();
     await field("Assertion").selectOption("assert-url");
     await field("Expected URL").fill("/catalog");
     await operation("Validate","validate");

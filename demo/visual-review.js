@@ -65,7 +65,7 @@ function refreshReview() {
     unknown ||= steps == null || stale;
     return {key:b.key, entry, exit, steps, assertions, pages, stale, problem, code:problemCode(b,problem), xpath:b.by === "xpath"};
   });
-  liveIssues = hasBranches() ? branchIssues(rows) : diagnoseVisual(rows,graph,draft.page,available);
+  liveIssues = hasBranches() ? branchIssues(rows) : diagnoseVisual(rows,graph,startingPages(draft.suiteId).includes(draft.page) ? draft.page : undefined,available);
   const unresolved = !graph.complete || unknown || rows.some(r => r.problem || !r.entry || !r.exit);
   const count = (n,label) => n + " " + label + (n === 1 ? "" : "s");
   vb("stats").textContent = count(blocks.length,"node") + " · " + (knownSteps ? count(knownSteps,"canonical step") :
@@ -156,7 +156,7 @@ function showIdeas(verified,unknown) {
     offer("url","Confirm the destination you entered with an exact URL check for " + page,"Add URL check",
       () => appendCheck({assertion:"assert-url",expected:page}));
   else if (!verified)
-    offer("check","This path has no verification. Choose what should be true.","Add blank check",() => appendCheck({}));
+    offer("check","This path has no verification. Choose what should be true.","Add blank check",() => appendCheck({assertion:"find-text",scope:"page"}));
   if (tail.kind === "Action" && tail.target && !targetProblem(tail,catalogues.get(page))) {
     if (tail.action === "click")
       offer("click","Expect a page change? Review the click destination in Flows before using a saved journey.");

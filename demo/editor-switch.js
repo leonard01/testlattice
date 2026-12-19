@@ -266,7 +266,7 @@ function showLinearSteps(rows) {
       } else if (block) {
         if (["find-text","assert-new-text"].includes(block.assertion)) {
           card.querySelector(".pill.warn")?.remove();
-          card.querySelector(".action").textContent = checks[block.assertion]+" · "+(block.scope || "page")+" · "+JSON.stringify(block.expected);
+          card.querySelector(".action").textContent = checks[block.assertion]+" · "+(block.region?.alias || block.scope || "page")+" · "+JSON.stringify(block.expected);
         }
         card.append(make("p",[block.page,block.afterKey && "After "+block.afterKey,
           block.timeoutMs && flowTimeoutLabel(block.timeoutMs),block.waitForNextMs && nextStepWaitLabel(block.waitForNextMs)]

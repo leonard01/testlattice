@@ -17,6 +17,7 @@ import { check, orderedBlocks, type Block, type Graph, type Pin } from "./visual
 export type Sources = {
   verifyDestination?:(payload:unknown,proof:string)=>Promise<boolean>;
   pages:string[];
+  startingPages?:string[];
   foreignPages?:Set<string>;
   flows:unknown[];
   targets:ReturnType<typeof createManualDiscoveryFlowStore>["draftTargets"];
@@ -56,7 +57,8 @@ export function reviewPayload(suiteId:string,previous:Block,b:Block) {
 export async function compileVisual(graph:Graph, sources: Sources, id:string, version:number, reviewing=false, verification?:Block[]) {
   const order = verification ?? orderedBlocks(graph);
   check(order?.length, "Connect Start through every node to End.");
-  check(graph.page && sources.pages.includes(graph.page), "Choose a current starting page in this suite.");
+  check(graph.page && sources.pages.includes(graph.page) && (reviewing || !sources.startingPages || sources.startingPages.includes(graph.page)),
+    "Choose a current starting page on Begin test.");
   check(graph.name.trim() === graph.name && graph.name.length <= 200 && !/[\u0000-\u001f]/.test(graph.name),
     "Review the test name (up to 200 characters).");
   let page = graph.page;
@@ -189,10 +191,10 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
     const action = b.kind === "Action";
     if (action || b.assertion === "find-text" || b.assertion === "assert-new-text") {
       fields(b,action ? ["target","action","value","timeoutMs","waitForNextMs"] :
-        ["assertion","expected",b.assertion === "find-text" ? "scope" : "afterKey"]);
+        ["assertion","expected",...(b.assertion === "find-text" ? ["scope","region"] : ["afterKey"])]);
       const parsed = authoredStepSchema.safeParse({id:stepId(b.key), ...(action ?
         {elementId:target?.id,action:b.action,...(b.value!==undefined && {value:b.value}),timeoutMs:b.timeoutMs,waitForNextMs:b.waitForNextMs} :
-        {action:b.assertion,value:b.expected,...(b.scope === "heading" && {target:"heading"}),
+        {action:b.assertion,value:b.expected,...(b.region && {region:b.region}),...(b.scope === "heading" && {target:"heading"}),
           ...(b.afterKey && {afterStepId:stepId(b.afterKey)})})});
       check(parsed.success, prefix + "Check the interaction, timing and expected value.");
       const saved = target ? await sources.recall({url:page}) : undefined;

@@ -44,10 +44,11 @@ test("wire and group a graphical draft through its visible controls", async ({ p
     });
     await click("New Test");
     await builder.getByRole("dialog").getByLabel("Test name").fill("Page visits");
-    await builder.getByRole("dialog").getByLabel("Starting page").selectOption(home);
     await click("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     await test.step("Remove the initial incoming edge and create steps out of order", async () => {
       await click("Add verification");
+      await builder.getByText("Advanced options",{exact:true}).click();
       await name("Check catalog");
       await field("Associated page").selectOption(catalog);
       await field("Assertion").selectOption("assert-url");
@@ -89,6 +90,7 @@ test("wire and group a graphical draft through its visible controls", async ({ p
       const connected = await connections();
       await click("Insert before node 2");
       await click("Add verification");
+      await builder.getByText("Advanced options",{exact:true}).click();
       await field("Assertion").selectOption("assert-new-text");
       await field("After action").selectOption({ index: 1 });
       await field("Expected text").fill("Catalog opened");
@@ -143,6 +145,7 @@ test("wire and group a graphical draft through its visible controls", async ({ p
       await field("Expected destination").selectOption(home);
       await expect(field("Trigger action")).toHaveCount(0);
       await click("Add verification");
+      await builder.getByText("Advanced options",{exact:true}).click();
       await name("Check setup");
       await field("Assertion").selectOption("find-text");
       await field("Scope").selectOption("heading");

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { savedTextRegion } from "./discovery-text-region.js";
 import { branchPlan } from "../demo/conditional-graph.js";
 import { inspectGraph } from "../demo/visual-graph.js";
 import { sensitiveDraft } from "../demo/visual-model.js";
@@ -53,7 +54,7 @@ const block = z.object({
   value:field.optional(), timeoutMs:revision.optional(), waitForNextMs:revision.optional(),
   assertion:z.enum(["assert-text","assert-visible","assert-count","assert-url","find-text","assert-new-text"]).optional(),
   afterKey:key.optional(), expected:field.optional(), by:label.optional(), role:label.optional(), locator:field.optional(),
-  scope:label.optional(), match:label.optional(), empty:z.boolean().optional(),
+  region:savedTextRegion.optional(), scope:label.optional(), match:label.optional(), empty:z.boolean().optional(),
   destination:page.optional(), mode:z.enum(["navigate","interaction"]).optional(), trigger:field.optional(), windowMs:revision.optional(), reviewProof:z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).strict();
 const coordinate = z.number().finite().min(-1e7).max(1e7);

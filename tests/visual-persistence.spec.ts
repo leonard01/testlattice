@@ -54,12 +54,13 @@ test("3D-T01–06/T09–11/T14 recover, validate, approve and preserve a real gr
     const suiteId = await page.locator("#workspace-suite").inputValue();
     await click("New Test");
     await field("Test name").fill("Package check");
-    await builder.getByRole("combobox",{name:"Starting page"}).selectOption(home);
     await click("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     await click("Add reusable flow");
     await field("Saved flow").selectOption({index:1});
     await click("Expand flow");
     await click("Add verification");
+    await builder.getByText("Advanced options",{exact:true}).click();
     await field("Assertion").selectOption("assert-url");
     await click("Disconnect incoming arrow");
     await field("Group by page").check();
@@ -172,8 +173,8 @@ test("3D-T03–05/T07–08/T14 concurrent copies, sensitive recovery and per-ins
     await expect(builder.locator("#vb-options")).toContainText("Browse packages");
     await click("New Test");
     await field("Test name").fill("Conflicts");
-    await builder.getByRole("combobox",{name:"Starting page"}).selectOption(home);
     await click("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     await click("Add action");
     await field("Saved element").selectOption({label:"Project name (Text field)"});
     await field("Interaction").selectOption("fill");

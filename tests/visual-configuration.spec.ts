@@ -83,8 +83,8 @@ test("configure local draft nodes without writing sources or contacting the appl
     await press("New Test");
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Test name").fill("Review project settings");
-    await dialog.getByLabel("Starting page").selectOption(home);
     await press("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     await test.step("Exact saved target, compatible interaction, fallback and reversible invalidation", async () => {
       await press("Add action");
       await choose("Saved element", project.id);
@@ -117,6 +117,7 @@ test("configure local draft nodes without writing sources or contacting the appl
     });
     await test.step("Explicit expectations, visibility, scoped text, zero and URL validation", async () => {
       await press("Add verification");
+      await builder.getByText("Advanced options",{exact:true}).click();
       await choose("Assertion", "assert-visible");
       await choose("Target by", "saved");
       await choose("Saved element", project.id);
@@ -137,6 +138,7 @@ test("configure local draft nodes without writing sources or contacting the appl
       await expect(field("Scope")).toHaveValue("search-results");
       await expect(field("Matching")).toHaveValue("contains");
       await press("Add verification");
+      await builder.getByText("Advanced options",{exact:true}).click();
       await choose("Assertion", "assert-count");
       await choose("Target by", "role");
       await choose("Role", "button");
@@ -145,6 +147,7 @@ test("configure local draft nodes without writing sources or contacting the appl
       await field("Expected count").fill("0");
       await expect(cards.nth(3)).toContainText("0 matches");
       await press("Add verification");
+      await builder.getByText("Advanced options",{exact:true}).click();
       await choose("Assertion", "assert-url");
       await field("Expected URL").fill("https://example.invalid");
       await expect(warning).toContainText("origin");

@@ -75,11 +75,13 @@ export function selectRegion(graph:Graph,scope:Selection) {
 function describe(step:TestDefinition["steps"][number],owner:string,page:string,branch:Scope,block?:Block):VerifyRow {
   const a=step.action;
   return {id:step.id,owner,kind:a.kind,page,branch,label:step.description,
-    binding:digest([step,block]),target:block?.target?.name || ("target" in a ? JSON.stringify(a.target) : undefined),
+    binding:digest([step,block]),target:block?.assertion==="find-text" && !block.reference ?
+      "Exact · "+(block.region?.alias ?? block.scope) : block?.target?.name || ("target" in a ? JSON.stringify(a.target) : undefined),
     expected:"expected" in a ? String(a.expected) : a.kind==="assert-visible" ? "visible" : undefined};
 }
 
 type Prepared={
+  locate?:boolean;
   definition:TestDefinition; baseURL:string; bindings?:Parameters<typeof runVerification>[4];
   rows:VerifyRow[]; outside:string[]; semantic:string; targetId?:string;
 };
@@ -112,10 +114,11 @@ async function graphical(graph:Graph,scope:Selection,sources:VerifySources):Prom
     row.waitMs=bindings.capture.readinessWaits.get(step.id);
     rows.push(row);
   }
-  const target=scope.target && blocks.get(scope.target);
+  const target=scope.target ? blocks.get(scope.target) : undefined;
   const targetId=target ? target.mode==="interaction" ? rows.at(-1)?.id : rows.find(r=>r.owner===target.key)?.id : undefined;
   check(scope.kind==="entire" || targetId,unavailable);
-  return {definition,baseURL:graph.page!,bindings,rows,outside,targetId,semantic:digest([semanticGraph(graph),compiled])};
+  const locate=scope.kind==="through" && target?.assertion==="find-text" && target.scope==="page";
+  return {definition,baseURL:graph.page!,bindings,rows,outside,targetId,locate,semantic:digest([semanticGraph(graph),compiled])};
 }
 
 async function ordinary(source:z.infer<typeof standard>,scope:Selection,sources:VerifySources):Promise<Prepared> {

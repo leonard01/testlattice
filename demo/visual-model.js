@@ -75,6 +75,7 @@ export function draftTitle(block) {
   if (block.view) return block.view.flowSource.name;
   if (block.kind === "Action" && block.target)
     return [interaction(block)?.label, block.target.name].filter(Boolean).join(" ");
+  if (block.assertion==="find-text" && block.expected) return "Find “"+block.expected.slice(0,55)+"”";
   return checks[block.assertion] ?? "New " + block.kind.toLowerCase();
 }
 
@@ -153,7 +154,8 @@ export function draftProblem(block, catalogue, previous, hasNext = false) {
   if (assertion === "find-text" || assertion === "assert-new-text") {
     if (assertion === "assert-new-text" && (previous?.kind !== "Action" || previous.page !== block.page ||
         previous.key !== block.afterKey)) return "Link the immediately preceding action on this page.";
-    if (assertion === "find-text" && !["page", "heading"].includes(block.scope)) return "Choose the text scope.";
+    if (assertion === "find-text" && (!["page", "heading","region"].includes(block.scope) ||
+        (block.scope==="region")!==!!block.region)) return "Choose the text scope or find a location again.";
     if (!expected?.trim() || expected.length > 500) return "Enter visible text up to 500 characters.";
     return assertion === "find-text" && expected !== expected.trim() ? "Remove surrounding whitespace for Find text." : "";
   }

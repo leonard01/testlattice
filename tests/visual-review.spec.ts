@@ -18,8 +18,8 @@ function ui(page:Page) {
     await click("New Test");
     const dialog = builder.getByRole("dialog");
     await dialog.getByLabel("Test name").fill("Inspect visits");
-    await dialog.getByLabel("Starting page").selectOption(home);
     await click("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
   };
   return {builder,control,click,field,card,create};
 }
@@ -44,6 +44,7 @@ test("3E-T01/02/04–07/09/12 reveal hidden issues and matches, move nodes and c
     await click("Expand flow");
     await expect(builder.locator("#vb-stats")).toHaveText("1 node · ≈4 steps · 1 verification · 2 pages · 2 visits");
     await click("Add verification");
+    await builder.getByText("Advanced options",{exact:true}).click();
     await field("Node name").fill("Catalog outcome");
     await field("Assertion").selectOption("assert-url");
     await click("Validate");
@@ -154,6 +155,7 @@ test("3E-T01/03/11 stale responses cannot re-enable approval, XPath review is ex
     await button(page,"Create suite").click();
     await create(home);
     await click("Add verification");
+    await builder.getByText("Advanced options",{exact:true}).click();
     await field("Assertion").selectOption("assert-count");
     await field("Target by").selectOption("xpath");
     await field("Target value").fill("//aside");

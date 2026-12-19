@@ -165,7 +165,7 @@ async function restoreGraph(data, record, saved) {
   binding = record;
   baseline = saved && fingerprint(saved);
   const {name,description,suiteId,page} = data;
-  draft = {name,description,suiteId,page,suiteName:suiteCatalogue.suites.find(s => s.id === suite)?.name};
+  draft = {name,description,suiteId,page:initialPage(suiteId,page),suiteName:suiteCatalogue.suites.find(s => s.id === suite)?.name};
   blocks = restored;
   serial = Math.max(serial,...blocks.map(b => Number(b.key.slice(5))));
   links = data.links;

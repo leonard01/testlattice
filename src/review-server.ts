@@ -1007,7 +1007,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       return !source || !represented.has(source);
     });
     const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(), suiteId);
-    return {pages:membership.pages.map(page => page.url),flows:[...pageFlows,...componentsToShow],
+    return {pages:membership.pages.map(page => page.url),
+      startingPages:membership.pages.filter(p=>p.sources.some(source=>source.startingPage)).map(p=>p.url),
+      flows:[...pageFlows,...componentsToShow],
       credentialFlowsExcluded:choices.some(page => page.credentialFlowsExcluded)};
   }
 

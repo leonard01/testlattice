@@ -32,6 +32,7 @@ import {evaluateCondition,observeCondition,reach,unobserved,type Decision,type P
 
 export type RunProgress = {decisions?:Decision[];active?:string; total:number; results:StepResult[]};
 interface RunEvents {
+  locateText?:{id:string;observe:(observation:DiscoveryTextObservation)=>void};
   signal?:AbortSignal;
   progress?:(event:RunProgress)=>void;
 }
@@ -401,11 +402,13 @@ async function executeTest(
           if (!independent && !before) throw new DiscoveryRunFailure("action");
           await flowPage.check();
           const readiness = (authoring || action.expected.trim()) && readinessWaitMs !== undefined ? { timeoutMs: readinessWaitMs, signal } : undefined;
+          const locate=verifying && independent && !region && !headingsOnly && options.locateText?.id===step.id ? options.locateText : undefined;
           const { observation, matched, areaError } = await observeFlowText(page, before, timeout, action.expected || undefined,
-            independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!(independent && textCapture?.onResult && !region && !headingsOnly) }, readiness,
+            independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!locate || !!(independent && textCapture?.onResult && !region && !headingsOnly) }, readiness,
             authoring && textCapture?.areaPreview ? {url:flowPage.url(),capture:textCapture.areaPreview} : undefined, authoring ? suggestionBaseline : undefined);
           await flowPage.check();
           if (areaError) throw new DiscoveryRunFailure(areaError === "ambiguous" ? "textRegionAmbiguous" : "textRegionMissing");
+          locate?.observe(observation);
           if (independent && observation.expectation && !authoring)
             result.flowText = { evidence: { count: observation.expectation.after, partial: observation.truncated } };
           if (textCapture?.inspectStepId === step.id) {
