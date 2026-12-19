@@ -1,5 +1,7 @@
 # Review a graphical test
 
+Use **Advanced options** in Properties for the node name, an inferred page, wait settings and alternative assertions. The **+** on a connection opens the same choices as **Add Step** at that position.
+
 Use Node 22 in a clean checkout. Run `npm ci`, `npx playwright install chromium` and `npm run start:demo`. Open http://127.0.0.1:3100/ and use only the bundled synthetic practice site. Keep all real credentials, session data and secrets out of test fields and browser recovery.
 
 ## Prepare a reviewed flow
@@ -12,17 +14,17 @@ Use Node 22 in a clean checkout. Run `npm ci`, `npx playwright install chromium`
 ## Find and resolve an error
 
 1. Choose **Visual Test Builder (Experimental) → New Test**, enter `Catalog review`, select the suite and starting URL `http://127.0.0.1:3203/`, then choose **Create test**.
-2. Choose **+ Reusable flow**, select **Browse packages** and expand it. Expect one authored node, about four canonical steps including Start, one verification and two visits. Collapse and expand again. The counts should stay the same.
-3. Add **+ Verification** named `Catalog outcome`. Choose **URL** and leave the expectation blank. Select **Validate**. Open **Validation** and compare **Errors** and **Information**. Approval must remain disabled.
-4. Choose **Group by page**. Select **Visit 2 → Collapse visit**. Select the URL error. The visit opens, the card comes into view and its properties appear. Enter `/catalog`. After a short pause the error should disappear while input focus stays in the field. **Validate test** should confirm five canonical steps. No run takes place.
-5. Turn off grouping to use connection ports. Add **+ Page transition** and select **Explicit navigation** back to the starting URL. In **Suggested next steps**, choose **Add URL check**. Verify the exact proposed URL in properties. Undo, dismiss that idea and select **Auto layout**. The dismissal should survive. Turn **Step suggestions** off and on. Connection suggestions have a separate switch.
+2. Choose **Add Step → Reusable flow**, select **Browse packages** and expand it. Expect one authored node, about four canonical steps including Start, one verification and two visits. Collapse and expand again. The counts should stay the same.
+3. Add **Add Step → Verification** named `Catalog outcome`. Choose **URL** and leave the expectation blank. Select **Validate**. Open **Validation** and compare **Errors** and **Information**. Approval must remain disabled.
+4. Choose **View → Group by page**. Select **Visit 2 → Collapse visit**. Select the URL error. The visit opens, the card comes into view and its properties appear. Enter `/catalog`. After a short pause the error should disappear while input focus stays in the field. **Validate** should confirm five canonical steps. No run takes place.
+5. Turn off grouping to use connection ports. Add **Add Step → Page transition** and select **Explicit navigation** back to the starting URL. In **Suggested next steps**, choose **Add URL check**. Verify the exact proposed URL in properties. Undo, dismiss that idea and select **Auto layout**. The dismissal should survive. Turn **View → Step suggestions** off and on. Connection suggestions have a separate switch.
 6. With just the explicit return transition added, validate again. Expect six steps, two pages and three visits. A standalone **After interaction** transition requires reviewed destination evidence in Flows. It cannot be approved as a substitute for navigation.
 
 ## Explore the canvas
 
 1. Collapse the flow. In **Find nodes**, search for `Project name` and choose **Next match**. Expect a read-only child and the synthetic input in properties. Search `Verification`, use **Previous match** and **Next match**, then search `not present`. Expect no matches.
-2. With grouping off, choose **Select multiple**. Click **Browse packages** and focus **Catalog outcome** with Tab. Press Space to include it. Use an arrow key or drag one selected card. Both authored cards should move, with unchanged connections. Undo and redo should each take one action. Exit multiple selection.
-3. Toggle **Minimap**, zoom in, then click away from the centre of the map. Check that the outlined viewport and canvas move together. With keyboard focus on the map the arrow keys pan. Enter **Full screen**. Confirm the validation panel and properties are available. Exit with Escape or **Exit full screen**.
+2. With grouping off, choose **View → Select multiple**. Click **Browse packages** and focus **Catalog outcome** with Tab. Press Space to include it. Use an arrow key or drag one selected card. Both authored cards should move, with unchanged connections. Undo and redo should each take one action. Exit multiple selection.
+3. Toggle **View → Minimap**, zoom in, then click away from the centre of the map. Check that the outlined viewport and canvas move together. With keyboard focus on the map the arrow keys pan. Enter **Full screen**. Confirm the validation panel and properties are available. Exit with Escape or **Exit full screen**.
 4. Switch **Appearance** between Dark and Light. Repeat at a 390 px viewport. The controls should wrap and panels should stack. Scroll vertically to access the library, canvas and properties. Use **Fit view** after manual zooming.
 5. For larger tests, duplicate a configured verification through **Properties → Duplicate**. Search by name, type and page. Compare 10, 50, 100 and 250 authored nodes. A draft can contain up to 500 nodes with a 2 MiB request limit. Browser recovery is separately limited to 512,000 characters per copy. Approval still requires at most 100 canonical steps including the initial navigation and every expanded flow step counted once.
 

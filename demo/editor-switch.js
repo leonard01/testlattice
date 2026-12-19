@@ -326,6 +326,6 @@ function initSwitching() {
   dialog.onclose = ()=>{
     stepEdit = undefined;
     vb("step-list").replaceChildren();
-    vb("standard").focus();
+    vb("more").focus({preventScroll:true});
   };
 }

@@ -95,16 +95,23 @@ async function duringOperation(task) {
   }
 }
 
+function hasSavedApproval() {
+  return !!(draft && !dirty && binding?.fileId && binding.runnable);
+}
+
 function updateIdentity() {
   const id = draft?.suiteId ?? suite;
   const group = suiteCatalogue.suites.find(s=>s.id===id);
   const suiteName = group ? suiteLabel(group) : id ? "Suite unavailable" : "Select a suite";
-  const approved = !dirty && binding?.fileId && binding.runnable;
-  const status = draft ? "" : blocks.length ? "Read-only preview" : "Suite library";
+  const approved = hasSavedApproval();
+  const status = !draft ? (blocks.length ? "Read-only preview" : "Suite library") :
+    approved ? "Saved" : !dirty && binding?.status==="Incomplete" ? "Saved draft" : "";
   vb("context").textContent = [draft ? "Graphical test" : "",status,suiteName].filter(Boolean).join(" · ");
   vb("dirty").dataset.state = dirty ? "unsaved" : approved ? "approved" : "saved";
-  vb("run-saved").hidden = !draft || !approved;
-  vb("approve").hidden = !draft || !!approved;
+  if (draft && vb("path").dataset.error!=="true")
+    vb("path").textContent = approved ? "Saved revision · v"+binding.version : "Draft preview";
+  vb("run-saved").hidden = !approved;
+  vb("approve").hidden = !draft || approved;
   vb("save").classList.toggle("secondary",!dirty);
   vb("guidance").textContent = approved ? "Run the approved revision here or in Run Tests." :
     !draft?.page ? "Select a starting page on Begin test. You can save an incomplete draft." :

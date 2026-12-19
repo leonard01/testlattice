@@ -94,6 +94,7 @@ function branchProjection() {
 }
 
 // Measure sibling lanes independently. The join goes below the longer arm.
+const branchGap = 54;
 function branchLayout() {
   const points = new Map(), rows = new Map();
   for (const node of nodes) {
@@ -124,7 +125,7 @@ function branchLayout() {
         y = Math.max(placeLane(a,x-b.width*140,y),placeLane(b,x+a.width*140,y));
       } else for (const id of part) {
         points.set(id,{x,y});
-        y += cardHeight+86;
+        y += cardHeight+branchGap;
       }
     }
     return y;
@@ -143,7 +144,7 @@ function paintBranches() {
     const x = a.x+cardWidth/2, y = a.y+cardHeight, end = b.x+cardWidth/2;
     const direct = arm && items.get(edge.from).join===to;
     const joining = graph.joins.has(to);
-    const mid = joining && !direct ? b.y-40 : y+40;
+    const mid = joining && !direct ? b.y-branchGap/2 : y+branchGap/2;
     const path = document.createElementNS("http://www.w3.org/2000/svg","path");
     const exitSide = joining && !direct ? (x<end?-1:1) : 0;
     const lane = direct ? x+side*106 : end+exitSide*48;

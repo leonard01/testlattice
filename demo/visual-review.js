@@ -19,15 +19,19 @@ function renderIssues() {
   const issues = checkedIssues || liveIssues;
   const total = severity => issues.filter(i => i.severity === severity).length;
   const errors = total("error"), warnings = total("warning");
-  const state = validating ? "checking" : errors ? "error" : !validation ? "unchecked" :
+  // The ticket is consumed on approval. A signed revision can run, but this
+  // says nothing about the current state of external dependencies.
+  const approved = hasSavedApproval();
+  const state = validating ? "checking" : errors ? "error" : approved && !validation ? "approved" : !validation ? "unchecked" :
     warnings ? "warning" : "validated";
   vb("validation").dataset.state = state;
   vb("check-state").textContent = {checking:"Validating",error:checkedIssues ? "Validation failed" : "Not validated",
-    unchecked:"Not validated",warning:"Validated with warnings",validated:"Validated"}[state];
+    approved:"Approval saved",unchecked:"Not validated",warning:"Validated with warnings",validated:"Validated"}[state];
   vb("counts").textContent = errors + (errors === 1 ? " error · " : " errors · ") +
     warnings + (warnings === 1 ? " warning · " : " warnings · ") + total("info") + " info";
   const needsReview = !!validation?.review && !vb("ack").checked;
   vb("reason").textContent = validating ? "Checking current sources…" : errors ? "Resolve errors before approval." :
+    approved ? (validation ? "Current sources checked." : "Validate to recheck current sources.") :
     !validation ? "Validate before approval." : needsReview ? "Review warnings before approval." : "Ready for review · no execution";
   vb("approve").disabled = !validation || !!errors || needsReview || validating;
   vb("consent").hidden = !validation?.review;

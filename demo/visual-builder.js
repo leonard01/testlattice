@@ -756,6 +756,7 @@ function draw(layout = false) {
   }
   vb("connect").hidden = !draft || hasBranches();
   vb("view").hidden = !draft;
+  vb("more").hidden = !draft && !blocks.length;
   vb("draft-actions").hidden = vb("validate").hidden = vb("dirty").hidden = !draft;
   const newButton = vb("new");
   if (draft && newButton.parentNode !== vb("actions")) vb("actions").prepend(newButton);
@@ -764,8 +765,7 @@ function draw(layout = false) {
   vb("standard").hidden = !!standardCanvas || (!draft && !blocks[0]?.fileId);
   vb("empty").hidden = !!nodes.length;
   vb("path").dataset.error = String(!!problem);
-  vb("path").textContent = !nodes.length ? "" : problem || (draft ?
-    "Draft only · " + blocks.length + (blocks.length === 1 ? " node" : " nodes") + " · No execution" : "Connected preview · No execution");
+  vb("path").textContent = !nodes.length ? "" : problem || "Connected preview · No execution";
   syncWorking();
   updateIdentity();
   vb("title").textContent = draft?.name ?? (blocks.length === 1 ? blocks[0].title ?? blocks[0].view.definition.title : "Test canvas");
@@ -835,7 +835,7 @@ function fit() {
   const xs = nodes.map(n => positions.get(n.id).x), ys = nodes.map(n => positions.get(n.id).y);
   const left = Math.min(...xs), top = Math.min(...ys);
   const width = Math.max(...xs) + cardWidth - left, height = Math.max(...ys) + cardHeight - top;
-  const gutter = draft ? 76 : 48;
+  const gutter = draft && !hasBranches() ? 76 : 48;
   scale = Math.min(1, Math.max(1, canvas.clientWidth - gutter) / width, Math.max(1, canvas.clientHeight - gutter) / height);
   pan = { x: (canvas.clientWidth - width * scale) / 2 - left * scale,
     y: (canvas.clientHeight - height * scale) / 2 - top * scale };

@@ -135,6 +135,9 @@ test("Compact builder saves, verifies, validates and runs an exact heading in bo
     const {record}=await operation("Approve","approve");
     expect(record.version).toBe(1);
     await expect(builder.locator("#vb-approve")).toBeHidden();
+    await expect(state).toHaveText("Approval saved");
+    await expect(builder.locator("#vb-path")).toHaveText("Saved revision · v1");
+    await expect(builder.locator("#vb-reason")).toContainText("recheck current sources");
     await click("Run saved revision");
     await click("Run this revision");
     await expect(page.locator(".execution-view [role=status]")).toContainText("passed",{timeout:15000});
