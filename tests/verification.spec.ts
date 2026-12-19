@@ -334,12 +334,20 @@ test("Graphical library reopens a conditional draft and runs both branches of th
     await expect(page.locator("#suite-site")).toHaveValue(suiteId);
     await expect(page.locator("#approved-tests")).toHaveValue(approved.fileId);
     await expect(page.locator("#suite-test-list input")).toHaveCount(1);
+    const member=page.locator("#suite-test-list input");
+    const settings=await page.context().newPage();
+    await b("Select first 10").click();
     for (const stock of [true,false]) {
-      if (!stock) await b("Run Tests").click();
+      if (!stock) {
+        const refreshed=page.waitForResponse(r=>r.url().endsWith("/api/tests"));
+        await b("Run Tests").click();
+        await refreshed;
+      }
       await expect(page.locator("#suite-site")).toHaveValue(suiteId);
-      await expect(page.locator("#suite-test-list input")).toHaveCount(1);
+      await expect(member).toHaveCount(1);
+      await expect(member).toHaveValue(approved.fileId);
+      await expect(member).toBeChecked();
       site.configure({stock});
-      await b("Select first 10").click();
       const start=page.waitForResponse(r=>r.url().endsWith("/api/suites"));
       await b("Run selected suite").click();
       const batch=await (await start).json();
@@ -351,7 +359,12 @@ test("Graphical library reopens a conditional draft and runs both branches of th
       expect(site.effects).toEqual([stock?"reserve":"notify","continue"]);
       console.log("Suite revision",approved.fileId,stock?"TRUE":"FALSE",site.effects.join(","));
       await capture(stock?"05-true":"06-false");
+      await settings.goto(home+"setup");
+      await expect(settings.locator("p")).toContainText(stock?"reserve, continue":"notify, continue");
+      if (process.env.GRAPHICAL_EVIDENCE)
+        await settings.screenshot({path:join(process.env.GRAPHICAL_EVIDENCE,stock?"05-effects.png":"06-effects.png")});
     }
+    await settings.close();
     expect(errors).toEqual([]);
   } finally {
     server.close();site.close();
