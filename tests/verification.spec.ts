@@ -96,7 +96,7 @@ test("G6-T01,03–05,15–17,21,23,26 standard unsaved diagnosis, correction and
     await rm(root,{recursive:true,force:true});
   }
 });
-async function stockDraft(page:Page,site:ReturnType<typeof createConditionalFixture>,app:string,home:string) {
+async function stockDraft(page:Page,site:ReturnType<typeof createConditionalFixture>,app:string,home:string,capture?:(name:string)=>Promise<void>) {
   const b=(name:string)=>button(page,name), f=(name:string)=>page.getByLabel(name,{exact:true});
   const builder=page.locator("#visual-builder");
   const click=(name:string)=>builder.getByRole("button",{name,exact:true}).click();
@@ -127,6 +127,10 @@ async function stockDraft(page:Page,site:ReturnType<typeof createConditionalFixt
   const traffic:string[]=[];
   site.on("request",r=>traffic.push(r.url!));
   await b("Visual Test Builder (Experimental)").click();
+  if (capture) {
+    await builder.scrollIntoViewIfNeeded();
+    await capture("00-default");
+  }
   await click("New Test");
   await prop("Test name").fill("Practice stock");
   await click("Create test");
@@ -253,10 +257,21 @@ test("Graphical library reopens a conditional draft and runs both branches of th
   const get=async(path:string)=>(await request.get(app+"/api/"+path)).json();
   try {
     await page.setViewportSize({width:1500,height:1050});
-    const {b,builder,click,prop,operation,card,errors}=await stockDraft(page,site,app,home);
+    const {b,builder,click,prop,operation,card,errors}=await stockDraft(page,site,app,home,capture);
+    await builder.locator("#vb-validation summary").click();
+    const findings=builder.locator("#vb-results button[data-level=error]");
+    await expect(findings.first()).toBeVisible();
+    await builder.scrollIntoViewIfNeeded();
+    await capture("00-findings");
+    await findings.first().click();
+    await expect(card(6)).toHaveAttribute("aria-pressed","true");
+    await builder.locator("#vb-validation summary").click();
     await prop("Expected text").fill("Visit complete");
     const suiteId=await page.locator("#workspace-suite").inputValue();
     await card(1).click();
+    await builder.scrollIntoViewIfNeeded();
+    await click("Fit view");
+    await capture("00-conditional");
     const insert=builder.getByRole("button",{name:"Insert on TRUE",exact:true});
     await insert.press("Enter");
     const menu=builder.locator("#vb-insert-menu");
@@ -323,6 +338,8 @@ test("Graphical library reopens a conditional draft and runs both branches of th
     const {record:approved}=await operation("Approve","approve");
     expect(approved).toMatchObject({version:1,suiteId,testId:record.testId});
     await expect(b("Run saved revision")).toBeVisible();
+    await builder.scrollIntoViewIfNeeded();
+    await capture("04-approved");
     await click("Test details");
     await expect(builder.locator("#vb-suite")).toBeDisabled();
     await click("Cancel");
