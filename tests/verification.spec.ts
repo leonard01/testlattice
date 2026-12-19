@@ -129,8 +129,8 @@ async function stockDraft(page:Page,site:ReturnType<typeof createConditionalFixt
   await b("Visual Test Builder (Experimental)").click();
   await click("New Test");
   await prop("Test name").fill("Practice stock");
-  await builder.getByRole("combobox",{name:"Starting page"}).selectOption(home);
   await click("Create test");
+  await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
   async function operation(label:string,path:string) {
     const done=page.waitForResponse(r=>r.url().endsWith("/visual-drafts/"+path));
     await click(label);
@@ -139,10 +139,6 @@ async function stockDraft(page:Page,site:ReturnType<typeof createConditionalFixt
     await expect(builder).not.toHaveAttribute("inert");
     return response.json();
   }
-  const leaf=async(path:string,type:string,label:string)=>{
-    await select("Observation "+path,type);
-    await select("Condition element "+path,{label});
-  };
   const action=async(label:string)=>{
     await click("Add action");
     await select("Saved element",{label:label+" (Button)"});
@@ -151,12 +147,13 @@ async function stockDraft(page:Page,site:ReturnType<typeof createConditionalFixt
   const arm=async(id:number,choice:string)=>{await card(id).click();await click("Insert on "+choice);};
 
   await click("Add IF");
-  await leaf("1.1","checked","In stock");
+  await select("Observation","checked");
+  await select("Condition element",{label:"In stock"});
   await arm(1,"TRUE");await action("Reserve item");
   await arm(1,"FALSE");await action("Notify me");
   await action("Finish visit");
   await click("Add verification");
-  return {b,click,prop,select,operation,card,errors,traffic};
+  return {b,builder,click,prop,select,operation,card,errors,traffic};
 }
 
 test("G6-T02–04,06–07,10–14,21–22,24,26,28–30 scoped branch effects and approved coverage",async({page,browser,request})=>{
@@ -166,7 +163,7 @@ test("G6-T02–04,06–07,10–14,21–22,24,26,28–30 scoped branch effects an
   const app=await listen(server), home=await listen(site)+"/";
   const get=async(path:string)=>(await request.get(app+"/api/"+path)).json();
   try {
-    const {b,click,prop,select,operation,card,errors,traffic}=await stockDraft(page,site,app,home);
+    const {b,builder,click,prop,select,operation,card,errors,traffic}=await stockDraft(page,site,app,home);
     const v=verify(page);
     await click("Verify");
     await v.plan();
@@ -180,7 +177,7 @@ test("G6-T02–04,06–07,10–14,21–22,24,26,28–30 scoped branch effects an
     expect(site.effects).toEqual(["reserve","continue"]);
     await expect(v.view.locator('[data-state=passed], [data-state=TRUE]')).toHaveCount(4);
     await v.close();
-    await select("Assertion","find-text");await select("Scope","page");
+    await expect(builder.getByText(/Text · Exact · Visible page text/)).toBeVisible();
     await prop("Expected text").fill("Visit complete");
     await click("Standard editor");
     await page.locator("#vb-verify-standard").click();
@@ -256,22 +253,26 @@ test("G7 cancelled after a decision, failed batch survives revision, removal, re
     return r.json();
   };
   try {
-    const {b,click,prop,select,operation,card,errors}=await stockDraft(page,site,app,home);
+    const {b,builder,click,prop,select,operation,card,errors}=await stockDraft(page,site,app,home);
     const suiteId=await page.locator("#workspace-suite").inputValue();
     const approve=async()=>{
       await operation("Validate","validate");
       return (await operation("Approve","approve")).record.fileId;
     };
-    await select("Assertion","find-text");await select("Scope","page");
-    await prop("Expected text").fill("Visit impossible");
+    await builder.getByText("Advanced options",{exact:true}).click();
+    await select("Assertion","assert-url");
+    await prop("Expected URL").fill("/missing");
     site.configure({stock:true,enabled:true});
     const negative=await approve();
     await click("Run approved v1");
     const start=page.waitForResponse(r=>r.url().endsWith("/api/run"));
     await b("Run this revision").click();
     const {id}=await (await start).json();
-    await expect.poll(()=>site.effects).toEqual(["reserve","continue"]);
+    await expect.poll(()=>site.effects,{intervals:[50,100]}).toEqual(["reserve","continue"]);
+    const terminal=page.waitForResponse(async r=>r.url()===app+"/api/runs/"+id && (await r.json()).state==="finished");
     await b("Cancel run").click();
+    const confirmed=await (await terminal).json();
+    expect(confirmed.report.status).toBe("cancelled");
     await expect(page.locator(".execution-view [role=status]")).toContainText("Cancelled");
     await expect(page.getByText(/Selected path verdict/).first()).toContainText("Cancelled");
     const stopped=await get("runs/"+id+"/graph");
@@ -329,7 +330,7 @@ test("G7 cancelled after a decision, failed batch survives revision, removal, re
     const assign=async(target:string|null)=>post("test-suites",{action:"assign",suiteId:target,testId:pass.id,expectedRevision:await revision()});
     await assign(null);
     await check(0);
-    const other=await post("test-suites",{action:"create",expectedRevision:await revision(),name:"Other",origin:home});
+    const other=await post("test-suites",{action:"create",expectedRevision:await revision(),name:"Other",origin:new URL(home).origin});
     const otherId=other.suites.find((s:{name:string})=>s.name==="Other").id;
     await assign(otherId);
     await check(0);
@@ -376,8 +377,8 @@ test("G6-T08–09,20,26 selected repeated flow, reviewed prefixes and source los
     await expect(builder.locator("#vb-options")).toContainText("Browse packages");
     await click("New Test");
     await field("Test name").fill("Repeated catalog");
-    await builder.getByRole("combobox",{name:"Starting page"}).selectOption(home);
     await click("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     for(let i=0;i<2;i++){
       if(i){
         await click("Add page transition");
@@ -388,6 +389,7 @@ test("G6-T08–09,20,26 selected repeated flow, reviewed prefixes and source los
       await field("Saved flow").selectOption({index:1});
     }
     await click("Add verification");
+    await builder.getByText("Advanced options",{exact:true}).click();
     await field("Assertion").selectOption("assert-text");
     await field("Target by").selectOption("id");
     await field("Target value").fill("catalog-project");

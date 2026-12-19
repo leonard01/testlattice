@@ -57,6 +57,7 @@ function branchIssues(rows) {
   const issues = [];
   const error = (node,message)=>issues.push({severity:"error",node,code:"branch.invalid",message});
   if (graph.error) error(undefined,graph.error);
+  if (!startingPages(draft.suiteId).includes(draft.page)) error("start","Choose a current starting page on Begin test.");
   for (const row of rows) {
     const b = items.get(row.key);
     if (row.problem || row.stale) error(row.key,row.problem || "Check the saved flow revision.");
@@ -72,7 +73,10 @@ function branchProjection() {
   const shown = [], arrows = [], last = new Map();
   for (const id of graph.order) {
     const b = items.get(id);
-    if (b.kind==="Join") items.set(id,{...b,page:pagesOf(items.get(graph.incoming.get(id)[0])).exit});
+    if (b.kind==="Join") {
+      const incoming=graph.incoming.get(id).map(key=>pagesOf(items.get(key)).exit);
+      items.set(id,{...b,page:incoming.every(p=>p===incoming[0]) ? incoming[0] : undefined});
+    }
     const scope = graph.ancestors.get(id);
     if (scope.some(s=>closedVisits.has(s.id))) continue;
     const branch = scope.at(-1);
@@ -82,7 +86,7 @@ function branchProjection() {
     const issue = b.key && !b.view ? localProblem(b) : "";
     const detail = closed ? (graph.order.indexOf(b.join)-graph.order.indexOf(id)-1)+" hidden nodes · expand in Properties" :
       b.join ? "TRUE ↙   ↘ FALSE  ·  "+b.timeoutMs+" ms" : graph.joins.has(id) ? "After "+graph.joins.get(id) : draftDetail(b);
-    shown.push({id,owner:id,kind:b.kind,label,title:b.key?draftTitle(b):b.kind,page:pagesOf(items.get(id)).entry,
+    shown.push({id,owner:id,kind:b.kind,label,title:b.key?draftTitle(b):id==="start"?"Begin test":b.kind,page:pagesOf(items.get(id)).entry,
       block:b.key?b:undefined,incomplete:!!issue,detail:issue || detail});
     let tail = id;
     for (const child of children) {
@@ -177,6 +181,7 @@ function branchProperties(b,panel) {
       button("Insert after Join",()=>chooseBranch(graph.outgoing.get(b.key)[0])));
     return;
   }
+  const advanced=conditionEditor(b,panel);
   const closed = closedVisits.has(b.key);
   panel.append(make("h4","IF "+b.key+" → Join "+b.join),button(closed?"Expand branches":"Collapse branches",()=>{
     remember();
@@ -186,6 +191,6 @@ function branchProperties(b,panel) {
   for (const arm of ["TRUE","FALSE"]) panel.append(button("Insert on "+arm,()=>{
     chooseBranch(graph.outgoing.get(b.key).find(e=>e.arm===arm));
   }));
-  conditionEditor(b,panel);
+  panel.append(advanced);
   panel.append(button("Delete IF and branches",()=>deleteConditional(b)));
 }

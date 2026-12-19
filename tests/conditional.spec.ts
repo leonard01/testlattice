@@ -51,8 +51,8 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
     const suiteId=await page.locator("#workspace-suite").inputValue();
     await click("New Test");
     await prop("Test name").fill("Practice stock");
-    await builder.getByRole("combobox",{name:"Starting page"}).selectOption(home);
     await click("Create test");
+    await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     async function operation(label:string,path:string) {
       const done=page.waitForResponse(r=>r.url().endsWith("/visual-drafts/"+path));
       await click(label);
@@ -62,8 +62,9 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
       return response.json();
     }
     const leaf=async(path:string,type:string,label:string)=>{
-      await select("Observation "+path,type);
-      await select("Condition element "+path,{label});
+      const suffix=path ? " "+path : "";
+      await select("Observation"+suffix,type);
+      await select("Condition element"+suffix,{label});
     };
     const action=async(label:string)=>{
       await click("Add action");
@@ -98,11 +99,17 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
       return model;
     };
     await click("Add IF");
+    const properties=builder.locator("#vb-properties");
+    await expect(properties.locator("select").first()).toHaveAccessibleName("Observation");
+    await expect(prop("Condition element")).toBeVisible();
+    await expect(prop("Logic 1")).toHaveCount(0);
+    await expect(prop("Condition timeout")).toBeHidden();
+    await expect(prop("Condition page")).toHaveValue(home);
     expect((await operation("Save draft","save")).record.status).toBe("Incomplete");
     await click("Clear canvas");
     await operation("Open draft","open");
     await card(1).click();
-    await leaf("1.1","checked","In stock");
+    await leaf("","checked","In stock");
     await arm(1,"TRUE"); await action("Reserve item");
     await prop("Node name").fill("Stock branch");
     await click("Delete node");
@@ -112,12 +119,13 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
     await click("Undo");
     await arm(1,"FALSE"); await action("Notify me");
     await action("Finish visit");
-    await click("Add verification");await select("Assertion","find-text");await select("Scope","page");
+    await click("Add verification");await expect(builder.getByText(/Text · Exact · Visible page text/)).toBeVisible();
     await prop("Expected text").fill("Visit complete");
     await card(1).click();await click("Collapse branches");await expect(card(3)).toHaveCount(0);
     await prop("Find nodes").fill("Stock branch");await click("Next match");await expect(card(3)).toBeVisible();
     await click("Standard editor");
     await expect(page.locator("#vb-step-list")).toContainText("ELSE");
+    await expect(page.locator("#vb-step-list")).not.toContainText("1.1 · In stock");
     await expect(page.locator("#vb-add-check")).toBeHidden();
     await click("Graphical builder");
     const first=await approve();
@@ -134,7 +142,19 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
     expect(ambiguous.coverage[0]).toMatchObject({TRUE:1,FALSE:1,ERROR:1});
     expect(ambiguous.job.report.steps.slice(1).map((s:{reach:string})=>s.reach)).toEqual(["unknown","unknown","skipped","skipped"]);
     await card(1).click();await click("Add condition");
+    await expect(prop("Logic 1")).toHaveValue("AND");
     await leaf("1.2","enabled","Buy now");
+    await click("Add group");
+    await leaf("1.3.1","checked","Delivery");
+    await expect(prop("Logic 1.3")).toHaveCount(0);
+    await properties.getByRole("button",{name:"Add condition",exact:true}).first().click();
+    await expect(prop("Logic 1.3")).toHaveValue("OR");
+    await leaf("1.3.2","checked","Collection");
+    await operation("Save draft","save");
+    await click("Clear canvas");await operation("Open draft","open");await card(1).click();
+    await expect(prop("Logic 1.3")).toHaveValue("OR");
+    await expect(prop("Condition element 1.3.2").locator("option:checked")).toHaveText("Collection");
+    await properties.getByRole("button",{name:"Remove",exact:true}).last().click();
     await approve();
     const disabled=await run({stock:true},["FALSE"],no);
     expect(disabled.coverage[0]).toMatchObject({TRUE:0,FALSE:1});
@@ -146,8 +166,10 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
     await run({},["FALSE"],no);
     await card(1).click();
     await builder.getByRole("button",{name:"Remove",exact:true}).last().click();
-    await leaf("1.1","checked","In stock");
-    await arm(1,"TRUE");await click("Add IF");await leaf("1.1","checked","Eligible");
+    await expect(prop("Logic 1")).toHaveCount(0);
+    await expect(prop("Condition element").locator("option:checked")).toHaveText("Delivery");
+    await leaf("","checked","In stock");
+    await arm(1,"TRUE");await click("Add IF");await leaf("","checked","Eligible");
     await card(3).click();await click("Delete node");
     await arm(7,"TRUE");await action("Reserve item");
     await arm(7,"FALSE");await action("Notify me");
@@ -158,7 +180,7 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
     expect(outer.job.report.decisions[1].reach).toEqual("not taken");
     await card(7).click();await click("Delete IF and branches");
     await arm(1,"TRUE");await action("Reserve item");
-    await card(1).click();await leaf("1.1","checked","Member");
+    await card(1).click();await leaf("","checked","Member");
     await approve();
     await run({member:true},["TRUE"],yes);await run({},["FALSE"],no);
     expect((await get("runs/"+initial.id+"/graph")).coverage[0]).toMatchObject({TRUE:1,FALSE:1,ERROR:1});
@@ -188,7 +210,9 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
     await approve();
     const failed=await run({member:true},["TRUE"],yes,"assertion-failed");
     expect(failed.coverage[0]).toMatchObject({TRUE:1,FALSE:0});
-    await card(1).click();await select("Condition timeout","10000");
+    await card(1).click();
+    await properties.getByText("Advanced options",{exact:true}).click();
+    await select("Condition timeout","10000");
     const active=await approve();
     site.configure({});
     await click("Run approved v"+version);

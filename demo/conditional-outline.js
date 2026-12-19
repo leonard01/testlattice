@@ -41,12 +41,13 @@ function conditionalOutline(tree,model,job,previous) {
           choice && choice.durationMs+" ms elapsed","Conditions"].filter(Boolean).join(" · "),id+"/logic",!!choice);
         if (choice?.error) config.open=true;
         if (choice?.error) config.append(make("p",choice.error,"vb-warning"));
+        const simple=b.condition.children.length===1 && !b.condition.children[0].children;
         function describe(group,path) {
           group.children.forEach((child,i)=>{
             const key=path+"."+(i+1);
             if (child.children) return describe(child,key);
             const leaf=choice?.leaves.find(l=>l.path===key);
-            config.append(make("p",[key,conditionSummary(child),child.target && "rev "+child.target.revision,
+            config.append(make("p",[!simple && key,conditionSummary(child),child.target && "rev "+child.target.revision,
               leaf?.outcome,leaf && "Observed "+(leaf.observed===undefined?"unavailable":JSON.stringify(leaf.observed)),
               leaf && leaf.durationMs+" ms"].filter(Boolean).join(" · ")));
           });
@@ -65,7 +66,7 @@ function conditionalOutline(tree,model,job,previous) {
         const group=rows.filter(r=>r.step.owner===id);
         const label=!b ? (id==="start"?"Start · "+tree.page:"End") :
           b.kind==="Join" ? "Join "+id+" · Common continuation after "+plan.joins.get(id) :
-          [id,b.kind,b.reference?.name || b.description,b.action || b.assertion,b.target?.name,
+          [id,b.kind,b.reference?.name || b.description,b.action || b.assertion,b.target?.name,b.region?.alias || b.scope,
             b.expected!==undefined && JSON.stringify(b.expected),b.destination].filter(Boolean).join(" · ");
         if (!group.length && (!b || b.kind==="Join")) parent.append(make("p",label));
         else {
