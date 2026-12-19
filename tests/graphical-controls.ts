@@ -11,7 +11,7 @@ export async function builderCommand(scope: Locator | Page, name: string) {
     return;
   }
   if (["Test details","Discard changes","Clear canvas","Save as new"].includes(name) ||
-      (["Standard editor","New Test"].includes(name) && !await button(name).isVisible())) {
+      (name==="Standard editor" && !await button(name).isVisible())) {
     await button("More actions").click();
   } else if (name==="Select multiple" || name==="Paste") {
     await button("View").click();
@@ -27,7 +27,7 @@ export function diagnoseSuiteTraces(browser: import("@playwright/test").Browser)
     const context = await create(options);
     const start = context.tracing.start.bind(context.tracing);
     context.tracing.start = async settings => {
-      try { await start(settings); }
+      try { return await start(settings); }
       catch (error) {
         console.log("Mixed suite trace diagnostic:", /tracing has been already started|tracing already started|must stop tracing|already started recording/i.test(String(error))
           ? "context.tracing.start rejected a second trace" : "other trace setup error");

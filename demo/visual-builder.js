@@ -758,9 +758,6 @@ function draw(layout = false) {
   vb("view").hidden = !draft;
   vb("more").hidden = !draft && !blocks.length;
   vb("draft-actions").hidden = vb("validate").hidden = vb("dirty").hidden = !draft;
-  const newButton = vb("new");
-  if (draft && newButton.parentNode !== vb("actions")) vb("actions").prepend(newButton);
-  if (!draft && newButton.parentNode === vb("actions")) vb("identity").after(newButton);
   vb("verify").hidden = !draft && !(standardCanvas && standardCanvas.data===definition);
   vb("standard").hidden = !!standardCanvas || (!draft && !blocks[0]?.fileId);
   vb("empty").hidden = !!nodes.length;

@@ -13,7 +13,7 @@ Use a clean synthetic workspace and Node 22. Run `npm ci`, `npx playwright insta
 
 ## Branches, navigation and recovery
 
-1. Follow [the practice stock journey](graphical-library.md) using [practice settings](http://127.0.0.1:3204/setup). Use **More actions** (•••) for New Test when a draft is already open. Compare both effects logs on the same approved file. Check that context menus anchored to a connection or branch use that position.
+1. Follow [the practice stock journey](graphical-library.md) using [practice settings](http://127.0.0.1:3204/setup). Use **+ New Test** in the header even when a draft is already open. Compare both effects logs on the same approved file. Check that context menus anchored to a connection or branch use that position.
 2. On a new draft, try the AND/OR groups and nested IF in [the conditional journeys](conditional-testing.md). In **More actions → Standard editor** inspect both arms and return through **Graphical builder**. Confirm the same suite, title and graph.
 3. Search for `Reserve` in **Find nodes**, use Next match, then clear the search. Try **Zoom in**, **Zoom out**, **Auto layout**, **Fit view** and **Full screen**. In **View**, turn on the minimap. Confirm Escape closes the open menu before exiting full screen. Check that the library and Properties scroll independently.
 4. Follow [the two-page source](visual-builder.md#create-a-two-page-source) using `http://127.0.0.1:3203/` and `http://127.0.0.1:3203/catalog`. Use **Add Step → Reusable flow** and choose **Browse packages**. Inspect the flow with **Expand flow**. Add a page transition and check the inferred source under **Advanced options**.

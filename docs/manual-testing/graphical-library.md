@@ -17,7 +17,7 @@ Use a fresh synthetic workspace with Node 22. Run `npm ci`, `npx playwright inst
 
 ## Check suite changes separately
 
-1. In **Discovery → Elements → New suite**, create `Other suite` with Page 1 URL `http://127.0.0.1:3204/setup`. Return to Practice shop and choose **More actions → New Test** in the builder and create a separate graphical test named `Move check` with the shop as its starting page. Save the empty draft.
+1. In **Discovery → Elements → New suite**, create `Other suite` with Page 1 URL `http://127.0.0.1:3204/setup`. Return to Practice shop and choose **+ New Test** in the builder and create a separate graphical test named `Move check` with the shop as its starting page. Save the empty draft.
 2. Choose **More actions → Test details → Test suite → Other suite → Move draft** and confirm. The missing shop page must block the move and leave the original intact. Cancel. Add `http://127.0.0.1:3204/` as a starting page in Other suite and refresh.
 3. Reopen Move check and repeat the move. Confirm the new suite in the header. In Test Management, filtering to Practice shop hides Move check. **All suites** shows it once under Other suite. Reopen it and check the starting page. Practice stock and its execution history must stay in Practice shop.
 

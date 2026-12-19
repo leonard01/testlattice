@@ -44,6 +44,14 @@ test("author a graphical path without saved assets and preserve editing boundari
     const suite = await active.inputValue();
     await button(page, "Visual Test Builder (Experimental)").click();
     await expect(builder.locator("#vb-prompt")).toContainText("no compatible saved items");
+    const newTest = builder.locator(".vb-bar").getByRole("button",{name:"New Test",exact:true});
+    async function checkHeader() {
+      await expect(newTest).toBeVisible();
+      await expect(newTest).toHaveText("+ New Test");
+      await expect(builder.locator("#vb-actions #vb-new")).toHaveCount(0);
+      await expect(builder.locator("#vb-new")).toHaveCount(1);
+    }
+    await checkHeader();
     visits.length = 0;
     page.on("request", req => {
       if (req.method() === "POST" && !req.url().endsWith("/suite-choices")) activity.push(new URL(req.url()).pathname);
@@ -165,14 +173,31 @@ test("author a graphical path without saved assets and preserve editing boundari
       page.once("dialog", dialog => dialog.dismiss());
       await click("Clear canvas");
       await expect(nodes).toHaveCount(6);
-      await click("New Test");
+      for (const [theme,width] of [["light",1280],["dark",1560]] as const) {
+        await page.setViewportSize({width,height:1040});
+        await page.locator("#appearance").selectOption(theme);
+        await checkHeader();
+        await expect(builder.locator("#vb-dirty")).toContainText("Unsaved");
+        await builder.scrollIntoViewIfNeeded();
+        if (process.env.GRAPHICAL_EVIDENCE) await page.screenshot({
+          path:join(process.env.GRAPHICAL_EVIDENCE,"new-test-"+theme+".png")});
+      }
+      await newTest.click();
+      await expect(settings.getByLabel("Test suite")).toHaveValue(suite);
       await settings.getByLabel("Test name").fill("Fresh test");
       page.once("dialog", dialog => dialog.dismiss());
       await click("Create test");
       await expect(settings).toBeVisible();
+      await expect(builder.locator("#vb-title")).toHaveText("Browse packages");
+      await expect(nodes).toHaveCount(6);
+      await expect(active).toHaveValue(suite);
       page.once("dialog", dialog => dialog.accept());
       await click("Create test");
       await expect(nodes).toHaveCount(2);
+      await checkHeader();
+      await expect(active).toHaveValue(suite);
+      await expect(builder.locator("#vb-title")).toHaveText("Fresh test");
+      await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
       for (const key of ["undo", "redo", "paste"]) await expect(builder.locator("#vb-" + key)).toBeDisabled();
       expect(activity).toEqual([]);
       expect(visits).toEqual([]);
