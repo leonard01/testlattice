@@ -11,7 +11,7 @@ import {
   type Page,
   type Locator,
 } from "playwright";
-import { parseDiscoveryRunDefinition, parseTestDefinition } from "./schema.js";
+import { verificationSchema, parseDiscoveryRunDefinition, parseTestDefinition } from "./schema.js";
 import { requiresExactText } from "./assertion-repair-policy.js";
 import { assertCredentialsReviewed } from "./credential-guard.js";
 import { coverageWarnings } from "./requirement-preservation.js";
@@ -28,7 +28,15 @@ import type { PreviewCapture } from "./discovery-element-previews.js";
 import { captureVisibleFlowText, observeFlowText, type DiscoveryTextObservation } from "./discovery-visible-text.js";
 import type { TextRegionLocator } from "./discovery-text-region.js";
 
-export interface RunOptions {
+import {evaluateCondition,observeCondition,reach,unobserved,type Decision,type Program} from "./conditional-evaluation.js";
+
+export type RunProgress = {decisions?:Decision[];active?:string; total:number; results:StepResult[]};
+interface RunEvents {
+  locateText?:{id:string;observe:(observation:DiscoveryTextObservation)=>void};
+  signal?:AbortSignal;
+  progress?:(event:RunProgress)=>void;
+}
+export interface RunOptions extends RunEvents {
   baseURL: string;
   outputDir: string;
   headed?: boolean;
@@ -88,7 +96,8 @@ export async function runTest(
 type FlowTargets = ReadonlyMap<string, FlowTarget>;
 export type ReviewedFlowTransition = { stepId: string; source: string; destination: string };
 
-type FlowTextCapture = {
+type FlowTextCapture = RunEvents & {
+  approved?:{program?:Program;newText:Set<string>; paths:Map<string,string[]>};
   readinessWaits?: ReadonlyMap<string, number>;
   transitions?: readonly ReviewedFlowTransition[];
   afterStepId?: string;
@@ -118,12 +127,20 @@ export async function runDiscoveryFlow(
   return executeTest(input, { baseURL, timeoutMs }, suppliedBrowser, discoveryTargets, textCapture);
 }
 
+/** Memory-only entry for a server-compiled, explicitly confirmed working
+ * scope. No output directory, tracing, learning callbacks or permanent IDs. */
+export function runVerification(input:unknown,baseURL:string,browser:Browser|undefined,
+    events:RunEvents,bindings?:{targets:FlowTargets;capture:FlowTextCapture}) {
+  return executeTest(input,{baseURL,...events},browser,bindings?.targets,bindings?.capture,true);
+}
+
 async function executeTest(
   input: unknown,
   options: Omit<RunOptions, "outputDir"> & { outputDir?: string },
   suppliedBrowser?: Browser,
   discovery?: FlowTargets,
   textCapture?: FlowTextCapture,
+  verifying=false,
 ): Promise<RunReport> {
   const started = performance.now();
   const report: RunReport = {
@@ -143,14 +160,27 @@ async function executeTest(
     context: BrowserContext | undefined,
     page: Page | undefined;
   let tracing = false;
-  const signal = textCapture?.signal;
-  const cancel = () => { void context?.close().catch(() => {}); };
+  const signal = textCapture?.signal ?? options.signal;
+  const approved = textCapture?.approved, program=approved?.program;
+  const decisions:Decision[]=[];
+  if (program) report.decisions=decisions;
+  const progress = (event:RunProgress)=>(textCapture?.progress ?? options.progress)?.(
+    program ? {...event,decisions:decisions.slice()} : event);
+  const manualText = (id:string) => !approved || approved.newText.has(id) || textCapture?.findSteps?.has(id);
+  // Playwright may return immediately from a second close while the first
+  // close is still pending. Keep the execution lock until teardown finishes.
+  let closing:Promise<void>|undefined;
+  const closeContext = () => closing ??= context?.close();
+  // Once a terminal observation exists, a request during teardown cannot
+  // turn it into a cancellation (or hide the failure that stopped the run).
+  let terminal=false;
+  const cancel = () => { if (!terminal) void closeContext()?.catch(() => {}); };
   try {
     signal?.throwIfAborted();
-    const definition = discovery ? parseDiscoveryRunDefinition(input) : parseTestDefinition(input);
+    const definition = verifying ? verificationSchema.parse(input) : discovery && !approved ? parseDiscoveryRunDefinition(input) : parseTestDefinition(input);
     // Ordinary tests can include reviewed credentials. Discovery accepts
     // literal fixture values and checks public-control eligibility separately.
-    if (!discovery) assertCredentialsReviewed(definition);
+    if (!discovery || approved) assertCredentialsReviewed(definition);
     report.testId = definition.id;
     report.title = definition.title;
     const unresolvedCoverage = coverageWarnings(definition);
@@ -175,10 +205,12 @@ async function executeTest(
     let precedingBoundary = 0;
     for (const { stepId, source, destination } of transitions) {
       const index = definition.steps.findIndex(step => step.id === stepId);
+      if (approved) for (const {action} of definition.steps.slice(precedingBoundary+1,index))
+        if (action.kind==="navigate") precedingPage=action.url;
       const target = discovery?.get(stepId);
       if (index <= precedingBoundary || definition.steps[index]?.action.kind !== "click" ||
           !target?.identityFingerprint || target.positionTarget || !["link", "button"].includes(target.type) ||
-          source !== precedingPage || destination === source ||
+          source !== (program ? program.steps.get(stepId)?.page : precedingPage) || destination === source ||
           !safeTransitionAddress(source, destination))
         throw new DiscoveryRunFailure("transition");
       precedingPage = destination;
@@ -187,9 +219,10 @@ async function executeTest(
     for (const [index, step] of definition.steps.entries()) {
       if (step.action.kind === "navigate") navigationURL(step.action.url, base);
       if (step.action.kind === "assert-url") navigationURL(step.action.expected, base);
-      if (discovery && (index ? step.action.kind !== "assert-text" && !discovery.has(step.id) : step.action.kind !== "navigate" || step.action.url !== base.href))
+      if (discovery && (index ? step.action.kind !== "assert-text" && !discovery.has(step.id) &&
+          !(approved && (step.action.kind.startsWith("assert-") || step.action.kind==="navigate")) : step.action.kind !== "navigate" || step.action.url !== base.href))
         throw new DiscoveryRunFailure("setup");
-      if (discovery && step.action.kind === "assert-text") {
+      if (discovery && step.action.kind === "assert-text" && manualText(step.id)) {
         const independent = textCapture?.findSteps?.has(step.id);
         if ((!step.action.expected.trim() && !(independent && inspectIndex > 0 && index >= inspectIndex && textCapture?.onResult)) ||
             (!independent && (index <= 1 || !discovery.has(definition.steps[index - 1].id)))) throw new DiscoveryRunFailure("setup");
@@ -198,8 +231,7 @@ async function executeTest(
     if (outputDir) await mkdir(outputDir, { recursive: true });
     browser =
       suppliedBrowser ?? (await chromium.launch({ headless: !options.headed }));
-    context = await browser.newContext({ serviceWorkers: "block", ...(discovery && { acceptDownloads: false }) });
-    signal?.addEventListener("abort", cancel, { once: true });
+    context = await browser.newContext({ serviceWorkers: "block", ...((discovery || verifying) && { acceptDownloads: false }) });
     signal?.throwIfAborted();
     context.setDefaultTimeout(timeout);
     context.setDefaultNavigationTimeout(timeout);
@@ -208,7 +240,12 @@ async function executeTest(
       await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
       tracing = true;
     }
+    // Do not close a context underneath newPage(). An abort during setup
+    // must still stop before any navigation or other application contact.
+    signal?.throwIfAborted();
     page = await context.newPage();
+    signal?.addEventListener("abort", cancel, { once: true });
+    signal?.throwIfAborted();
     const startupTimeout = Math.max(30_000, timeout);
     if (discovery) flowPage = await restrictFlowPage(context, page, base.href, startupTimeout);
     report.status = "passed";
@@ -234,8 +271,33 @@ async function executeTest(
     let visibleTextAtStart: typeof visibleTextBeforeAction;
     const initialRegionText = new Map<string, Awaited<ReturnType<typeof captureVisibleFlowText>>>();
     let observationComplete = false;
+    const defaultStepTimeout=timeout;
     let expectedPage = base.href;
-    for (const [index, step] of definition.steps.entries()) {
+    // The approved sequence is an instruction pool, ordered by structured
+    // regions. Conditions with no intervening steps share the same offset.
+    for (let index=0;index<=definition.steps.length;index++) {
+      if (program) for (const gate of program.gates) {
+        if (gate.offset!==index) continue;
+        signal?.throwIfAborted();
+        const state=reach(gate.scope,decisions);
+        if (state!=="selected" || report.status!=="passed") {
+          decisions.push(unobserved(gate,state==="selected"?"skipped":state));
+          continue;
+        }
+        progress({active:gate.id,total:definition.steps.length,results:report.steps.slice()});
+        const choice=await evaluateCondition(gate,observeCondition(page,gate,flowPage!.check),signal);
+        decisions.push(choice);
+        if (choice.outcome==="ERROR") {
+          report.status="execution-error";
+          report.error=gate.id+" · "+choice.error;
+          terminal=true;
+        }
+      }
+      if (index===definition.steps.length) break;
+      const step=definition.steps[index];
+      const mapping=program?.steps.get(step.id);
+      if (program && !mapping) throw new DiscoveryRunFailure("setup");
+      const state=mapping && reach(mapping.scope,decisions);
       signal?.throwIfAborted();
       const transition = transitionByStep.get(step.id);
       const result: StepResult = {
@@ -249,17 +311,27 @@ async function executeTest(
           ? { domWideAssertion: true } : {}),
         status: "skipped",
         durationMs: 0,
-        ...(transitions.length && { pageUrl: expectedPage }),
+        ...((approved || transitions.length) && { pageUrl: mapping?.page ?? expectedPage }),
+        ...(approved?.paths.has(step.id) && {componentPath:approved.paths.get(step.id)}),
         ...(transition && { transition: { expectedUrl: transition.destination } }),
       };
+      if (state && (state!=="selected" || report.status!=="passed")) {
+        result.reach=state==="selected" ? "skipped" : state;
+        report.steps.push(result);
+        continue;
+      }
       if (transition) expectedPage = transition.destination;
+      if (approved && step.action.kind==="navigate") expectedPage=step.action.url;
       report.steps.push(result);
       if (report.status !== "passed" || observationComplete) continue;
+      progress?.({active:step.id,total:definition.steps.length,results:report.steps.slice(0,-1)});
       const stepStarted = performance.now();
       const flowTarget = discovery?.get(step.id);
       const readinessWaitMs = textCapture?.readinessWaits?.get(step.id);
+      const timeout=approved && readinessWaitMs!==undefined ? readinessWaitMs : defaultStepTimeout;
       // The reviewed document can commit before its controls have rendered.
-      const followsTransition = !!report.steps[index - 1]?.transition?.actualUrl;
+      const followsTransition = !!(program ? report.steps.slice(0,-1).reverse().find(s=>!s.reach)
+        : report.steps[index-1])?.transition?.actualUrl;
       const targetTimeoutMs = flowTarget ? flowTarget.timeoutMs ?? readinessWaitMs ?? options.timeoutMs ??
         (transition || followsTransition || flowTarget.positionTarget ? timeout : undefined) : undefined;
       if (result.transition) result.transition.timeoutMs = targetTimeoutMs;
@@ -278,6 +350,7 @@ async function executeTest(
           await flowPage?.check();
         }
         const stepTimeoutMs = targetTimeoutMs ?? timeout;
+        if (approved || verifying) result.timeoutMs = index===0 && flowPage ? startupTimeout : stepTimeoutMs;
         const deadline = performance.now() + stepTimeoutMs;
         const remainingStepTime = () => {
           const remaining = Math.ceil(deadline - performance.now());
@@ -291,11 +364,21 @@ async function executeTest(
           if (action.scope === "search-results") result.assertionScope = action.scope;
           result.textMatch = action.match ?? "exact";
         }
-        if (action.kind === "navigate") {
+        if (action.kind === "navigate" && approved && flowPage && index>0) {
+          const url = navigationURL(action.url,base);
+          result.transition = {expectedUrl:url,timeoutMs:stepTimeoutMs};
+          await flowPage.follow(url,async timeout=>{
+            await page!.goto(url,{waitUntil:"commit",timeout});
+          },remainingStepTime,flowPage.scope());
+          result.transition.actualUrl=flowPage.scope();
+          visibleTextAtStart=visibleTextBeforeAction=undefined;
+          initialRegionText.clear();
+        } else if (action.kind === "navigate") {
           const response = await page.goto(navigationURL(action.url, base), {
             waitUntil: "domcontentloaded",
             ...(flowPage && { timeout: startupTimeout }),
           });
+          if (verifying && !flowPage && !response?.ok()) throw Error("Navigation failed.");
           if (flowPage) {
             await flowPage.check();
             if (!response?.ok()) throw new DiscoveryRunFailure("setup");
@@ -308,7 +391,7 @@ async function executeTest(
               }
             }
           }
-        } else if (flowPage && action.kind === "assert-text") {
+        } else if (flowPage && action.kind === "assert-text" && manualText(step.id)) {
           checkingAssertion = true;
           const independent = textCapture?.findSteps?.has(step.id);
           const authoring = textCapture?.refineStepId === step.id;
@@ -319,11 +402,13 @@ async function executeTest(
           if (!independent && !before) throw new DiscoveryRunFailure("action");
           await flowPage.check();
           const readiness = (authoring || action.expected.trim()) && readinessWaitMs !== undefined ? { timeoutMs: readinessWaitMs, signal } : undefined;
+          const locate=verifying && independent && !region && !headingsOnly && options.locateText?.id===step.id ? options.locateText : undefined;
           const { observation, matched, areaError } = await observeFlowText(page, before, timeout, action.expected || undefined,
-            independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!(independent && textCapture?.onResult && !region && !headingsOnly) }, readiness,
+            independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!locate || !!(independent && textCapture?.onResult && !region && !headingsOnly) }, readiness,
             authoring && textCapture?.areaPreview ? {url:flowPage.url(),capture:textCapture.areaPreview} : undefined, authoring ? suggestionBaseline : undefined);
           await flowPage.check();
           if (areaError) throw new DiscoveryRunFailure(areaError === "ambiguous" ? "textRegionAmbiguous" : "textRegionMissing");
+          locate?.observe(observation);
           if (independent && observation.expectation && !authoring)
             result.flowText = { evidence: { count: observation.expectation.after, partial: observation.truncated } };
           if (textCapture?.inspectStepId === step.id) {
@@ -414,10 +499,10 @@ async function executeTest(
           }
           // A saved exact link can end the flow without an authored boundary.
           // Continuing on another page still requires a reviewed transition.
-          const terminalLinkFingerprint = index === definition.steps.length - 1 &&
+          const terminalLinkFingerprint = !verifying && !program?.gates.some(g=>g.offset>index) && index === definition.steps.length - 1 &&
               !transition && action.kind === "click" && flowTarget?.type === "link"
             ? flowTarget.linkDestinationFingerprint : undefined;
-          if (flowPage) {
+          if (flowPage && (!approved || flowTarget)) {
             await flowPage.check();
             // An explicitly timed opening action can arrive before the page's
             // async scripts attach handlers. Wait briefly before pinning it.
@@ -445,7 +530,7 @@ async function executeTest(
             const next = definition.steps[index + 1];
             if (next && next.id === textCapture?.refineStepId)
               suggestionBaseline = transition ? undefined : await captureVisibleFlowText(page, { authoring:true });
-            if (textCapture?.afterStepId === step.id || next?.action.kind === "assert-text" && !textCapture?.findSteps?.has(next.id)) {
+            if (textCapture?.afterStepId === step.id || next?.action.kind === "assert-text" && manualText(next.id) && !textCapture?.findSteps?.has(next.id)) {
               visibleTextBeforeAction = await captureVisibleFlowText(page);
             }
           }
@@ -651,6 +736,13 @@ async function executeTest(
         }
         result.status = "passed";
       } catch (error) {
+        if (signal?.aborted) {
+          result.status="cancelled";
+          result.error="Cancelled during this step.";
+          continue;
+        }
+        // Optional diagnostics must not let a later cancel replace an observed failure.
+        terminal=true;
         if (!result.transition && flowPage?.blocked() && step.action.kind === "click" && (flowPage.attemptedUrl() || page.url() !== flowPage.url()))
           result.transition = { expectedUrl: flowPage.scope() };
         if (result.transition && URL.canParse(page.url())) {
@@ -663,18 +755,24 @@ async function executeTest(
           const failedTextCheck = error instanceof DiscoveryRunFailure &&
             (error.reason === "newTextMissing" || error.reason === "visibleTextMissing" || error.reason === "textCaptureLimit" ||
              error.reason === "visibleHeadingMissing" || error.reason === "textRegionMissing" || error.reason === "textRegionAmbiguous");
-          result.status = report.status = failedTextCheck && !flowPage?.blocked() ? "assertion-failed" : "execution-error";
+          result.status = report.status = (failedTextCheck || approved && checkingAssertion && !(error instanceof DiscoveryRunFailure) && !page.isClosed()) && !flowPage?.blocked() && !signal?.aborted ? "assertion-failed" : "execution-error";
           result.error = flowPage?.documentError() ?? (flowPage && step.action.kind === "navigate" && error instanceof errors.TimeoutError ? flowPage.startupTimeoutMessage
             : error instanceof DiscoveryRunFailure && error.reason === "timeout" ? error.message
             : flowPage?.blocked() ? flowRunMessage[transition ? "transition" : "navigation"] : error instanceof DiscoveryRunFailure ? error.message
             : error instanceof errors.TimeoutError && /intercepts pointer events|intercepting pointer events/i.test(error.message) ? flowRunMessage.pointerIntercepted
             : targetTimeoutMs !== undefined && error instanceof errors.TimeoutError ? discoveryStepTimeout(targetTimeoutMs).message
+            : result.status==="assertion-failed" ? "The approved expectation was not met."
             : step.action.kind === "navigate" ? flowRunMessage.setup : flowRunMessage.action);
           continue;
         }
         result.status = checkingAssertion
           ? "assertion-failed"
           : "execution-error";
+        if (verifying) {
+          result.error=checkingAssertion ? "Expected result was not observed." : "The selected action or page could not be verified.";
+          report.status=result.status;
+          continue;
+        }
         if (error instanceof AmbiguousIntentError) {
           // Evidence comes from the live DOM, not an AI guess or error parsing.
           // Execution deliberately stops without acting on any candidate.
@@ -788,16 +886,32 @@ async function executeTest(
         result.error = message(error);
         report.status = result.status;
       } finally {
+        if (!signal?.aborted && (report.status!=="passed" ||
+            index===definition.steps.length-1 && !program?.gates.some(g=>g.offset>index))) terminal=true;
         if (pinned) await pinned.dispose().catch(() => {});
         result.durationMs = Math.round(performance.now() - stepStarted);
+        progress?.({total:definition.steps.length,results:report.steps.slice()});
       }
     }
+    if (!verifying && program && report.status==="passed" && !report.steps.some(s=>s.status==="passed" && s.actionKind?.startsWith("assert-")))
+      throw new DiscoveryRunFailure("setup");
   } catch (error) {
-    report.status = "execution-error";
-    report.error = discovery ? flowRunMessage.setup : message(error);
+    if (!(signal?.aborted && terminal)) {
+      report.status = "execution-error";
+      report.error = discovery ? flowRunMessage.setup : message(error);
+    }
   } finally {
+    if (program) for (const gate of program.gates.slice(decisions.length)) {
+      const state=reach(gate.scope,decisions);
+      decisions.push(unobserved(gate,state==="selected"?"skipped":state));
+    }
     signal?.removeEventListener("abort", cancel);
-    if (outputDir && report.status !== "passed" && page) {
+    if (signal?.aborted && !terminal) {
+      report.cancelled=true;
+      report.status="cancelled";
+      report.error="Cancelled by user.";
+    }
+    if (outputDir && report.status !== "passed" && !report.cancelled && page) {
       try {
         await page.screenshot({
           path: join(outputDir, "failure.png"),
@@ -812,11 +926,11 @@ async function executeTest(
     if (outputDir && context && tracing) {
       try {
         await context.tracing.stop(
-          report.status === "passed"
+          report.status === "passed" || report.cancelled
             ? {}
             : { path: join(outputDir, "trace.zip") },
         );
-        if (report.status !== "passed") report.artifacts.trace = "trace.zip";
+        if (report.status !== "passed" && !report.cancelled) report.artifacts.trace = "trace.zip";
       } catch (error) {
         report.evidenceErrors.push(`Trace: ${message(error)}`);
       }
@@ -825,7 +939,11 @@ async function executeTest(
       await flowPage?.settle();
       const events = await flowPage?.windowEvidence();
       if (events?.length) report.windowEvents = events;
-      await context?.close();
+    } catch (error) {
+      report.evidenceErrors.push(`Window evidence: ${message(error)}`);
+    }
+    try {
+      await closeContext();
     } catch (error) {
       report.evidenceErrors.push(`Context cleanup: ${message(error)}`);
     }

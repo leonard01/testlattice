@@ -75,14 +75,14 @@ export function mapManualFlow({ steps: source, url }: ResolvedManualFlow, identi
 
 type ManualFlowCapture = Omit<NonNullable<Parameters<typeof runDiscoveryFlow>[5]>, "transitions"> & { transitionTo?: string };
 
-export async function runMappedManualFlow(flow: ResolvedManualFlow, identity: Pick<TestDefinition, "id" | "title" | "version">,
-  browser?: Browser, timeoutMs?: number, capture?: ManualFlowCapture, continuation: readonly ResolvedManualFlow[] = []): Promise<RunReport> {
+export function manualRunBindings(flow:ResolvedManualFlow,identity:Pick<TestDefinition,"id"|"title"|"version">,
+    continuation:readonly ResolvedManualFlow[],transitionTo?:string) {
   const { definition, targets } = mapManualFlow(flow, identity, continuation);
   const pages = [flow, ...continuation];
   const ordered = pages.flatMap(page => page.steps);
   const pageByStep = new Map(pages.flatMap(page => page.steps.map(({ step }) => [step.id, page.url] as const)));
   const transitions: ReviewedFlowTransition[] = pages.flatMap((page, index) => {
-    const destination = pages[index + 1]?.url ?? capture?.transitionTo;
+    const destination = pages[index + 1]?.url ?? transitionTo;
     return destination ? [{ stepId: page.steps.at(-1)?.step.id ?? "", source: page.url, destination }] : [];
   });
   const transitionByStep = new Map(transitions.map(transition => [transition.stepId, transition]));
@@ -94,6 +94,13 @@ export async function runMappedManualFlow(flow: ResolvedManualFlow, identity: Pi
     return preceding && "elementId" in preceding && preceding.waitForNextMs !== undefined
       ? [[step.id, preceding.waitForNextMs] as const] : [];
   }));
+  return {definition,targets,ordered,pageByStep,transitionByStep,transitions,findSteps,regions,headingSteps,readinessWaits};
+}
+
+export async function runMappedManualFlow(flow: ResolvedManualFlow, identity: Pick<TestDefinition, "id" | "title" | "version">,
+  browser?: Browser, timeoutMs?: number, capture?: ManualFlowCapture, continuation: readonly ResolvedManualFlow[] = []): Promise<RunReport> {
+  const {definition,targets,ordered,pageByStep,transitionByStep,transitions,findSteps,regions,headingSteps,readinessWaits} =
+    manualRunBindings(flow,identity,continuation,capture?.transitionTo);
   const report = await runDiscoveryFlow(definition, flow.url, targets, browser, timeoutMs, { ...capture, transitions, findSteps, regions, headingSteps, readinessWaits });
   const byId = new Map(report.steps.map(result => [result.id, result]));
   const navigation = byId.get(navigationId);

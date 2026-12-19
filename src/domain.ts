@@ -10,8 +10,10 @@ export type ExpectationProvenance =
   | "requirements"
   | "human-confirmed"
   | "inferred";
-export type RunStatus = "passed" | "assertion-failed" | "execution-error";
+export type RunStatus = "passed" | "assertion-failed" | "execution-error" | "cancelled";
 export interface StepResult {
+  reach?:"not taken"|"unknown"|"skipped";
+  timeoutMs?: number;
   id: string;
   description: string;
   /** Action that produced this run step; enables reliable repair UI fallbacks. */
@@ -57,11 +59,13 @@ export interface FlowWindowEvent {
   closedByRunner: boolean;
 }
 export interface RunReport {
+  decisions?:import("./conditional-evaluation.js").Decision[];
   windowEvents?: FlowWindowEvent[];
   schemaVersion: 1;
   testId: string | null;
   title: string | null;
-  executionKind?: "saved-flow";
+  executionKind?: "saved-flow" | "graphical";
+  cancelled?: boolean;
   discoveryFlow?: { url: string; flowId: string; flowRevision: number; elementRevision: number };
   status: RunStatus;
   startedAt: string;

@@ -2,7 +2,32 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
-## [0.3.10] — Release candidate
+## [0.4.0] — Graphical test authoring and execution
+
+### Added
+
+- The experimental Visual Test Builder combines individual actions and verifications, reusable flows and reviewed page transitions. Insert nodes directly on a connection or branch.
+- Structured IF branches support nesting, AND/OR groups and shared continuations. Reports show the selected path and observed branch outcomes for each revision.
+- Switch between compatible standard and graphical views. Use transient Verify for a draft or a reviewed scope before approval.
+- Save unfinished graphical drafts, recover local edits and approve fixed revisions for individual or mixed suite execution.
+
+### Improved
+
+- A compact header keeps **+ New Test** visible. Configure the starting page once on **Begin test**. An exact visible text check needs only the expected text. IF properties show the first observation before optional grouping controls.
+- Find saved drafts by suite, reopen them and move eligible unapproved drafts. Verify flags outdated evidence after relevant edits.
+- History preserves the original suite results across later edits and moves. Cancellation keeps completed observations. Correcting an ordinary test retains its prior report.
+
+### Validation
+
+The [full deterministic regression](https://github.com/leonard01/testlattice/actions/runs/50509876191) on [13a6219](https://github.com/leonard01/testlattice/commit/13a6219d978f839de77a0543b4704fb8b9d6414a) passed 482 unit and 634 browser and integration tests. All 1,116 passed with no failures, skips, blocked cases or retries. All eight previous failures passed after correcting report-retention expectations and test tracing ownership. Earlier independent UAT and Group 7 retesting covered the preceding implementation (57 passed, 3 partial, 0 failed). [Subsequent focused checks](https://github.com/leonard01/testlattice/actions/runs/50509341410) covered the final GUI, both stock outcomes and the eight corrections.
+
+### Known limitations
+
+Graphical authoring is experimental. The editors support different edits and credential-backed graphical flows remain restricted. Conditional evidence has limited screenshots and traces. Narrow screens, occasional repeated page selection and an isolated slow scoped Verify remain concerns. Use trusted applications and local synthetic data. Neither 95% website compatibility nor 95% functional testability has been demonstrated.
+
+[Release guide](docs/releases/v0.4.0.md) · [Demonstration](https://github.com/leonard01/testlattice/releases/download/v0.4.0/TestLattice-v0.4.0-demo.webm)
+
+## [0.3.10] — Suite pages and reviewed transitions
 
 - Discovery starts with no suite selected. Search saved suites, organise exact page URLs across sites and review shared controls. Detaching pages or deleting a suite keeps saved assets retrievable.
 - Browse suite flows, reuse saved steps and review page transitions at the step that leaves the page. Execution uses the approved definition.

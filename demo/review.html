@@ -268,6 +268,7 @@
     .trend-legend i { display:inline-grid; place-content:center; min-width:23px; min-height:21px; border-radius:4px; font-style:normal; }
     .trend-series-passed { color:var(--ui-success); }
     .trend-series-assertion-failed { color:var(--ui-danger); }
+    .trend-series-cancelled, .verdict.cancelled, .verdict.unavailable { color:var(--ui-muted); }
     .trend-series-execution-error { color:var(--ui-warning); }
     .trend-plot { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 8px; font-size:12px; }
     .trend-plot svg { width:100%; height:180px; }
@@ -1193,8 +1194,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <nav id="discovery-sections" class="actions" aria-label="Discovery sections">
         <button type="button" id="show-discovery-elements" class="secondary" aria-controls="element-discovery" aria-current="true">Elements</button>
         <button type="button" id="show-manual-flows" class="secondary" aria-controls="manual-flow-editor">Flows</button>
+        <button type="button" id="show-visual-builder" class="secondary" aria-controls="visual-builder">Visual Test Builder (Experimental)</button>
         <button type="button" id="show-manual-credentials" class="secondary" aria-controls="manual-credentials" hidden>Credentials</button>
       </nav>
+      <!-- visual-builder -->
       <div id="element-discovery">
         <details class="workspace-help"><summary>Help with scanning and saving elements</summary><p>Choose a suite page or enter a single page address. Scan it, review the names and previews, then select the controls to save. If a saved control has changed, rescan its original page and review the new observation.</p><p id="element-group-poc-notice" class="muted"><strong>Experimental proof of concept.</strong> Element previews may be intermittent. Review the intended controls before saving.</p></details>
         <div id="element-review-layout">
@@ -1274,6 +1277,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
               <div class="actions">
                 <button type="button" id="element-recall-button" class="secondary">Recall saved elements</button>
                 <button type="submit" id="element-scan-button">Scan page</button>
+                <label class="discovery-preview-option"><input type="checkbox" id="builder-preview-opt"> Keep masked control crops in this tab for the builder (synthetic pages only, up to 30 minutes)</label>
                 <label class="discovery-preview-option" title="Capture previews for public or synthetic pages"><input type="checkbox" id="element-preview-enabled" aria-label="Capture previews for this public or synthetic page"> Capture previews<span class="discovery-capture-scope"> for this public or synthetic page</span></label>
               </div>
             </form>
@@ -1540,7 +1544,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           <div class="manual-flow-picker">
             <details class="workspace-section" open><summary>Saved page flows</summary>
               <label for="manual-flow-selection">Saved flow</label>
-              <select id="manual-flow-selection" disabled><option value="" disabled>Choose a saved flow</option></select>
+              <select id="manual-flow-selection" disabled aria-describedby="manual-flow-types"><option value="" disabled>Choose a saved flow</option></select>
+              <small class="muted" id="manual-flow-types">Graphical tests and IF branches run as whole tests. Open them in Test Management. Only reusable flows appear here.</small>
             </details>
             <div id="manual-flow-name-field" hidden>
               <label for="manual-flow-name">Flow name</label>
@@ -1902,7 +1907,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         </div>
         <div id="saved-flow-method">
           <label for="new-test-saved-flow">Saved flow to reuse</label>
-          <select id="new-test-saved-flow" disabled><option value="">Select a saved flow</option></select>
+          <select id="new-test-saved-flow" aria-describedby="new-test-flow-help" disabled><option value="">Select a saved flow</option></select>
+          <small class="muted" id="new-test-flow-help">This list accepts saved flows. Open graphical tests, including conditional journeys, in Test Management.</small>
           <button type="button" id="refresh-new-test-flows" class="secondary">Refresh saved flows</button>
           <p id="new-test-flow-status" class="muted" role="status">Choose a test suite or enter the flow’s starting URL.</p>
         </div>
@@ -2042,6 +2048,14 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         </dialog>
       </div>
       <div id="draft" hidden>
+        <div class="actions" id="editor-views">
+          <strong>Standard editor</strong>
+          <button type="button" id="verify-standard">Verify</button>
+          <button type="button" class="secondary" id="show-graphical">Graphical builder</button>
+          <label id="prior-label" hidden>Previous revision <select id="prior-revision"></select></label>
+          <button type="button" class="secondary" hidden id="prior-open">Inspect revision</button>
+          <span id="switch-error" class="error" role="alert"></span>
+        </div>
         <p id="draft-title" style="font-weight:700"></p>
         <p class="muted">The saved test uses the name you supplied in Test Instructions, not the AI's suggested title.</p>
         <p id="draft-hint" class="muted"></p>
@@ -2170,6 +2184,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           </div>
         </div>
         <p id="suite-site-note" class="muted"></p>
+        <p class="muted">Only approved tests can run.
+          <button type="button" class="secondary" id="run-find-drafts">Find drafts in Test Management</button></p>
         <label for="execution-url">Execution URL</label>
         <input type="url" id="execution-url" value="http://127.0.0.1:3000" autocomplete="off">
 
@@ -2241,6 +2257,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <h2 id="run-summary" style="margin-top:18px"></h2>
         <dl id="run-report-meta" class="run-report-meta"></dl>
         <p id="run-totals" class="muted"></p>
+        <button type="button" id="graph-result" class="secondary">Graphical results and comparison</button>
         <div id="run-metrics" class="result-metrics" aria-label="Execution totals"></div>
         <div id="run-progress-bar" class="execution-progress" aria-hidden="true"></div>
         <section id="run-failure" class="run-report-failure" aria-labelledby="run-failure-heading" hidden></section>
@@ -2297,6 +2314,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             <div class="catalog-status-options">
               <label><input type="radio" name="history-trend-outcome" value="passed" checked>Passed</label>
               <label><input type="radio" name="history-trend-outcome" value="failed">Failed</label>
+              <label><input type="radio" name="history-trend-outcome" value="cancelled">Cancelled</label>
             </div>
           </fieldset>
           <p id="history-trend-coverage" class="muted" role="status"></p>
@@ -2312,7 +2330,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <div id="history-metrics" class="result-metrics" aria-label="Filtered execution totals"></div>
         <label for="history-site">History filter — test suite or website</label>
         <select id="history-site"><option value="__all__">All suites</option></select>
-        <fieldset class="catalog-status"><legend>Result</legend><div class="catalog-status-options"><label><input type="radio" name="history-verdict" value="" checked>All</label><label><input type="radio" name="history-verdict" value="passed">Passed</label><label><input type="radio" name="history-verdict" value="failed">Failed</label></div></fieldset>
+        <fieldset class="catalog-status"><legend>Result</legend><div class="catalog-status-options"><label><input type="radio" name="history-verdict" value="" checked>All</label><label><input type="radio" name="history-verdict" value="passed">Passed</label><label><input type="radio" name="history-verdict" value="failed">Failed</label><label><input type="radio" name="history-verdict" value="cancelled">Cancelled</label><label><input type="radio" name="history-verdict" value="unavailable">Unavailable</label></div></fieldset>
         <label for="history-search">Search executions</label><input type="search" id="history-search" maxlength="200" placeholder="Search test name or website">
         <p id="history-status" role="status" class="muted"></p>
         <div class="history-table-wrap"><table class="history-table" aria-label="Execution history"><thead><tr><th scope="col">Test / execution date</th><th scope="col">Result</th><th scope="col">Tests</th><th scope="col">Action</th></tr></thead><tbody id="history-suite-list"></tbody></table></div>
@@ -2493,7 +2511,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("start-new-test").hidden = !definition && $("generation-exception").hidden;
       updateTestContext();
     }
-    function showWorkspace(view) {
+    function showWorkspace(view, preferredTest) {
       if (view !== "discovery") clearManualCredentialFields();
       if (view === "draft" && !definition && $("generation-exception").hidden) return;
       if (view === "results" && !hasResults) return;
@@ -2509,7 +2527,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       if (editorFromNewTest && (view === "instructions" || view === "draft")) lastNewTestEditorView = view;
       $("workspace-main").dataset.workspace = view;
       if (view === "instructions") $("instructions-screen").hidden = false;
-      if (view === "discovery") $("discovery-flow-panel").hidden = false;
+      if (view === "discovery") {
+        $("discovery-flow-panel").hidden = false;
+        if (!$("visual-builder").hidden) document.dispatchEvent(new Event("open-visual-builder"));
+      }
       if (view === "draft" || view === "existing") {
         $("review-workspace").hidden = false;
         $("placeholder").hidden = view !== "existing";
@@ -2550,7 +2571,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       if (view === "existing") void refreshSuiteCatalogue().catch(() => {});
       if (view === "instructions" || view === "draft") renderAuthoringSuites();
       if (!suiteCatalogueReady && ["run","diagnostics"].includes(view)) void refreshSuiteCatalogue().catch(() => {});
-      if (view === "run") void refreshApprovedTests().catch(error => { $("run-error").textContent = error.message; });
+      if (view === "run") void refreshApprovedTests(preferredTest).catch(error => { $("run-error").textContent = error.message; });
     }
 
     function discoveryObservedState(element) {
@@ -2831,6 +2852,39 @@ const elementImageDialog = $("element-image-preview");
       elementPreviewBody.scrollTop = 0;
     });
 
+    // Explicit opt-in for a short-lived, masked control crop only. The existing
+    // Elements review and all its server handles still expire on leaving Elements.
+    const builderCrops=new Map();
+    async function retainBuilderCrops(reviewId,scan,saved,ids) {
+      if(!reviewId || !scan?.preview || !$("builder-preview-opt").checked) return;
+      const until=Date.parse(scan.observedAt)+30*60000;
+      if(!Number.isFinite(until) || until<=Date.now()) return;
+      for(const id of ids.slice(0,12)) {
+        const target=saved.elements.find(e=>e.id===id);
+        if(!target || target.credentialField || (target.flowFieldEvidence && target.flowFieldEvidence!=="text") ||
+          !scan.preview.elementIds.includes(id)) continue;
+        const response=await fetch("/api/discovery-elements/preview",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({reviewId,observationId:scan.preview.id,elementId:id,url:scan.url,contextPx:0})});
+        if(!response.ok || response.headers.get("Content-Type")!=="image/png") continue;
+        const image=await response.blob();
+        if(image.size>512000 || until<=Date.now()) continue;
+        if(builderCrops.size>=12) builderCrops.values().next().value.expire();
+        builderCrops.get(id)?.expire();
+        const url=URL.createObjectURL(image);
+        const expire=()=>{
+          if(builderCrops.get(id)?.url!==url) return;
+          builderCrops.delete(id);
+          URL.revokeObjectURL(url);
+          document.querySelectorAll(".builder-crop").forEach(el=>{
+            if(el.dataset.crop===url) el.replaceChildren(make("p","Preview expired."));
+          });
+        };
+        builderCrops.set(id,{page:scan.url,revision:saved.revision,url,expire});
+        setTimeout(expire,until-Date.now());
+      }
+    }
+    window.addEventListener("pagehide",()=>{for(const crop of builderCrops.values()) crop.expire();});
+
     function previewCell(element, observation, reviewId) {
       const cell = make("td");
       if (!reviewId || !observation?.preview?.elementIds.includes(element.id)) {
@@ -3067,11 +3121,21 @@ const elementImageDialog = $("element-image-preview");
     const defaultCatalogId = origin => "default:" + (origin || "legacy");
     const draftCatalogId = origin => suiteCatalogue.suites.some(suite => suite.id === defaultCatalogId(origin))
       ? defaultCatalogId(origin) : "drafts:" + origin;
-    const approvedCatalogRecords = () => suiteCatalogue.suites.flatMap(suite => suite.tests.map(item => ({
+    const approvedCatalogRecords = () => suiteCatalogue.suites.flatMap(suite => suite.tests.filter(item=>item.kind!=="graphical").map(item => ({
       ...item, suiteId: suite.id, savedFlow: item.kind === "saved-flow", kind: "approved",
     })));
     function catalogRecords() {
-      return [...approvedCatalogRecords(), ...draftCatalog.map(item => ({
+      // Graphical revisions are suite-pinned. Keep them out of the ordinary
+      // Move / Add existing test selectors, but include them in this catalogue.
+      const graphical = suiteCatalogue.suites.flatMap(suite => [
+        ...suite.tests.filter(t=>t.kind==="graphical").map(t=>({...t,kind:"approved",suiteId:suite.id,
+          graphical:true,suiteName:suite.name})),
+        ...(suiteCatalogue.visualDrafts ?? []).filter(d=>d.suiteId===suite.id).map(d=>({
+          id:"visual:"+d.testId,title:d.name,sourceUrl:d.page,kind:"draft",graphical:true,
+          suiteId:suite.id,suiteName:suite.name,record:d
+        }))
+      ]);
+      return [...approvedCatalogRecords(), ...graphical, ...draftCatalog.map(item => ({
         ...item, suiteId: draftCatalogId(item.siteUrl), sourceUrl: item.baseURL, kind: "draft",
       }))].sort((a, b) => a.title.localeCompare(b.title) || a.kind.localeCompare(b.kind) ||
         (a.sourceUrl || "").localeCompare(b.sourceUrl || ""));
@@ -3102,7 +3166,8 @@ const elementImageDialog = $("element-image-preview");
       $("catalog-summary").textContent = filtered.length + " of " + all.length + " saved test records · " + approvedCount + " approved · " + draftCount + (draftCount === 1 ? " draft" : " drafts");
       const suite = selectedCatalogSuite();
       $("catalog-empty").hidden = filtered.length !== 0;
-      $("catalog-empty").textContent = suite?.kind === "named" && !suite.tests.length
+      $("catalog-empty").textContent = suite?.kind === "named" && !suite.tests.length &&
+        !all.some(item=>item.suiteId===suite.id)
         ? "This suite has no approved tests. Use Add existing test when an approved test is available for this website."
         : "No matching tests. Try changing the search or filter.";
       const pageSize = 20;
@@ -3119,13 +3184,33 @@ const elementImageDialog = $("element-image-preview");
         const row = make("tr");
         row.dataset.recordId = item.id;
         const title = make("td");
-        title.append(make("strong", item.title), make("div", item.sourceUrl || "Older / unassigned", "muted"));
+        title.append(make("strong", item.title), make("div", item.sourceUrl || (item.graphical ? "Choose a starting page" : "Older / unassigned"), "muted"));
+        if (item.graphical) title.append(make("div","Graphical test · "+item.suiteName,"muted"));
         const state = make("td");
         state.append(make("span", item.kind === "draft" ? "Draft — not runnable" : "Approved",
           "catalog-state" + (item.kind === "draft" ? " draft-state" : "")));
         const count = make("td", item.kind === "draft" ? item.approved + "/" + item.steps + " confirmed" : String(item.steps));
         const action = make("td");
         const controls = make("div", null, "catalog-actions");
+        if (item.graphical) {
+          const record = item.record;
+          const verb = record ? "Open draft" : "Open in builder";
+          controls.append(catalogButton(verb,verb+" "+item.title,()=>document.dispatchEvent(
+            new CustomEvent("open-graphical-test",{detail:item}))));
+          if (record) {
+            count.textContent = record.nodes+" nodes";
+            state.firstChild.textContent = record.status+" · needs approval";
+          } else {
+            controls.append(catalogButton("Run Tests","Run Tests for "+item.title,()=>{
+              applyWorkspaceSuite(item.suiteId);
+              showWorkspace("run",item.id);
+            }));
+          }
+          action.append(controls);
+          row.append(title,state,count,action);
+          body.append(row);
+          continue;
+        }
         const verb = item.kind === "draft" ? "Resume" : item.savedFlow ? "View" : "Edit";
         controls.append(catalogButton(verb, verb + " " + item.title, () => {
           $("catalog-error").textContent = "";
@@ -3153,7 +3238,9 @@ const elementImageDialog = $("element-image-preview");
       catalogOption(select, "", "All suites");
       for (const suite of suiteCatalogue.suites) {
         const label = suite.kind === "named" ? suiteLabel(suite) : suite.name;
-        catalogOption(select, suite.id, label + " (" + suite.tests.length + ")");
+        const graphicalDrafts = suiteCatalogue.visualDrafts?.filter(d=>d.suiteId===suite.id).length;
+        catalogOption(select, suite.id, label + " (" + suite.tests.length +
+          (graphicalDrafts ? " approved, "+graphicalDrafts+" graphical draft"+(graphicalDrafts===1?"":"s") : "") + ")");
       }
       const origins = [...new Set(draftCatalog.map(item => item.siteUrl))].sort();
       for (const origin of origins) {
@@ -3171,15 +3258,18 @@ const elementImageDialog = $("element-image-preview");
       catalogOption(script, "", "All tests");
       const choices = catalogRecords().filter(catalogMatchesScope);
       for (const item of choices) {
-        const prefix = item.kind === "draft" ? "[Draft — not runnable] " : "[Approved] ";
+        const prefix = (item.kind === "draft" ? "[Draft — not runnable] " : "[Approved] ") +
+          (item.graphical ? "Graphical · " : "");
         catalogOption(script, item.id, prefix + item.title + " — " + (item.sourceUrl || "Older / unassigned"));
       }
       script.value = choices.some(item => item.id === selected) ? selected : "";
       const suite = selectedCatalogSuite();
       $("suite-catalog-heading").textContent = suite?.name ||
         ($("edit-suite").value ? $("edit-suite").selectedOptions[0].textContent : "All tests");
+      const graphicalCount = suiteCatalogue.visualDrafts?.filter(d=>d.suiteId===suite?.id).length;
       $("suite-catalog-meta").textContent = suite
-        ? [suite.origin === suite.name ? null : suite.origin, suite.tests.length + " approved"].filter(Boolean).join(" · ")
+        ? [suite.origin === suite.name ? null : suite.origin, suite.tests.length + " approved",
+          graphicalCount && (graphicalCount+" graphical draft"+(graphicalCount===1?"":"s")+" · choose All or Drafts to open")].filter(Boolean).join(" · ")
         : "";
       $("suite-catalog-actions").hidden = suite?.kind !== "named";
       renderSuitePageGroups(suite);
@@ -3204,11 +3294,13 @@ const elementImageDialog = $("element-image-preview");
     async function refreshSuiteCatalogue({ browse = false } = {}) {
       const ticket = ++suiteCatalogueRequest;
       try {
-        const data = await requestJSON("/api/test-suites?includePages=1" + (browse ? "&browse=1" : ""));
+        const data = await requestJSON("/api/test-suites?includePages=1" + (browse ? "&browse=1" : "") +
+          (currentWorkspace==="existing" ? "&includeVisual=1" : ""));
         if (ticket !== suiteCatalogueRequest) return;
         suiteCatalogue = data;
         suiteCatalogueReady = true;
-        $("suite-catalogue-error").textContent = "";
+        $("suite-catalogue-error").textContent = data.visualDrafts===null ?
+          "Graphical drafts could not be loaded. Refresh or check workspace storage." : "";
       } catch (error) {
         if (ticket !== suiteCatalogueRequest) return;
         suiteCatalogueReady = false;
@@ -3218,6 +3310,12 @@ const elementImageDialog = $("element-image-preview");
         if (ticket === suiteCatalogueRequest) { renderWorkspaceSuites(); renderExistingEditorChoices(); }
       }
     }
+    $("run-find-drafts").onclick = () => {
+      $("catalog-search").value = $("edit-script").value = "";
+      $("catalog-status").querySelector('[value="draft"]').checked = true;
+      $("nav-existing").click();
+      renderExistingEditorChoices(activeSuiteId);
+    };
     $("catalog-search").addEventListener("input", () => { catalogPage = 0; renderTestCatalog(); });
     $("catalog-status").addEventListener("change", () => renderExistingScripts());
     $("edit-suite").addEventListener("change", () => {
@@ -3631,7 +3729,7 @@ const elementImageDialog = $("element-image-preview");
       label.append(input);
       parent.append(label);
     }
-    function beginEdit(card, step, index, failureEvidence) {
+    function beginEdit(card, step, index, failureEvidence, canvasEdit) {
       const edits = make("div", null, "edits");
       const clone = JSON.parse(JSON.stringify(step));
       labeledInput(edits, "Description", clone.description, (v) => { clone.description = v; });
@@ -4008,6 +4106,7 @@ const elementImageDialog = $("element-image-preview");
         }
         if (expectationChanged && step.action.kind !== clone.action.kind && !window.confirm("Confirm that this assertion change reflects the original test requirements.")) return;
         if (expectationChanged && isAssertion) clone.action.provenance = "human-confirmed";
+        if (canvasEdit && !canvasEdit.accept(clone)) return;
         invalidateCoverageForStep(definition.steps[index].id);
         definition.steps[index] = clone;
         approvals.delete(index);
@@ -4015,10 +4114,16 @@ const elementImageDialog = $("element-image-preview");
         $("approved-tests").value = "";
         updateRunButton();
         renderSteps();
+        canvasEdit?.applied();
       };
       const cancel = make("button", "Cancel", "secondary");
       cancel.type = "button";
-      cancel.onclick = () => { edits.remove(); const edit = card.querySelector("button.textbtn"); if (edit) edit.disabled = false; };
+      cancel.onclick = () => {
+        edits.remove();
+        const edit = card.querySelector("button.textbtn");
+        if (edit) edit.disabled = false;
+        canvasEdit?.cancel();
+      };
       buttons.append(apply, cancel);
       edits.append(buttons);
       card.append(edits);
@@ -4310,7 +4415,27 @@ const elementImageDialog = $("element-image-preview");
         return { wrapper, open };
       };
     }
+    const previousRevisions = new WeakMap();
+    function showPreviousRevisions() {
+      const files = previousRevisions.get(definition) ?? [];
+      $("prior-label").hidden = $("prior-open").hidden = !files.length;
+      $("prior-revision").replaceChildren(...files.map(id => new Option(id,id)));
+    }
+    function standardStepCard(step,index) {
+      const card = make("article", null, "step");
+      const top = make("header");
+      top.append(make("strong", "Step " + (index + 1)),make("span",step.action.kind,"pill"));
+      if (isDomWideAssertion(step.action)) {
+        const scopeBadge = make("span", "DOM-wide", "pill warn");
+        scopeBadge.title = domWideExplanation;
+        top.append(scopeBadge);
+      }
+      card.append(top,make("p", step.description, "step-summary"),make("div", describeAction(step.action), "action"));
+      return card;
+    }
     function renderSteps() {
+      showPreviousRevisions();
+      $("switch-error").textContent = "";
       hideException();
       $("review-workspace").hidden = false;
       showWorkspace("draft");
@@ -4375,19 +4500,8 @@ const elementImageDialog = $("element-image-preview");
       for (const id of expandedStepIds) if (!definition.steps.some(step => step.id === id)) expandedStepIds.delete(id);
       renderTestDesignIssues();
       for (const [index, step] of definition.steps.entries()) {
-        const card = make("article", null, "step");
-        const top = make("header");
-        top.append(make("strong", "Step " + (index + 1)));
-        const tag = make("span", step.action.kind, "pill");
-        top.append(tag);
-        if (isDomWideAssertion(step.action)) {
-          const scopeBadge = make("span", "DOM-wide", "pill warn");
-          scopeBadge.title = domWideExplanation;
-          top.append(scopeBadge);
-        }
-        card.append(top);
-        card.append(make("p", step.description, "step-summary"));
-        card.append(make("div", describeAction(step.action), "action"));
+        const card = standardStepCard(step,index);
+        const top = card.firstElementChild;
         const details = make("details", null, "step-details");
         details.append(make("summary", "Technical details"));
         details.open = expandedStepIds.has(step.id);
@@ -5411,7 +5525,9 @@ const elementImageDialog = $("element-image-preview");
       $("edit-saved").disabled = running || !selectedApprovedId;
       $("delete-script").disabled = running || !selectedApprovedId;
       const approved = approvedCatalog.find((item) => item.id === selectedApprovedId);
-      const savedFlow = approved?.kind === "saved-flow";
+      const graphical=approved?.kind==="graphical";
+      if(graphical) $("edit-saved").disabled=$("delete-script").disabled=true;
+      const savedFlow = graphical || approved?.kind === "saved-flow";
       $("run-timeout-help").textContent = savedFlow
         ? "Saved element steps set to Default use this timeout. An explicit timeout in the approved step takes precedence."
         : "Timeout defaults to 5 seconds per step and also applies to batch runs.";
@@ -5455,7 +5571,7 @@ const elementImageDialog = $("element-image-preview");
       const matching = suite?.tests ?? [];
       for (const test of matching) {
         const option = make("option", test.title + " (" + test.steps + " steps" +
-          (test.kind === "saved-flow" ? " · saved flow" : "") + ")");
+          (test.kind === "saved-flow" ? " · saved flow" : test.kind==="graphical" ? " · graphical" : "") + ")");
         option.value = test.id;
         single.append(option);
       }
@@ -5571,7 +5687,7 @@ const elementImageDialog = $("element-image-preview");
     function renderRunFailure(result, steps, startedAt) {
       const panel = $("run-failure");
       panel.replaceChildren();
-      panel.hidden = result.report?.status === "passed";
+      panel.hidden = result.report?.status === "passed" || !!result.report?.cancelled;
       if (panel.hidden) return;
       const index = steps.findIndex(step => step.status === "assertion-failed" || step.status === "execution-error");
       const step = steps[index];
@@ -5639,7 +5755,7 @@ const elementImageDialog = $("element-image-preview");
       closePreview();
       panel.hidden = result.state !== "finished" || !result.report || !validReportId(result.id);
       if (panel.hidden) return;
-      $("run-export-failure-option").hidden = result.report.status === "passed";
+      $("run-export-failure-option").hidden = result.report.status === "passed" || !!result.report.cancelled;
 
       async function refreshPreview() {
         clearPreview();
@@ -5766,7 +5882,7 @@ const elementImageDialog = $("element-image-preview");
       panel.hidden=!entries.length&&!quarantine.length;
       if(panel.hidden)return;
       panel.append(make("h3","Application memory"),make("p","Review the actual locator and earlier execution context before retaining knowledge. A passed action does not prove the intended outcome; failed or skipped steps cannot be learned.","muted"));
-      if(result.report.status!=="passed")panel.append(make("p","This run failed. Retain only observations you have checked against the intended workflow.","note"));
+      if(!result.report.cancelled && result.report.status!=="passed")panel.append(make("p","This run failed. Retain only observations you have checked against the intended workflow.","note"));
       const feedback=make("p","","muted");
       feedback.setAttribute("role","status");
       const selected=new Set();
@@ -5851,7 +5967,8 @@ const elementImageDialog = $("element-image-preview");
     function renderResult(result, fromSuite = false, fromNewTest = false) {
       const report = result.report;
       if (!report && result.state !== "error") return;
-      const reportedSteps = report?.steps ?? [];
+      const reportedSteps = (report?.steps ?? []).map(step=>report.cancelled && step.status==="execution-error"
+        ? {...step,status:"cancelled",error:"Cancelled during this step."} : step);
       const title = report?.title || "Test run";
       const startedAt = [report?.startedAt, result.startedAt].find(value => typeof value === "string" && Number.isFinite(Date.parse(value)));
       resultContext = {name:title, url:result.baseURL, fromNewTest};
@@ -5867,12 +5984,13 @@ const elementImageDialog = $("element-image-preview");
       showWorkspace("results");
       const passed = reportedSteps.filter((s) => s.status === "passed").length;
       const skipped = reportedSteps.filter((s) => s.status === "skipped").length;
+      $("graph-result").dataset.run=result.id;
       const didPass = report?.status === "passed";
-      const savedFlow = report?.executionKind === "saved-flow";
-      $("run-summary").textContent = (didPass ? "✓ PASSED — " : "✕ FAILED — ") + title +
-        (savedFlow ? " · " + (reportedSteps.some(step => step.actionKind === "assert-text") ? "Flow test with text checks" : "Interaction-only test") : "");
+      const savedFlow = !!report?.executionKind;
+      $("run-summary").textContent = (report?.cancelled ? "Cancelled — " : didPass ? "✓ PASSED — " : "✕ FAILED — ") + title +
+        (report?.decisions ? " · Selected path only · see Graphical results for coverage" : report?.executionKind==="graphical" ? " · Graphical test" : savedFlow ? " · " + (reportedSteps.some(step => step.actionKind === "assert-text") ? "Flow test with text checks" : "Interaction-only test") : "");
       $("run-summary").classList.toggle("run-passed", didPass);
-      $("run-summary").classList.toggle("run-failed", !didPass);
+      $("run-summary").classList.toggle("run-failed", !didPass && !report?.cancelled);
       renderRunReportMeta(result, startedAt);
       renderRunFailure(result, reportedSteps, startedAt);
       prepareRunReportExport(result);
@@ -5881,8 +5999,9 @@ const elementImageDialog = $("element-image-preview");
       if (report?.windowEvents?.length) $("run-totals").append(" " + describeFlowWindows(report));
       const metrics = $("run-metrics");
       metrics.replaceChildren();
+      const interrupted=reportedSteps.filter(s=>s.status==="cancelled").length;
       const failed = reportedSteps.filter(s=>s.status==="execution-error" || s.status==="assertion-failed").length;
-      for (const [label,value] of [["Total",reportedSteps.length],["Passed",passed],["Failed",failed],[savedFlow ? "Not executed" : "Skipped",skipped]]) {
+      for (const [label,value] of [["Total",reportedSteps.length],["Passed",passed],["Failed",failed],...(interrupted?[["Cancelled",interrupted]]:[]),[savedFlow ? "Not executed" : "Skipped",skipped]]) {
         const metric = make("div",null,"result-metric");
         metric.dataset.kind = label.toLowerCase();
         metric.append(make("span",label,"muted"),make("strong",String(value)));
@@ -5890,7 +6009,7 @@ const elementImageDialog = $("element-image-preview");
       }
       const progress = $("run-progress-bar");
       progress.replaceChildren();
-      for (const [count,color] of [[passed,"#23965d"],[failed,"#dc4545"],[skipped,"#a1a1aa"]]) {
+      for (const [count,color] of [[passed,"#23965d"],[failed,"#dc4545"],[interrupted,"#7996bc"],[skipped,"#a1a1aa"]]) {
         if (!count) continue;
         const segment = make("span"); segment.style.flex = String(count); segment.style.background = color; progress.append(segment);
       }
@@ -5971,7 +6090,7 @@ const elementImageDialog = $("element-image-preview");
         const head = make("div", null, "result-head");
         const heading = make("div");
         heading.append(make("strong", "Step " + (index + 1) + " · " + step.description));
-        heading.append(make("span", savedFlow && step.status === "skipped" ? "not executed" : step.status, "verdict " + step.status));
+        heading.append(make("span", step.reach || (step.status==="cancelled" ? "Cancelled" : savedFlow && step.status === "skipped" ? "not executed" : step.status), "verdict " + step.status));
         const learning=(result.learningCandidates||[]).find(c=>c.stepId===step.id);
         if(learning)heading.append(make("span",learningLabel(learning.status),"pill"));
 
@@ -6740,7 +6859,8 @@ const elementImageDialog = $("element-image-preview");
         select.value = historySite;
         const metrics = $("history-metrics");
         metrics.replaceChildren();
-        for (const [label,value] of [["Executions",history.scopedTotal],["Passed",history.passed],["Failed",history.failed]]) {
+        for (const [label,value] of [["Executions",history.scopedTotal],["Passed",history.passed],["Failed",history.failed],["Cancelled",history.cancelled],["Unavailable",history.unavailable]]) {
+          if ((label==="Unavailable" || label==="Cancelled") && !value) continue;
           const metric = make("div",null,"result-metric");
           metric.dataset.kind = label.toLowerCase();
           metric.append(make("span",label,"muted"),make("strong",String(value)));
@@ -6756,8 +6876,11 @@ const elementImageDialog = $("element-image-preview");
           if (entry.testSuite?.kind === "named" && entry.kind !== "batch") content.append(make("span","As run · " + entry.testSuite.name,"muted"));
           content.append(make("span",siteName,"muted"),make("span",new Date(entry.startedAt).toLocaleString(),"muted"));
           const verdict = make("td");
-          verdict.append(make("span",entry.verdict.toUpperCase(),"verdict "+(entry.verdict==="passed"?"passed":"assertion-failed")));
+          verdict.append(make("span",(entry.verdict==="cancelled"?"Cancelled":entry.verdict.toUpperCase())+(entry.conditional?" · selected paths only":""),"verdict "+(entry.verdict==="failed"?"assertion-failed":entry.verdict)));
           const totals = make("td",entry.summary.passed+" / "+entry.summary.total+" passed");
+          if (entry.currentMembers!==undefined) totals.append(make("div",
+            entry.currentMembers+" of "+entry.summary.total+" recorded tests match current membership","muted"));
+          if (entry.summary.unavailable) totals.append(make("div",entry.summary.unavailable+" outcomes unavailable","muted"));
           if(entry.summary.errors) totals.append(make("div",entry.summary.errors+" runner error(s)","muted"));
           const action = make("td");
           card.append(content,verdict,totals,action);
@@ -6787,7 +6910,7 @@ const elementImageDialog = $("element-image-preview");
     let trendVersion = 0;
     let trendData;
     let trendDay = "";
-    const trendLabels = { passed: "Passed", "assertion-failed": "Assertion failed", "execution-error": "Execution error" };
+    const trendLabels = { cancelled: "Cancelled", passed: "Passed", "assertion-failed": "Assertion failed", "execution-error": "Execution error" };
     const trendDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
     const trendShortDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
     const formatTrendDate = (date, formatter = trendDate) => formatter.format(new Date(date + "T00:00:00Z"));
@@ -6805,7 +6928,7 @@ const elementImageDialog = $("element-image-preview");
       const firstWeekday = new Date(trendData.days[0].date + "T00:00:00Z").getUTCDay();
       for (let pad = 0; pad < (firstWeekday + 6) % 7; pad++) calendar.append(make("span"));
       for (const day of trendData.days) {
-        const count = outcome === "passed" ? day.counts.passed : day.counts["assertion-failed"] + day.counts["execution-error"];
+        const count = outcome === "failed" ? day.counts["assertion-failed"] + day.counts["execution-error"] : day.counts[outcome];
         const hasRuns = day.runs.length > 0;
         const cell = make("button");
         cell.type = "button";
@@ -6897,8 +7020,11 @@ const elementImageDialog = $("element-image-preview");
       $("history-trend-chart").replaceChildren(isHeatmap ? renderHeatmap(outcome) : renderTrendPlot(type));
       $("history-trend-day").value = trendDay;
       const status = $("history-trend-status");
-      const runs = isHeatmap ? day.runs.filter(run => (run.verdict === "passed") === (outcome === "passed")) : day.runs;
-      const counts = Object.entries(trendLabels).filter(([verdict]) => !isHeatmap || (verdict === "passed") === (outcome === "passed"));
+      const selectedOutcome = verdict => !isHeatmap || (outcome==="failed" ?
+        verdict==="assertion-failed" || verdict==="execution-error" : verdict===outcome);
+      const runs = day.runs.filter(run=>selectedOutcome(run.verdict));
+      const counts = Object.entries(trendLabels).filter(([verdict]) => selectedOutcome(verdict) &&
+        (verdict!=="cancelled" || day.counts.cancelled>0));
       const totals = counts.map(([verdict, label]) => day.counts[verdict] + " " + label.toLowerCase()).join(" · ");
       status.textContent = !day.runs.length ? "No retained runs on this day." : !runs.length ? "No " + outcome + " runs on this day." : totals;
       const list = $("history-trend-list");
@@ -6952,7 +7078,7 @@ const elementImageDialog = $("element-image-preview");
         if (logicalSuite && !filters.some(filter => filter.key === siteUrl)) site.append(new Option("Suite no longer available", siteUrl));
         site.value = siteUrl;
         through.value = data.through;
-        coverage.textContent = data.timeZone + " · " + (data.available
+        coverage.textContent = "Individual runs · includes retained members of matching batches · " + data.timeZone + " · " + (data.available
           ? "Retained runs from " + formatTrendDate(data.available.first) + " to " + formatTrendDate(data.available.last)
           : "No retained runs for this website");
         if (!data.days.some(day => day.date === trendDay)) trendDay = (data.days.findLast(day => day.runs.length) || data.days.at(-1)).date;
@@ -7052,7 +7178,7 @@ const elementImageDialog = $("element-image-preview");
         const result = await requestJSON("/api/runs/" + encodeURIComponent(id));
         if (result.state === "running") continue;
         renderResult(result, false, runContext.fromNewTest);
-        $("run-status").textContent = result.state === "error" ? "Run could not complete." : result.report.status === "passed"
+        $("run-status").textContent = result.state === "error" ? "Run could not complete." : result.report.cancelled ? "Cancelled" : result.report.status === "passed"
           ? "Run complete: all reported steps passed."
           : "Run complete: " + result.report.status + ". Review the failed step below.";
         void refreshHistory();
@@ -7063,7 +7189,7 @@ const elementImageDialog = $("element-image-preview");
     let suiteDetailRequest = 0;
     const suiteTestLabels = {
       passed: "Passed", "assertion-failed": "Assertion failed", "execution-error": "Execution error",
-      queued: "Queued", running: "Running", unavailable: "Outcome unavailable",
+      cancelled:"Cancelled", queued: "Queued", running: "Running", unavailable: "Outcome unavailable",
     };
     function suiteTestStatus(item) {
       if (item.state === "error") return "execution-error";
@@ -7094,7 +7220,7 @@ const elementImageDialog = $("element-image-preview");
       const errors = tests.filter(test => test.status === "execution-error");
       $("suite-summary").textContent = passed + " passed, " + failed.length + " assertion failed, " +
         errors.length + (errors.length === 1 ? " execution error; " : " execution errors; ") + totals.completed +
-        " of " + totals.total + " completed";
+        " of " + totals.total + " completed" + (totals.cancelled ? " · "+totals.cancelled+" cancelled" : "") + (totals.unavailable ? " · "+totals.unavailable+" outcomes unavailable" : "");
       const needsAttention = test => test.status === "assertion-failed" || test.status === "execution-error";
       const issueTests = tests.filter(needsAttention);
       const share = $("suite-share");
@@ -7102,10 +7228,12 @@ const elementImageDialog = $("element-image-preview");
       if (finished) {
         const includeLabel = issueTests.some(test => test.shareableName) ? "Include available test names after reviewing them for sensitive information" : "";
         share.append(...reportShareControls("suite", "Copy suite summary", "Suite summary Markdown", includeLabel, include => {
-          const lines = ["## Suite results", "", "- Verdict: " + (suite.verdict === "passed" ? "Passed" : "Failed")];
+          const lines = ["## Suite results", "", "- Verdict: " + (suite.verdict[0].toUpperCase()+suite.verdict.slice(1))];
           if (validReportId(suite.id)) lines.push("- Suite run ID: " + suite.id);
           if (Number.isFinite(Date.parse(suite.startedAt))) lines.push("- Started: " + new Date(suite.startedAt).toISOString());
           lines.push("- Passed: " + passed, "- Assertion failed: " + failed.length, "- Execution errors: " + errors.length);
+          if (totals.cancelled) lines.push("- Cancelled: "+totals.cancelled);
+          if (totals.unavailable) lines.push("- Outcome unavailable: "+totals.unavailable);
           if (issueTests.length) lines.push("", "### Failures");
           for (const { item, number, status, shareableName } of issueTests) {
             const name = include && shareableName ? " " + markdownReportText(shareableName) : "";
@@ -7126,7 +7254,7 @@ const elementImageDialog = $("element-image-preview");
         const head = make("div", null, "result-head");
         const label = make("div");
         label.append(make("strong", "#" + number + " · " + item.title),
-          make("span", suiteTestLabels[status], "verdict " + status));
+          make("span", suiteTestLabels[status]+(item.conditional?" · selected path only":""), "verdict " + status));
         head.append(label);
         if (item.durationMs !== undefined) {
           head.append(make("span", (item.durationMs / 1000).toFixed(1) + " s", "muted"));
@@ -7367,6 +7495,7 @@ const elementImageDialog = $("element-image-preview");
         }
         flowTestReview = null;
         definition = payload.definition;
+        if (payload.revisions) previousRevisions.set(definition,payload.revisions);
         testSuiteChoice = existingSuiteChoice(id);
         lastSavedId = "";
         savedFingerprint = "";
@@ -8291,6 +8420,9 @@ const elementImageDialog = $("element-image-preview");
           throw new Error(data.error || "Could not save test");
         }
         definition.title = testName;
+        definition.version = data.version;
+        previousRevisions.set(definition,data.replacedId ? [data.replacedId,...(previousRevisions.get(definition) ?? [])] : []);
+        showPreviousRevisions();
         editingSavedId = null;
         workingDraftId = null;
         await refreshDraftCatalog();
@@ -9509,7 +9641,7 @@ const elementImageDialog = $("element-image-preview");
       });
       let leaving = false;
       document.addEventListener("click", async event => {
-        const target = event.target.closest("nav [data-view], #show-manual-flows");
+        const target = event.target.closest("nav [data-view], #show-manual-flows, #show-visual-builder");
         if (!target || target.id === "nav-discovery" || !elementsVisible() || leaving || !hasPendingElements()) return;
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -10317,6 +10449,8 @@ const elementImageDialog = $("element-image-preview");
         groupRecall.hidden = true;
         try {
           const result = await post("save", payload);
+          if(capturePreview.checked && elementReview && scanPreview?.url===result.url)
+            await retainBuilderCrops(elementReview.id,scanPreview,result,items.map(item=>item.id)).catch(()=>{});
           showSaved(result);
           for (const item of items) originalGroupNames?.set(item.id,item.name);
           keepGroupDraft();
@@ -12624,7 +12758,20 @@ const elementImageDialog = $("element-image-preview");
           if (epoch === recallEpoch) status.textContent = error.message || "Saved flows could not be loaded.";
         }
       }
+      function hideBuilder() {
+        $("visual-builder").hidden = true;
+        $("show-visual-builder").removeAttribute("aria-current");
+      }
+      $("show-visual-builder").onclick = () => {
+        clearManualCredentialFields();
+        $("manual-credentials").hidden = panel.hidden = $("element-discovery").hidden = true;
+        for (const tab of [showElements, showFlows, $("show-manual-credentials")]) tab.removeAttribute("aria-current");
+        $("show-visual-builder").setAttribute("aria-current", "true");
+        $("visual-builder").hidden = false;
+        document.dispatchEvent(new Event("open-visual-builder"));
+      };
       showElements.onclick = () => {
+        hideBuilder();
         clearVerification();
         clearManualCredentialFields();
         $("manual-credentials").hidden = true;
@@ -12636,6 +12783,7 @@ const elementImageDialog = $("element-image-preview");
         document.dispatchEvent(new Event("restore-suite-pages"));
       };
       function showFlowWorkspace() {
+        hideBuilder();
         clearManualCredentialFields();
         $("manual-credentials").hidden = true;
         $("show-manual-credentials").removeAttribute("aria-current");
@@ -12735,6 +12883,7 @@ const elementImageDialog = $("element-image-preview");
         }
       };
       $("show-manual-credentials").onclick = () => {
+        hideBuilder();
         clearVerification();
         $("manual-credentials").hidden = false;
         panel.hidden = $("element-discovery").hidden = true;
@@ -13558,5 +13707,6 @@ const elementImageDialog = $("element-image-preview");
     showWorkspace("instructions");
   /* group-flow-script */
 </script>
+<script type="module">/* visual-module */</script>
 </body>
 </html>

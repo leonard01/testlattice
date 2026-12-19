@@ -185,6 +185,11 @@ function validateDefinition(definition: z.infer<typeof testDefinitionBaseSchema>
       });
 }
 
+// Private to transient verification. Keep the normal approval and CLI schema
+// assertion requirement unchanged. Validate the projection after scoping.
+export const verificationSchema = testDefinitionBaseSchema.superRefine((definition,ctx)=>
+  validateDefinition(definition,ctx,false));
+
 export const testDefinitionSchema = testDefinitionBaseSchema.superRefine((definition, ctx) =>
   validateDefinition(definition, ctx, true));
 

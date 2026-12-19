@@ -5,7 +5,15 @@ import { mkdir, readFile, readdir, rm, unlink, writeFile, rmdir } from "node:fs/
 import { loadEnvFile } from "node:process";
 import { join, resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
+import { executionNodes, prepareExecution } from "./visual-execution.js";
+import { createVerificationSessions } from "./verification-session.js";
+import type { Sources } from "./visual-compiler.js";
+import { createVisualStorage } from "./visual-storage.js";
+import { loadLayout, saveLayout } from "./standard-layout.js";
+import { previousFiles, readPrevious, retainPrevious } from "./standard-revisions.js";
+import { checkEditorContent } from "./editor-projection.js";
+import { VisualIssue } from "./visual-graph.js";
 import { generateDraft, GeneratedDraftValidationError, InspectionAccessError, type ModelProvider } from "./generation.js";
 import { assertInstructionCoverageReviewed } from "./requirement-preservation.js";
 import { draftQualityWarnings } from "./draft-diagnostics.js";
@@ -47,8 +55,9 @@ import { suggestDiscoveryAuthentication } from "./discovery-auth-suggestions.js"
 import { readDiscoveryKnowledge, updateDiscoveryName, updateDiscoveryNames } from "./discovery-knowledge.js";
 import { getReconciledDiscoveryHints } from "./discovery-generation.js";
 import { searchCapturedAssertionText, searchCapturedElements, type ElementSearchEntry, type AssertionSearchEntry } from "./discovery.js";
-import { runTest, type RunOptions } from "./runner.js";
+import { runDiscoveryFlow, runTest, type RunProgress, type RunOptions } from "./runner.js";
 import { renderRunReportHtml, runReportContentPolicy } from "./run-report-html.js";
+import { asRunKey, batchInScope, recordedOutcome } from "./history-outcomes.js";
 import { historySiteOf, runTrends } from "./run-trends.js";
 import { suiteJournal, digest } from "./suite-journal.js";
 import { createTestSuiteStore, lifecycleInput, suiteChoiceSchema, TestSuiteStoreError } from "./test-suite-store.js";
@@ -78,6 +87,10 @@ const advancedDiscoveryRoutes = new Set([
 ]);
 
 type RunJob = {
+  controller?:AbortController;
+  progress?:RunProgress;
+  revisionDigest?:string;
+  evidenceProof?:string;
   id: string;
   fileId: string;
   state: "running" | "finished" | "error";
@@ -117,6 +130,7 @@ type SuiteJob = {
   baseURL: string;
   testSuite?: SuiteIdentity;
   entries: SuiteEntry[];
+  recordedVerdict?: "passed" | "failed" | "cancelled" | "unavailable";
 };
 
 function json(res: ServerResponse, status: number, data: unknown): void {
@@ -294,7 +308,15 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const experimentalMemoryEnabled = false;", "const experimentalMemoryEnabled = " + experimentalMemory + ";")
     .replace("const manualCredentialDiscoveryEnabled = false;", "const manualCredentialDiscoveryEnabled = " + manualCredentialDiscovery + ";")
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
-  const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor).replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript);
+  const [builder, ...modules] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-graph.js",
+    "conditional-graph.js", "condition-editor.js", "visual-conditional.js", "conditional-outline.js", "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-diagnostics.js",
+    "visual-review.js", "visual-tools.js", "editor-adapter.js", "editor-switch.js", "visual-execution.js", "verification.js", "visual-builder.js"]
+    .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
+  const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
+    .replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript)
+    .replace("<!-- visual-builder -->", () => builder)
+    .replace("/* visual-module */", () => "const visualWorkspace = " +
+      JSON.stringify(createHash("sha256").update(resolve(outputDir)).digest("hex")) + ";\n" + modules.join("\n"));
   const savedDir = resolve(outputDir);
   const testSuites = createTestSuiteStore(savedDir, () => listApproved(true));
   const discoveryElements = createDiscoveryElementStore(savedDir);
@@ -561,25 +583,17 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   }
 
   function suiteSnapshot(suite: SuiteJob) {
-    const completed = suite.entries.filter((entry) =>
-      entry.state === "finished" || entry.state === "error").length;
-    const passed = suite.entries.filter((entry) => entry.verdict === "passed").length;
-    const failed = suite.entries.filter((entry) =>
-      entry.verdict === "assertion-failed" || entry.verdict === "execution-error").length;
-    const errors = suite.entries.filter((entry) => entry.state === "error").length;
+    const {verdict,summary}=recordedOutcome(suite.entries,suite.recordedVerdict);
     return {
       id: suite.id, state: suite.state, startedAt: suite.startedAt,
       finishedAt: suite.finishedAt, baseURL: suite.baseURL, testSuite: suite.testSuite,
-      verdict: suite.state === "running" ? "running" :
-        passed === suite.entries.length ? "passed" : "failed",
-      summary: {
-        total: suite.entries.length, completed, passed, failed, errors,
-        remaining: suite.entries.length - completed,
-      },
+      verdict: suite.state === "running" ? "running" : verdict,
+      summary,
       tests: suite.entries.map((entry) => ({
         ...entry,
         report: entry.runId && jobs.has(entry.runId)
           ? "/api/runs/" + entry.runId + "/report.json" : undefined,
+        conditional:!!(entry.runId && jobs.get(entry.runId)?.report?.decisions),
         detailAvailable: Boolean(entry.runId && jobs.has(entry.runId)),
       })),
       report: suite.state === "finished"
@@ -593,12 +607,15 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   // no secret inputs, browser state or captured DOM evidence are stored here.
   async function persistRun(job: RunJob, state: "finished" | "error"): Promise<void> {
     await mkdir(job.outputDir, { recursive: true });
-    if (state === "finished" && job.report?.executionKind === "saved-flow") {
+    if (state === "finished" && job.report?.executionKind) {
+      if (job.report.decisions) job.evidenceProof=await savedFlowTests.sealVisual("run",
+        [job.id,job.fileId,job.revisionDigest,job.report]);
       await writeFile(join(job.outputDir, "report.json"), JSON.stringify(job.report, null, 2) + "\n");
     }
     await writeFile(join(job.outputDir, "run-metadata.json"), JSON.stringify({
       schemaVersion: 1, fileId: job.fileId, suiteId: job.suiteId,
       startedAt: job.startedAt, state, error: job.error, baseURL: job.baseURL, testSuite: job.testSuite, version: job.version,
+      revisionDigest:job.revisionDigest,evidenceProof:job.evidenceProof,
     }, null, 2) + "\n");
   }
 
@@ -616,7 +633,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     if (!value || typeof value !== "object") return false;
     const report = value as Partial<RunReport>;
     return report.schemaVersion === 1 &&
-      ["passed", "assertion-failed", "execution-error"].includes(report.status ?? "") &&
+      ["passed", "assertion-failed", "execution-error", "cancelled"].includes(report.status ?? "") &&
+      (report.cancelled===undefined || typeof report.cancelled==="boolean") &&
       Array.isArray(report.steps) &&
       typeof report.durationMs === "number" &&
       (typeof report.title === "string" || report.title === null) &&
@@ -653,12 +671,16 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const startedAt = validISO(details.startedAt) ? details.startedAt :
         report && validISO(report.startedAt) ? report.startedAt : undefined;
       if (!startedAt) continue;
+      if (report?.decisions && !(typeof details.evidenceProof==="string" &&
+        await savedFlowTests.verifyVisual("run",[id,details.fileId,details.revisionDigest,report],details.evidenceProof))) continue;
       restored.push({
+        evidenceProof:typeof details.evidenceProof==="string" ? details.evidenceProof : undefined,
         id,
         fileId: typeof details.fileId === "string" && SAVED_NAME.test(details.fileId)
           ? details.fileId : "",
         state, startedAt, outputDir: folder, testSuite: suiteIdentity(details.testSuite),
         version: typeof details.version === "number" ? details.version : undefined,
+        revisionDigest:typeof details.revisionDigest==="string" ? details.revisionDigest : undefined,
         ...(typeof details.baseURL === "string" ? { baseURL: details.baseURL } : {}),
         ...(report && state === "finished" ? { report } : {}),
         ...(state === "error" && typeof details.error === "string"
@@ -700,7 +722,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               (entry.state !== "finished" && entry.state !== "error") ||
               (entry.runId !== undefined && (typeof entry.runId !== "string" || !RUN_ID.test(entry.runId))) ||
               (entry.verdict !== undefined &&
-                !["passed", "assertion-failed", "execution-error"].includes(String(entry.verdict)))) {
+                !["passed", "assertion-failed", "execution-error", "cancelled"].includes(String(entry.verdict)))) {
             valid = false; break;
           }
           entries.push({
@@ -720,6 +742,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           id, state: "finished", startedAt: saved.startedAt,
           finishedAt: saved.finishedAt, baseURL: saved.baseURL, testSuite: suiteIdentity(saved.testSuite),
           entries,
+          recordedVerdict: saved.verdict==="passed" || saved.verdict==="failed" || saved.verdict==="unavailable" ||
+            saved.verdict==="cancelled" ? saved.verdict : undefined,
         });
       } catch { /* Ignore corrupt or interrupted suite snapshots */ }
     }
@@ -728,7 +752,6 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   }
   await restoreHistory();
 
-  const asRunKey = (suite: SuiteIdentity) => "as-run:" + JSON.stringify([suite.id, suite.name]);
   async function historySuites() {
     // Historical reports remain readable even if the current catalogue fails.
     const current = await testSuites.list().catch(() => ({ suites: [] }));
@@ -738,6 +761,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       for (const test of suite.tests) byTest.set(test.id, key);
       return { key, label: "Current · " + suite.name };
     });
+    if (jobs.size) {
+      for (const [id,key] of [...byTest]) {
+        const ancestors = await previousFiles(savedDir,id).catch(()=>new Map<string,string>());
+        for (const prior of ancestors.keys()) byTest.set(prior,key);
+      }
+    }
     const recorded = new Map<string, string>();
     const record = (suite?: SuiteIdentity) => {
       if (suite?.kind === "named") recorded.set(asRunKey(suite), "As run · " + suite.name);
@@ -757,10 +786,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         : testSuite && asRunKey(testSuite) === selectedScope);
     type HistoryEntry = {
       kind: "batch" | "single";
+      conditional?:boolean;
       id: string;
       siteUrl: string;
       startedAt: string;
-      verdict: "passed" | "failed";
+      verdict: "passed" | "failed" | "unavailable" | "cancelled";
+      currentMembers?:number;
       title: string;
       testSuite?: SuiteIdentity;
       summary: { total: number; passed: number; failed: number; errors: number };
@@ -769,30 +800,27 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     for (const suite of suites.values()) {
       if (suite.state !== "finished") continue;
       const siteUrl = historySiteOf(suite.baseURL);
-      const members = suite.entries.filter(entry => inScope(entry.fileId, suite.testSuite));
-      if (!members.length) continue;
-      const passed = members.filter(entry => entry.verdict === "passed").length;
+      const match=batchInScope(suite,scope,catalogue.byTest,!!selectedScope);
+      if (!match) continue;
+      const {verdict:outcome,summary}=recordedOutcome(suite.entries,suite.recordedVerdict);
       entries.push({
-        kind: "batch", id: suite.id, siteUrl, testSuite: suite.testSuite,
-        startedAt: suite.startedAt, verdict: passed === members.length ? "passed" : "failed",
-        title: suite.testSuite?.name ?? siteUrl, summary: {
-          total: members.length, passed,
-          failed: members.filter(entry => entry.verdict === "assertion-failed" || entry.verdict === "execution-error").length,
-          errors: members.filter(entry => entry.state === "error").length,
-        },
+        kind:"batch",conditional:suite.entries.some(m=>m.runId && jobs.get(m.runId)?.report?.decisions),
+        id:suite.id,siteUrl,testSuite:suite.testSuite,startedAt:suite.startedAt,title:suite.testSuite?.name ?? siteUrl,
+        verdict:outcome,summary,...match,
       });
     }
     for (const run of jobs.values()) {
       // Batch members are counted exclusively under their suite execution.
       if (run.suiteId || run.state === "running" || !inScope(run.fileId, run.testSuite)) continue;
       const siteUrl = historySiteOf(run.baseURL);
-      const passed = run.report?.status === "passed";
+      const cancelled=run.report?.cancelled || run.report?.status==="cancelled";
+      const passed = !cancelled && run.report?.status === "passed";
       entries.push({
-        kind: "single", id: run.id, siteUrl, testSuite: run.testSuite,
-        startedAt: run.startedAt, verdict: passed ? "passed" : "failed",
+        kind: "single", conditional:!!run.report?.decisions, id: run.id, siteUrl, testSuite: run.testSuite,
+        startedAt: run.startedAt, verdict: cancelled ? "cancelled" : passed ? "passed" : "failed",
         title: run.report?.title ?? "One test script",
         summary: { total: 1, passed: passed ? 1 : 0,
-          failed: run.report && !passed ? 1 : 0,
+          failed: run.report && !passed && !cancelled ? 1 : 0,
           errors: run.state === "error" ? 1 : 0 },
       });
     }
@@ -821,17 +849,24 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       scopedTotal: scoped.length,
       passed: scoped.filter(entry => entry.verdict === "passed").length,
       failed: scoped.filter(entry => entry.verdict === "failed").length,
+      cancelled: scoped.filter(entry=>entry.verdict==="cancelled").length,
+      unavailable: scoped.filter(entry=>entry.verdict==="unavailable").length,
       entries: matching.slice((page - 1) * HISTORY_PAGE_SIZE, page * HISTORY_PAGE_SIZE),
     };
   }
 
   async function readApprovedFile(file: string, id: string) {
     const input = JSON.parse(await readFile(file, "utf8")) as unknown;
-    if (!isSavedFlowTest(input)) return { definition: parseTestDefinition(input), flowSource: undefined, flowTest: null };
+    if ((input as {kind?:unknown})?.kind === "visual-approved") {
+      const graphical=await visual.readApproved(input,id,file);
+      return {definition:graphical.definition,graphical,flowSource:undefined,flowTest:null};
+    }
+    const graphical=undefined;
+    if (!isSavedFlowTest(input)) return { graphical, definition: parseTestDefinition(input), flowSource: undefined, flowTest: null };
     const flowTest = await savedFlowTests.read(input, id);
     if (dirname(file) !== websiteDirectory(savedDir, flowTest.flow.url))
       throw new Error("The saved-flow test is stored under the wrong website.");
-    return { ...savedFlowTestView(flowTest), flowTest };
+    return { graphical, ...savedFlowTestView(flowTest), flowTest };
   }
 
   async function readApproved(id: string) {
@@ -840,6 +875,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
 
   async function readSaved(id: string): Promise<TestDefinition> {
     const saved = await readApproved(id);
+    if (saved.graphical) throw Error("Open this revision in the graphical builder.");
     if (saved.flowTest) throw new Error("This operation is unavailable for saved-flow tests. View or run the test individually in Run Tests.");
     return saved.definition;
   }
@@ -852,24 +888,37 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
 
   async function listApproved(all = false) {
     const files = await listSavedFiles(savedDir);
-    const paths = all ? files : files.slice(0, 1000);
+    const paths = files;
+    const superseded=new Set<string>();
+    const unverifiable=new Set<string>();
     const tests: Array<{
       id: string; title: string; steps: number;
       sourceUrl: string | null; siteUrl: string | null;
-      kind?: "saved-flow";
+      kind?: "saved-flow"|"graphical"; pinnedSuiteId?:string; logicalId?:string;
     }> = [];
     for (const entry of paths) {
       try {
-        const { definition, flowTest } = await readApprovedFile(entry.path, entry.id);
+        const { definition, flowTest, graphical } = await readApprovedFile(entry.path, entry.id);
+        if (graphical?.base) superseded.add(graphical.base);
+        if (graphical && !graphical.signature) continue;
         const sourceUrl = definition.sourceUrl ?? null;
         tests.push({
           id: entry.id, title: definition.title, steps: definition.steps.length,
           sourceUrl, siteUrl: sourceUrl ? websiteOrigin(sourceUrl) : null,
+          ...(graphical && {kind:"graphical" as const,pinnedSuiteId:graphical.graph.suiteId,logicalId:graphical.testId}),
           ...(flowTest && { kind: "saved-flow" as const }),
         });
-      } catch { /* Skip unreadable or invalid definitions */ }
+      } catch {
+        // A damaged successor must not silently promote an older signed
+        // snapshot. Use untrusted metadata only to withhold the lineage.
+        try {
+          const raw=JSON.parse(await readFile(entry.path,"utf8"));
+          if(raw?.kind==="visual-approved" && typeof raw.testId==="string") unverifiable.add(raw.testId);
+        } catch { /* Cannot identify a damaged file without metadata. */ }
+      }
     }
-    return tests;
+    const heads=tests.filter(t=>!superseded.has(t.id) && (!t.logicalId || !unverifiable.has(t.logicalId)));
+    return all ? heads : heads.slice(0,1000);
   }
 
   class TestNameConflict extends Error {}
@@ -931,15 +980,71 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     await testSuites.reconcileGroups((await discoveryUrlGroups.list({})).groups);
   }
   const nameKey = (value: string) => value.trim().toLowerCase();
-  async function assertUniqueName(name: string, sourceUrl: string | undefined, approvedId?: string, draftId?: string) {
+  async function assertUniqueName(name: string, sourceUrl: string | undefined, approvedId?: string, draftId?: string, logicalId?:string) {
     const site = sourceUrl ? websiteOrigin(sourceUrl) : null;
     const key = nameKey(name);
     const conflict = () => new TestNameConflict("A test named \"" + name.trim() + "\" already exists in this website suite. Choose a different name.");
-    if ((await listApproved(true)).some(item => item.id !== approvedId && item.siteUrl === site && nameKey(item.title) === key)) throw conflict();
+    if ((await listApproved(true)).some(item => item.id !== approvedId && (!logicalId || item.logicalId!==logicalId) && item.siteUrl === site && nameKey(item.title) === key)) throw conflict();
     if (!site) return;
     const listing = await listDraftsWithDiagnostics(savedDir, true);
     if (listing.drafts.some(item => item.id !== draftId && item.siteUrl === site && nameKey(item.title) === key)) throw conflict();
   }
+
+  async function visualChoices(suiteId:string) {
+    const catalogue = await testSuites.list([]);
+    if (typeof suiteId !== "string" || !catalogue.suites.some(s => s.kind === "named" && s.id === suiteId))
+      throw new DiscoveryElementStoreError(400, "Choose an existing test suite.");
+    const { urls, flows, boundSources, insertionCopies } = await components.suiteChoices(suiteId, catalogue.groupAssignments ?? []);
+    const choices = await Promise.all(urls.map(url => savedFlowTests.choices({ url })));
+    const pageFlows = choices.flatMap(page => page.flows
+      .filter(flow => !boundSources.has(JSON.stringify([page.url, flow.id])))
+      .map(flow => ({ ...flow, url: page.url, revision: page.revision, elementRevision: page.elementRevision })));
+    // An unedited insertion copy pins a parent. Prefer the current
+    // source when present, but keep independent edits and orphaned copies.
+    const represented = new Set([...boundSources, ...pageFlows.map(f => JSON.stringify([f.url, f.id]))]);
+    const componentsToShow = flows.filter(flow => {
+      const source = insertionCopies.get(flow.id);
+      return !source || !represented.has(source);
+    });
+    const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(), suiteId);
+    return {pages:membership.pages.map(page => page.url),
+      startingPages:membership.pages.filter(p=>p.sources.some(source=>source.startingPage)).map(p=>p.url),
+      flows:[...pageFlows,...componentsToShow],
+      credentialFlowsExcluded:choices.some(page => page.credentialFlowsExcluded)};
+  }
+
+  const visualSources=async (suiteId:string):Promise<Sources> => ({
+    verifyDestination:(payload,proof)=>savedFlowTests.verifyVisual("destination",payload,proof),
+    ...await visualChoices(suiteId), targets:manualFlows.draftTargets, recall:discoveryElements.recall,
+    foreignPages:new Set((await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(),null)).pages
+      .filter(page => page.sources.every(source => source.suiteId !== suiteId)).map(page => page.url)),
+    async source(ref) {
+      if (!ref.component) return savedFlowTests.visualSource({url:ref.url,id:ref.id,testName:ref.name,
+        expectedRevision:ref.revision,expectedElementRevision:ref.elementRevision,expectedJourneyRevision:ref.journeyRevision});
+      const {flow, continuation} = await components.resolve(ref.component,true);
+      return {pages:[flow,...continuation]};
+    },
+  });
+  const visual = createVisualStorage(savedDir,visualSources, (name,url,id)=>assertUniqueName(name,url,undefined,undefined,id),savedFlowTests,async ({definition,bindings},ms)=>{
+    const [click,boundary]=bindings as [{target:import("./discovery-flow-run-policy.js").FlowTarget},
+      {transition:import("./runner.js").ReviewedFlowTransition}];
+    const transition=boundary.transition;
+    const report=await runDiscoveryFlow(definition,transition.source,new Map([[transition.stepId,{...click.target,timeoutMs:ms}]]),
+      suppliedBrowser,ms,{transitions:[transition]});
+    return report.status==="passed" && report.steps.at(-1)?.transition?.actualUrl===transition.destination;
+  });
+
+  const verification=createVerificationSessions({graphical:visualSources,flow:savedFlowTests.forVerification},
+    suppliedBrowser,id=>{
+      if (activeRun || activePreflight || activeDeletion || flowVerificationRunning || transferring)
+        throw new VisualIssue("Finish the active operation before verifying a draft.");
+      const owner="verify:"+id;
+      activeRun=owner;
+      flowVerificationRunning=true;
+      return ()=>{
+        if (activeRun===owner) {activeRun=null;flowVerificationRunning=false;}
+      };
+    });
 
   async function writeNewApproved(sourceUrl: string | undefined, record: (id: string) => unknown) {
     const id = "reviewed-" + Date.now() + "-" + randomUUID().slice(0, 8) + ".json";
@@ -954,7 +1059,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   /**
    * A revision supersedes an approved test rather than creating another
    * visible version. Write and validate the replacement first; only then
-   * delete the superseded saved file. Do not touch the original on errors.
+   * archive the superseded bytes outside the runnable catalogue.
    */
   async function saveApproved(
     definition: TestDefinition,
@@ -962,7 +1067,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     base?: URL,
     draftId?: string,
     suiteChoice?: unknown,
-  ): Promise<{ id: string; file: string; replacedId?: string }> {
+  ): Promise<{ id: string; file: string; replacedId?: string; version:number }> {
     return serializePersistence(async () => {
     let replacedPath: string | undefined;
     if (activeDeletion) throw new Error("Cannot save a test while deleting a website suite");
@@ -972,7 +1077,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           (activeRun && suites.get(activeRun)?.entries.some((entry) => entry.fileId === replacesId))) {
         throw new Error("Cannot replace a test while it is running in a test suite");
       }
-      await readSaved(replacesId);
+      const previous = await readSaved(replacesId);
+      definition = {...definition,id:previous.id,version:previous.version+1};
       replacedPath = await findSavedFile(savedDir, replacesId);
     }
     const sourceUrl = base?.href ?? definition.sourceUrl;
@@ -996,7 +1102,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     }
     if (replacesId && replacedPath) {
       try {
-        await unlink(replacedPath);
+        await retainPrevious(savedDir,id,replacesId,replacedPath);
         if (dirname(replacedPath) !== savedDir) await rmdir(dirname(replacedPath)).catch(() => {});
       } catch (error) {
         // Never leave a new duplicate if removing the superseded test failed.
@@ -1004,36 +1110,85 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         await placement?.restore();
         throw error;
       }
-      // Stale failing executions for the replaced script should not clutter
-      // current-session history. Remove their report/trace/screenshot files too.
-      for (const [runId, job] of jobs) {
-        if (job.fileId !== replacesId || job.state === "running" || job.testSuite?.kind === "named") continue;
-        jobs.delete(runId);
-        await rm(job.outputDir, { recursive: true, force: true }).catch(() => {
-          // A disk cleanup error must not roll back an already saved revision.
-        });
-      }
+      // Completed reports retain their original immutable file IDs.
     }
     if (draftId) await deleteDraft(savedDir, draftId).catch(() => {});
-    return { id, file, ...(replacesId ? { replacedId: replacesId } : {}) };
+    return { id, file, version:approved.version, ...(replacesId ? { replacedId: replacesId } : {}) };
     });
   }
 
+  function revisionDigest(saved:Awaited<ReturnType<typeof readApproved>>) {
+    return createHash("sha256").update(JSON.stringify([saved.definition,saved.graphical?.signature,saved.flowSource])).digest("hex");
+  }
+
   function executeSavedCase(job: RunJob, saved: Awaited<ReturnType<typeof readApproved>>, base: URL, timeoutMs: number) {
+    job.revisionDigest=revisionDigest(saved);
+    const controller=job.controller=new AbortController();
+    const events={signal:controller.signal,progress:(event:RunProgress)=>{job.progress=event;}};
+    if (saved.graphical) {
+      const {targets,capture}=prepareExecution(saved.graphical);
+      return runDiscoveryFlow(saved.definition,base.href,targets,suppliedBrowser,timeoutMs,{...capture,...events})
+        .then((report):RunReport=>({...report,executionKind:"graphical"}));
+    }
     if (saved.flowTest) return runMappedManualFlow(saved.flowTest.flow, saved.definition, suppliedBrowser, timeoutMs,
-      undefined, journeyPages(saved.flowTest.journey)).then((report): RunReport => ({ ...report, executionKind: "saved-flow" }));
+      {signal:controller.signal}, journeyPages(saved.flowTest.journey)).then((report): RunReport => ({ ...report, executionKind: "saved-flow" }));
     return runTest(saved.definition, {
-      ...learningOptions(job), baseURL: base.href, outputDir: job.outputDir, timeoutMs,
+      ...learningOptions(job), ...events, baseURL: base.href, outputDir: job.outputDir, timeoutMs,
       onAssertionSearchIndex: (stepId, entries) => job.assertionSearchIndex?.set(stepId, entries),
       onElementSearchIndex: (stepId, entries) => retainElementEvidence(job, stepId, entries),
     }, suppliedBrowser);
   }
 
+  // Resolve by exact file ancestry. Names and legacy definition IDs can collide.
+  async function graphResult(job:RunJob) {
+    const files=await listSavedFiles(savedDir);
+    let file=files.find(f=>f.id===job.fileId)?.path;
+    let lineage=new Set([job.fileId]);
+    for(const head of files) {
+      const parents=await previousFiles(savedDir,head.id);
+      if(head.id===job.fileId || parents.has(job.fileId)) {
+        file ??= parents.get(job.fileId);
+        lineage=new Set([head.id,...parents.keys()]);
+        break;
+      }
+    }
+    if(!file) throw Error();
+    const saved=await readApprovedFile(file,job.fileId);
+    if(job.revisionDigest && job.revisionDigest!==revisionDigest(saved)) throw Error();
+    const {definition,graphical,flowSource}=saved;
+    checkEditorContent(definition,flowSource);
+    if(job.version!==undefined && job.version!==definition.version) throw Error();
+    if(graphical) {
+      lineage=new Set((await visual.list(graphical.graph.suiteId)).flatMap(r=>
+        r.testId===graphical.testId && "fileId" in r && r.runnable ? [r.fileId] : []));
+    }
+    const steps=graphical ? executionNodes(graphical) : definition.steps.slice(flowSource ? 1 : 0);
+    const ids=new Set(steps.map(step=>step.id));
+    if(job.report && (job.report.testId!==definition.id || job.report.steps.some(s=>!ids.has(s.id)) ||
+      new Set(job.report.steps.map(s=>s.id)).size!==job.report.steps.length)) throw Error();
+    const history=[...jobs.values()].filter(other=>lineage.has(other.fileId) && other.state==="finished")
+      .map(({id,fileId,startedAt,version,report})=>({id,fileId,startedAt,version,status:report?.cancelled?"cancelled":report?.status}));
+    const tree=graphical?.graph.schemaVersion===2 ? graphical.graph : undefined;
+    const coverage=tree?.blocks.filter(b=>b.kind==="IF").map(({key})=>{
+      const counts={id:key,TRUE:0,FALSE:0,ERROR:0};
+      for (const run of jobs.values()) {
+        if (run.fileId!==job.fileId || run.state!=="finished" || run.revisionDigest!==job.revisionDigest ||
+          !run.evidenceProof) continue;
+        const decision=run.report?.decisions?.find(d=>d.id===key && d.reach==="selected");
+        if (decision && decision.outcome!=="not evaluated") counts[decision.outcome]++;
+      }
+      return counts;
+    });
+    return {id:job.id,fileId:job.fileId,version:definition.version,title:definition.title,steps,history,tree,coverage,
+      layout:graphical?.graph.moved ?? (await loadLayout(savedDir,job.fileId))?.positions,sourceUrl:definition.sourceUrl,flowSource,job:await snapshot(job)};
+  }
+
   async function snapshot(job: RunJob) {
-    const diagnosis = job.report ? diagnoseRun(job.report) : undefined;
+    const diagnosis = job.report && !job.report.cancelled && job.report.status!=="cancelled" ? diagnoseRun(job.report) : undefined;
     return {
       id: job.id, fileId: job.fileId, state: job.state, startedAt: job.startedAt, baseURL: job.baseURL,
       testSuite: job.testSuite, version: job.version,
+      progress:job.state==="running" && job.progress ? job.progress : undefined,
       report: job.report, error: job.error,
       learningCandidates: experimentalMemory ? await learningSummary(job) : [],
       learningQuarantine: experimentalMemory ? await learningQuarantineSummary(job) : [],
@@ -1125,7 +1280,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         const verdict = query.get("verdict") ?? "";
         const search = query.get("search") ?? "";
         if (!Number.isSafeInteger(page) || page < 1 || page > 100_000 ||
-            siteUrl.length > 2048 || scope.length > 2300 || search.length > 200 || !["", "passed", "failed"].includes(verdict)) {
+            siteUrl.length > 2048 || scope.length > 2300 || search.length > 200 || !["", "passed", "failed", "cancelled","unavailable"].includes(verdict)) {
           json(res, 400, { error: "Invalid history page or website filter" });
           return;
         }
@@ -1137,9 +1292,16 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         const scope = query.get("suite") ?? "";
         const catalogue = await historySuites();
         const valid = catalogue.filters.some(filter => filter.key === scope);
-        const source = scope ? [...jobs.values()].filter(job => valid && (scope.startsWith("current:")
-          ? catalogue.byTest.get(job.fileId) === scope
-          : job.testSuite && asRunKey(job.testSuite) === scope)) : jobs.values();
+        // Trends count retained individual runs. Keep all retained members
+        // of a matching batch together, even after a revision or reassignment.
+        const batches=new Set([...suites.values()].filter(s=>s.state==="finished" &&
+          batchInScope(s,scope,catalogue.byTest,valid)).map(s=>s.id));
+        const source = scope ? [...jobs.values()].filter(job => {
+          if (!valid) return false;
+          if (job.suiteId && suites.has(job.suiteId)) return batches.has(job.suiteId);
+          return scope.startsWith("current:") ? catalogue.byTest.get(job.fileId)===scope :
+            job.testSuite && asRunKey(job.testSuite)===scope;
+        }) : jobs.values();
         const trends = scope.length <= 2300 && runTrends(source, query);
         if (!trends) json(res, 400, { error: "Invalid trends date range, time zone or suite filter" });
         else json(res, 200, { ...trends, suiteFilters: catalogue.filters });
@@ -1191,6 +1353,27 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         }
         return;
       }
+      if (req.method === "GET" && path === "/api/test-suites/targets") {
+        const params = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
+        const suiteId = params.get("suiteId"), url = params.get("url");
+        if (!suiteId || !url || params.size !== 2) {
+          json(res, 400, { error: "Choose a named suite and page." });
+          return;
+        }
+        try {
+          const result = await serializePersistence(async () => {
+            const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(), suiteId);
+            if (!membership.pages.some(page => page.url === url))
+              throw new DiscoveryElementStoreError(400, "Choose a page in this suite.");
+            return manualFlows.draftTargets(url);
+          });
+          json(res, 200, result);
+        } catch (error) {
+          const known = error instanceof TestSuiteStoreError || error instanceof DiscoveryElementStoreError;
+          json(res, known ? error.status : 500, { error: "Could not load the saved targets. Check the suite and page." });
+        }
+        return;
+      }
       if (req.method === "GET" && path === "/api/test-suites/pages") {
         const params = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
         if (params.size > 1 || (params.size && !params.get("suiteId"))) {
@@ -1217,7 +1400,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             if (params.get("browse") !== "1") await testSuites.reconcileGroups(groups);
             const includePages = params.get("includePages") === "1";
             const membership = includePages ? await testSuites.pageMembership(catalogue, null) : undefined;
-            return {...await testSuites.list(), ...(membership && {membership}), ...(groups.length && {pageGroups: groups.map(({id,name,pages}) => ({id,name,urls:pages.map(page => page.url)}))})};
+            const visualDrafts = params.get("includeVisual")==="1" ? await visual.listDrafts().catch(()=>null) : undefined;
+            return {...await testSuites.list(), visualDrafts, ...(membership && {membership}), ...(groups.length && {pageGroups: groups.map(({id,name,pages}) => ({id,name,urls:pages.map(page => page.url)}))})};
           });
           json(res, 200, snapshot);
         }
@@ -1275,17 +1459,44 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         }
         return;
       }
+      const layoutPath=/^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)\/layout$/.exec(path);
+      if(req.method==="GET" && layoutPath) {
+        try {
+          const head=layoutPath[1];
+          await readApproved(head);
+          const file=new URL(req.url!,"http://localhost").searchParams.get("prior") || head;
+          if(file!==head) await readPrevious(savedDir,head,file);
+          json(res,200,{layout:await loadLayout(savedDir,file)});
+        } catch {json(res,409,{error:"Check the saved revision and layout."});}
+        return;
+      }
+      const revisionPath = /^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)\/revisions\/(reviewed-\d{13}-[a-f0-9]{8}\.json)$/.exec(path);
+      if (req.method === "GET" && revisionPath) {
+        try {
+          await readSaved(revisionPath[1]);
+          const definition = await readPrevious(savedDir,revisionPath[1],revisionPath[2]);
+          checkEditorContent(definition);
+          json(res,200,{id:revisionPath[2],definition});
+        } catch { json(res,404,{error:"Historical revision unavailable."}); }
+        return;
+      }
       const savedTestPath = /^\/api\/tests\/(reviewed-\d{13}-[a-f0-9]{8}\.json)$/.exec(path);
       if (req.method === "GET" && savedTestPath) {
         try {
-          const { definition, flowSource } = await readApproved(savedTestPath[1]);
-          json(res, 200, { id: savedTestPath[1], definition, flowSource });
+          const { definition, flowSource, graphical } = await readApproved(savedTestPath[1]);
+          if(graphical) throw Error("Open in builder.");
+          if (new URL(req.url ?? "/","http://127.0.0.1").searchParams.has("canvas")) {
+            try { checkEditorContent(definition,flowSource); }
+            catch { json(res,409,{error:"Possible credentials. Keep this test in Standard editor."}); return; }
+          }
+          const revisions = [...(await previousFiles(savedDir,savedTestPath[1])).keys()];
+          json(res, 200, { id: savedTestPath[1], definition, flowSource, ...(revisions.length && {revisions}) });
         } catch (error) {
           json(res, 404, { error: error instanceof Error && error.message.startsWith("The saved-flow test") ? error.message : "Saved test not found" });
         }
         return;
       }
-      const resultPath = /^\/api\/runs\/([a-f0-9-]{36})(?:\/(report\.json|failure\.png|trace\.zip|export\.html))?$/.exec(path);
+      const resultPath = /^\/api\/runs\/([a-f0-9-]{36})(?:\/(graph|report\.json|failure\.png|trace\.zip|export\.html))?$/.exec(path);
       if (req.method === "GET" && resultPath) {
         const id = resultPath[1];
         if (!RUN_ID.test(id) || !jobs.has(id)) {
@@ -1294,6 +1505,11 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         }
         const job = jobs.get(id)!;
         const artifact = resultPath[2];
+        if(artifact==="graph") {
+          try {json(res,200,await graphResult(job));}
+          catch {json(res,409,{error:"Historical revision or evidence unavailable."});}
+          return;
+        }
         if (!artifact) {
           json(res, 200, await snapshot(job));
           return;
@@ -1319,7 +1535,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           const names = query.has("names");
           const includeFailure = query.has("failureDetails");
           const failed = names || includeFailure ? firstFailure(report) : undefined;
-          const details = (names || includeFailure) && report.status !== "passed"
+          const details = (names || includeFailure) && !report.cancelled && report.status !== "cancelled" && report.status !== "passed"
             ? failureShareDetails(report, diagnoseRun(report)) : undefined;
           const document = renderRunReportHtml(report, id, job.startedAt, {
             title: names ? (details ? details.testName : shareReportText(report.title)) : undefined,
@@ -1363,13 +1579,15 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const urlGroupAction = /^\/api\/discovery-url-groups\/(list|save|remove|page|queue|scan|scanDraft|proposeShared|saveShared)$/.exec(path)?.[1] as
         keyof Omit<typeof discoveryUrlGroups,"releaseDraft"|"retirePages"|"readCatalogue"> | undefined;
       const transferAction=/^\/api\/transfer\/(list|select|export|preview|import|imported|review)$/.exec(path)?.[1] as keyof Omit<typeof transfer,"recover"> | undefined;
-      const componentAction = /^\/api\/components\/(library|list|change|bind|reuse|reviewPrefix|verify|draft)$/.exec(path)?.[1];
+      const componentAction = /^\/api\/components\/(library|list|change|bind|reuse|reviewPrefix|verify|draft|inspect)$/.exec(path)?.[1];
       const manualFlowAction = /^\/api\/manual-discovery-flows\/(recall|save|remove|verify|observe|refine|discover|saveDiscovered)$/.exec(path)?.[1] as
         "recall" | "save" | "remove" | "verify" | "observe" | "refine" | "discover" | "saveDiscovered" | undefined;
       const accountAction = /^\/api\/manual-discovery-accounts\/(environments|list|create|rename|replace|remove)$/.exec(path)?.[1] as keyof typeof manualAccounts | undefined;
-      const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve)$/.exec(path)?.[1];
+      const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve|inspect)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft|removeDraft)$/.exec(path)?.[1];
-      if (req.method !== "POST" || (!transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
+      const verifyAction=/^\/api\/verification\/(plan|start|list|cancel|clear)$/.exec(path)?.[1];
+      const visualAction = /^\/api\/visual-drafts\/(save|open|restore|delete|validate|approve|steps|destination|move)$/.exec(path)?.[1];
+      if (req.method !== "POST" || (!verifyAction && !layoutPath && !visualAction && !transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/run/cancel", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;
       }
@@ -1384,15 +1602,55 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       }
       let body: unknown;
       try {
-        body = await readJSON(req,transferAction==="preview" || transferAction==="select" || transferAction==="import" ? 16*1024*1024 : MAX_BODY_BYTES);
+        body = await readJSON(req,verifyAction || visualAction ? 2*1024*1024 : transferAction==="preview" || transferAction==="select" || transferAction==="import" ? 16*1024*1024 : MAX_BODY_BYTES);
       } catch (error) {
         json(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+      if (verifyAction) {
+        res.setHeader("Cache-Control","no-store");
+        try {
+          const result=await serializePersistence(()=>verification.handle(verifyAction,body));
+          json(res,verifyAction==="start"?202:200,result);
+        } catch(error) {
+          json(res,409,{error:error instanceof VisualIssue ? error.message :
+            "Incomplete or blocked scope. Check the working steps, navigation, credentials and current source revisions."});
+        }
+        return;
+      }
+      if(layoutPath) {
+        try {
+          const file=layoutPath[1];
+          await serializePersistence(async()=>saveLayout(savedDir,file,body,await readSaved(file)));
+          json(res,200,{saved:true});
+        } catch {json(res,409,{error:"Save the current test revision before saving its layout."});}
+        return;
+      }
+      if (visualAction) {
+        try {
+          const response = await serializePersistence(async () => {
+            if (activeDeletion) throw new VisualIssue("Finish deletion first.");
+            if (visualAction!=="destination") return visual.handle(visualAction,body);
+            if(activeRun || activePreflight) throw new VisualIssue("Finish the current run before reviewing this destination.");
+            activePreflight=true;
+            try { return await visual.handle(visualAction,body); }
+            finally { activePreflight=false; }
+          });
+          json(res,200,response);
+        } catch (error) {
+          json(res,error instanceof VisualIssue ? 409 : 400,{issues:error instanceof VisualIssue ? error.issues : undefined,
+            error:error instanceof VisualIssue ? error.message :
+            "Unable to complete the operation. Check suite membership, saved sources and workspace storage."});
+        }
         return;
       }
       if (path === "/api/test-suites" || path === "/api/test-suites/lifecycle") {
         try {
           const snapshot = await serializePersistence(async () => {
             if (activeDeletion) throw new TestSuiteStoreError(409, "Finish the active deletion before changing suite membership.");
+            if (body && typeof body === "object" && "action" in body && body.action === "delete" &&
+                "suiteId" in body && typeof body.suiteId === "string" && (await visual.list(body.suiteId)).length)
+              throw new TestSuiteStoreError(409,"This suite contains graphical drafts or revisions. Keep the suite to retain access.");
             if (path.endsWith("/lifecycle")) return suiteLifecycle(body);
             if (body && typeof body === "object" && "action" in body && body.action === "delete" && "suiteId" in body &&
                 (await components.library()).some(f => f.suiteId === body.suiteId))
@@ -1579,6 +1837,11 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               finished();
             }
           }
+          else if (componentAction === "inspect") {
+            const { flow, continuation } = await components.resolve(body, true);
+            json(res, 200, savedFlowTestView({ title: flow.title, testId: flow.flowId, flow,
+              ...(continuation.length && { journey: { schemaVersion: 2 as const, pages: continuation } }) }));
+          }
           else if (componentAction === "draft") {
             const { testName, ...selection } = (body ?? {}) as Record<string, unknown>;
             const {flow,groupId,suiteId}=await components.resolve(selection);
@@ -1677,24 +1940,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         try {
           if (flowTestAction === "suite-choices") {
             const suiteId = body && typeof body === "object" && "suiteId" in body && body.suiteId;
-            const catalogue = await testSuites.list([]);
-            if (typeof suiteId !== "string" || !catalogue.suites.some(s => s.kind === "named" && s.id === suiteId))
-              throw new DiscoveryElementStoreError(400, "Choose an existing test suite.");
-            const { urls, flows, boundSources, insertionCopies } = await components.suiteChoices(suiteId, catalogue.groupAssignments ?? []);
-            const choices = await Promise.all(urls.map(url => savedFlowTests.choices({ url })));
-            const pageFlows = choices.flatMap(page => page.flows
-              .filter(flow => !boundSources.has(JSON.stringify([page.url, flow.id])))
-              .map(flow => ({ ...flow, url: page.url, revision: page.revision, elementRevision: page.elementRevision })));
-            // An unedited insertion copy pins a parent. Prefer the current
-            // source when present, but keep independent edits and orphaned copies.
-            const represented = new Set([...boundSources, ...pageFlows.map(f => JSON.stringify([f.url, f.id]))]);
-            const componentsToShow = flows.filter(flow => {
-              const source = insertionCopies.get(flow.id);
-              return !source || !represented.has(source);
-            });
-            json(res, 200, { flows: [...pageFlows, ...componentsToShow],
-              credentialFlowsExcluded: choices.some(page => page.credentialFlowsExcluded) });
-          } else if (flowTestAction === "choices" || flowTestAction === "draft") {
+            if (typeof suiteId !== "string") throw new DiscoveryElementStoreError(400,"Choose a suite.");
+            json(res,200,{...await visualChoices(suiteId),visual:await visual.list(suiteId)});
+          } else if (flowTestAction === "choices" || flowTestAction === "draft" || flowTestAction === "inspect") {
             json(res, 200, await savedFlowTests[flowTestAction](body));
           } else {
             const approved = await serializePersistence(async () => {
@@ -2033,6 +2281,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               throw new Error("Invalid test script ID");
             }
             const file = await findSavedFile(savedDir, input.id);
+            if (JSON.parse(await readFile(file,"utf8"))?.kind === "visual-approved") throw Error("Graphical revisions are immutable.");
+            if ((await previousFiles(savedDir,input.id)).size) throw Error("This test has archived revisions.");
             await unlink(file);
             if (dirname(file) !== savedDir) await rmdir(dirname(file)).catch(() => {});
             json(res, 200, {
@@ -2046,10 +2296,6 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             }
             const siteUrl = input.siteUrl;
             await serializePersistence(async () => {
-              const snapshot = await testSuites.list();
-              if (snapshot.suites.some(suite => suite.kind === "named" && suite.tests.some(t => t.siteUrl === siteUrl))) {
-                throw new TestSuiteStoreError(409, "This website has approved tests in named suites. Manage their membership in Test Management.");
-              }
               const folder = websiteDirectory(savedDir, siteUrl);
               const matching = (await listSavedFiles(savedDir))
                 .filter((entry) => dirname(entry.path) === folder);
@@ -2057,11 +2303,18 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               // Never recursively remove arbitrary contents from a directory:
               // only remove approved JSON filenames belonging to this website.
               for (const entry of matching) {
-                const { definition } = await readApprovedFile(entry.path, entry.id);
+                const { definition,graphical } = await readApprovedFile(entry.path, entry.id);
+                if (graphical || (await previousFiles(savedDir,entry.id)).size) throw Error("This site contains immutable revisions.");
                 if (!definition.sourceUrl ||
                     websiteOrigin(definition.sourceUrl) !== siteUrl) {
                   throw new Error("Website suite contains scripts with mismatched metadata");
                 }
+              }
+              // Immutable files cannot be deleted even by changing suite
+              // membership. Report that restriction before a movable membership.
+              const snapshot = await testSuites.list();
+              if (snapshot.suites.some(suite => suite.kind === "named" && suite.tests.some(t => t.siteUrl === siteUrl))) {
+                throw new TestSuiteStoreError(409, "This website has approved tests in named suites. Manage their membership in Test Management.");
               }
               for (const entry of matching) await unlink(entry.path);
               await rmdir(folder).catch(() => {});
@@ -2744,6 +2997,10 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           definitions = [];
           for (const fileId of ids) {
             const saved = await readApproved(fileId);
+            if (saved.graphical) {
+              if(!group || group.id!==saved.graphical.graph.suiteId) throw Error("Select the approved suite.");
+              prepareExecution(saved.graphical);
+            }
             if (!group && saved.flowTest) throw new Error("Choose the current suite to batch-run saved-flow tests.");
             const start = validatedBaseURL(group && saved.definition.sourceUrl ? saved.definition.sourceUrl : input.baseURL);
             if (group?.kind === "named" && saved.definition.sourceUrl !== start.href)
@@ -2833,6 +3090,15 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         });
         return;
       }
+      if (path === "/api/run/cancel") {
+        const id=(body as {id?:string})?.id;
+        const job=id && jobs.get(id);
+        if (!job || id!==activeRun || !job.controller || job.report || job.state!=="running") {
+          json(res,409,{error:"This individual run is no longer active."}); return;
+        }
+        job.controller.abort();
+        json(res,202,{requested:true}); return;
+      }
       if (path === "/api/run") {
         let fileId: string;
         let saved: Awaited<ReturnType<typeof readApproved>>;
@@ -2849,9 +3115,24 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60000) {
             throw new Error("Timeout must be between 100 and 60000 ms");
           }
-          saved = await readApproved(fileId);
+          const head=input.revisionHead;
+          if(head!==undefined) {
+            if(typeof head!=="string" || !SAVED_NAME.test(head) || input.approvedRevision!==fileId)
+              throw Error("Select the exact archived file.");
+            await readSaved(head);
+            const archived=await readPrevious(savedDir,head,fileId);
+            checkEditorContent(archived);
+            if(archived.sourceUrl!==base.href) throw Error("Use the exact approved address.");
+            saved={definition:archived,graphical:undefined,flowSource:undefined,flowTest:null};
+          } else saved = await readApproved(fileId);
           const catalogue = await testSuites.list();
-          const group = catalogue.suites.find(suite => suite.tests.some(test => test.id === fileId));
+          const group = catalogue.suites.find(suite => suite.tests.some(test => test.id === (head ?? fileId)) ||
+            (saved.graphical && input.approvedRevision===fileId && suite.id===saved.graphical.graph.suiteId));
+          if(saved.graphical) {
+            if (!group || group.id!==input.testSuiteId || group.id!==saved.graphical.graph.suiteId ||
+                base.href!==saved.graphical.definition.sourceUrl) throw Error("Select the exact approved suite and page.");
+            prepareExecution(saved.graphical);
+          }
           if (input.testSuiteId !== undefined && group?.id !== input.testSuiteId)
             throw new TestSuiteStoreError(409, "Suite membership changed. Refresh Run Tests and select the test again.");
           testSuite = suiteIdentity(group);
@@ -2877,7 +3158,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         void execution.then(async (report) => {
           job.report = report;
           // Evidence remains transient until explicitly retained from results.
-          await persistRun(job, "finished").catch(() => {});
+          await persistRun(job, "finished").catch(() => {job.error="Run finished but history could not be saved.";});
           job.state = "finished";
         }).catch(async () => {
           job.error = "Unexpected runner error. Review local server logs.";
@@ -3124,12 +3405,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           throw new Error("Invalid saved test to replace");
         }
         if (data?.draftId !== undefined && typeof data.draftId !== "string") throw new Error("Invalid working draft ID");
-        const { id, file, replacedId } = await saveApproved(
+        const { id, file, replacedId, version } = await saveApproved(
           definition, data?.replaceId as string | undefined, base, data?.draftId as string | undefined,
           data?.suiteChoice === null ? null : suiteChoiceSchema.optional().parse(data?.suiteChoice),
         );
         json(res, 200, {
-          id, file, replacedId,
+          id, file, replacedId, version,
           sourceUrl: base.href,
           siteUrl: websiteOrigin(base.href),
           message: replacedId
@@ -3147,6 +3428,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   });
   reviewServer.on("close",()=>{void guidedDiscovery.close();});
   reviewServer.once("close", () => previews.clear());
+  reviewServer.once("close",verification.close);
   return reviewServer;
 }
 

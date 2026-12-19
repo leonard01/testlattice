@@ -15,6 +15,7 @@ const verdictLabels: Record<StepResult["status"], string> = {
   passed: "Passed",
   "assertion-failed": "Assertion failed",
   "execution-error": "Execution error",
+  cancelled: "Cancelled",
   skipped: "Not executed",
 };
 
@@ -51,7 +52,7 @@ export function renderRunReportHtml(report: RunReport, runId: string, startedAt:
   const rows = report.steps.map((step, index) => {
     const name = stepNames[index];
     return '<tr><th scope="row">Step ' + (index + 1) + (name ? " · " + html(name) : "") + "</th><td>" +
-      verdict(step?.status) + "</td><td>" + (step?.status === "skipped" ? "—" : duration(step?.durationMs)) + "</td></tr>";
+      verdict(report.cancelled && step?.status==="execution-error" ? "cancelled" : step?.status) + "</td><td>" + (step?.status === "skipped" ? "—" : duration(step?.durationMs)) + "</td></tr>";
   }).join("");
 
   return `<!doctype html>
@@ -78,7 +79,7 @@ export function renderRunReportHtml(report: RunReport, runId: string, startedAt:
 </head>
 <body>
   <main>
-    <header><h1>${safeTitle}</h1><strong>${verdict(report.status)}</strong></header>
+    <header><h1>${safeTitle}</h1><strong>${verdict(report.cancelled ? "cancelled" : report.status)}</strong></header>
     <dl class="metadata">${field("Run ID", runId)}${field("Started (UTC)", start ? new Date(start).toISOString() : "Unavailable")}${field("Duration", duration(report.durationMs))}</dl>
     ${failure && details ? '<section class="failure"><h2>' + (failure.index >= 0 ? "First failure · Step " + (failure.index + 1) : "Run diagnostic") + "</h2><dl>" + details + "</dl></section>" : ""}
     <section aria-labelledby="execution-steps">

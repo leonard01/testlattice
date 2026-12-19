@@ -4,27 +4,38 @@ This is a personal QA engineering project, so the roadmap is a working set of id
 
 The main direction is deterministic testing: reviewed actions, explicit expected outcomes and reproducible evidence. AI-assisted authoring is optional; the core should work without it.
 
-## Current foundation — v0.3.10
+## Delivered in v0.4.0
 
-Multi-domain suites, reusable flows, reviewed shared controls and page transitions, improved advisory previews, and a more useful regression process. See the [changelog](CHANGELOG.md) for what has actually been released and its limitations.
+The [graphical builder](docs/examples/06-graphical-stock.md) brings actions, reusable flows, reviewed transitions and structured branches together. It builds on v0.3.10 multi-domain suites and shared controls. Start with **+ New Test**, save or recover a draft and [switch editors](docs/manual-testing/editor-switch.md) for supported edits. [Verify](docs/manual-testing/verification.md) tests a working snapshot. Approved revisions run separately or alongside ordinary tests. Reports retain the recorded membership, cancellation outcome and observed branch coverage.
 
-## Next — v0.4.0 graphical builder
+The quality objective remains at least 95% compatibility across eligible websites and at least 95% of eligible site functionality testable. Neither has been demonstrated. Both require a separate benchmark with independent checks of application outcomes.
 
-A free-form canvas with automatic layout, individual steps and expandable reusable flows, and a properties panel. Both editors should use the same underlying definitions and execution engine. Basic conditional branching is planned as a proof of concept. Verify should show lightweight transient results; formal approved runs should retain detailed results and history.
+## Next major capability · v0.5.0
 
-Website compatibility and capability-based test coverage are ongoing improvement objectives, not claims of current support or prerequisites for every small release.
+I plan to try deterministic API testing as a separate proof of concept. The initial scope includes the following work.
+
+- Read OpenAPI/Swagger definitions and support GET and POST operations.
+- Configure happy paths, negative cases, boundaries and expected status checks. Offer adjustable variance and a mode covering every supported generation combination within a hard limit of 5,000 tests.
+- Limit execution to authorised targets with controls for requests that can change data. Report coverage and preserve the evidence needed to reproduce failures.
+- Demonstrate approximately 1,000 cases and evaluate an additional compatible public practice API. Arrange separate independent UAT and a dedicated demonstration recording.
+
+## Subsequent API work
+
+Explore domain classification with explainable recommendations. A financial transaction profile could propose amount boundaries, precision and duplicate checks. Users would configure business rules explicitly, including any AML or compliance thresholds. Endpoint names cannot establish those expectations.
+
+Later work includes user-defined chained API journeys, community-authored declarative profiles, validation, import and export, versioned distribution and optional specialist agentic review. These remain proposals.
 
 ## Following increments — authoring and verification
 
-- Improve graphical editing and deterministic suggestions.
+- Improve graphical editing, deterministic suggestions, screenshot playback, richer components and static parameters.
+- Explore recording an entire flow, inserting recorded steps and re-recording individual steps. Explore advanced application memory only after explicit review of safety and retention.
 - Extend text comparisons (planned v0.4.1) and multi-condition, action-linked verification (planned v0.4.2), subject to sizing and dependencies.
-- Explore recording manual browser interactions into reusable flows, with review before adoption. Recorder sequencing remains open.
+- Require review before adopting recorded interactions. Recorder sequencing remains open.
 - Improve timing, navigation, editing/version history, suite automation, coverage and reviewed deterministic sign-in. Sign-in is paused for now. Broader visual redesign is deferred.
 
 ## Experiments and longer-term ideas
 
 - **Test effectiveness:** challenge tests with controlled, requirement-linked faults and distinguish detected failures from surviving faults or inconclusive runs. A passing suite alone does not demonstrate effective tests.
-- **API discovery and testing:** a discovery-first, deterministic HTTP module, with explicit assertions and browser-independent execution. No AI features in the initial module. Detailed scope and sequencing remain open (v0.7 was a provisional allocation).
 - **Defect investigation:** reproducible reports, diagnostics and regression suggestions based on actual evidence. Optional advisory AI investigation is a later possibility, not an execution authority.
 - **Further deterministic tooling:** static analysis, change impact, coverage and test integrity; database/command integration where useful. These are ideas to evaluate, not scheduled commitments.
 

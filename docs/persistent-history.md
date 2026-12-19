@@ -1,13 +1,11 @@
 # Website suite execution history
 
-In the Review UI, **test suite** means the website URL (origin) containing approved test scripts, such as `https://www.saucedemo.com`. A **suite execution** is a dated run of one or more scripts from that website.
-
-Execution history is **collapsed by default** and is the **last section** of the page, below the most recent individual test and suite results. Click **Show History** to view it, or **Hide History** to collapse it.
+Open **Test Execution History**. A batch is a dated execution of a recorded set of approved tests. A single run has its own row. **Verify** on a working copy stays temporary. Open a recorded graphical result to inspect the exact revision and selected path. A cancelled execution keeps the observations made before cancellation. See [branch outcome coverage](conditional-testing.md#results).
 
 ## Browsing previous executions
 
-1. Choose a **Test suite (website URL)** from the history dropdown.
-2. Review that website's executions, newest first. Each line shows the **website suite name**, outcome, date/time, number of scripts and passed/failed/runner-error totals.
+1. Use **History filter — test suite or website**. **As run** uses the recorded suite identity. **Current** includes a batch if a recorded revision belongs to the selected suite today or the recorded suite ID matches, even with zero matching members. Standalone runs follow their own membership.
+2. Compare the original verdict and passed count with the separately labelled current membership. A revision, rename or reassignment cannot turn a failed batch into a pass. Missing legacy member outcomes are unavailable. **Cancelled** identifies a confirmed stop. A late request cannot replace an already completed outcome.
 3. Use **Previous** and **Next** to navigate **10 executions per page**. Each website has its own filtered pages.
 4. Click **Open results** to reopen the original report without rerunning the test or contacting an AI model.
    - For a batch, the suite details show each member script and allow opening its per-step diagnostics, screenshot and trace when available.
@@ -20,7 +18,7 @@ Previously recorded runs without a valid website URL remain accessible under **O
 
 ## Run trends
 
-Click **Show graphs** in History to see retained individual test runs by start date in your browser's time zone. Select a website and a seven- or 30-day window. The heatmap switches between passed and failed runs. Stacked bars and lines show passed runs, assertion failures and execution errors separately. Use **Inspect day** or select a heatmap day to reopen a run. Each retained suite member counts once. Suite summaries add no extra runs.
+Click **Show graphs** in History to see retained individual test runs by start date in your browser's time zone. Select a website and a seven- or 30-day window. The heatmap switches between passed and failed runs. Stacked bars and lines distinguish passes, assertion failures, execution errors and cancellations. Suite filters include the retained individual runs of a matching recorded batch. Retention limits can leave fewer individual runs than the batch denominator. Use **Inspect day** or select a heatmap day to reopen a run. Each retained suite member counts once. Suite summaries add no extra runs.
 
 Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
 
@@ -43,7 +41,7 @@ The default review server stores approved scripts in `generated/` and execution 
 
 The server recovers completed historical reports on startup, including prehistory reports without metadata and legacy URLs where possible. For bounded local memory use it loads the **latest 1,000 individual reports and 1,000 batch reports**; pagination displays 10 per website at a time. Files older than the loaded window stay on disk until explicitly deleted or manually cleaned.
 
-An interrupted test is not treated as passed. Corrupted or invalid report JSON is skipped. Previously approved corrections can remove superseded run evidence as part of their existing replacement workflow, so this operational history is not a tamper-proof audit log.
+An interrupted test is not treated as passed. Corrupted or invalid report JSON is skipped. Searching captured DOM text can refresh diagnostic suggestions on the live failed run. The expected and observed values stay intact. Approving a correction replaces the runnable script and retains the report as it stood at approval, unchanged at its original URL. The new run has its own report. Explicit history deletion still removes both. This operational history is not a tamper-proof audit log.
 
 ## Verification
 

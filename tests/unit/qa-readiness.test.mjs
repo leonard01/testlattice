@@ -16,15 +16,15 @@ test("standalone preflight loads independently of the batch entrypoint and rejec
 // Only exercise the pure decision with synthetic pins. Never create a live approval.
 const pin={commit:"a".repeat(40),tree:"b".repeat(40),profile:"performance",tests:"tests",tooling:"runner",inventory:"inventory",count:2};
 const evidence="https://github.com/leonard01/testlattice/issues/1";
-const record={schemaVersion:1,privateSha:"c".repeat(40),publicSha:pin.commit,publicTree:pin.tree,pin,
-  gates:Object.fromEntries(gates.map(k=>[k,{status:"accepted",evidence}])),approval:{fullRegression:true,maintainer:"leonard01",commit:pin.commit,evidence}};
+const record={schemaVersion:2,publicSha:pin.commit,publicTree:pin.tree,pin,
+  gates:Object.fromEntries(gates.map(k=>[k,{status:"accepted",evidence:k==="publicSource"?"https://github.com/leonard01/testlattice/commit/"+pin.commit:evidence}])),approval:{fullRegression:true,maintainer:"leonard01",commit:pin.commit,evidence}};
 
 test("public preflight binds the exact source, tests, profile, external approval digest and every gate",()=>{
   const json=JSON.stringify(record);
   const env={GITHUB_ACTIONS:"true",GITHUB_REPOSITORY:"leonard01/testlattice",GITHUB_SHA:pin.commit,QA_PUBLIC:"true",
     QA_APPROVAL_SHA256:digest(json),QA_READINESS_JSON:json};
   assert.equal(requireApproval(pin,env),true);
-  assert.equal(checkRecord({...record,privateSha:pin.commit},pin,false),true);
+  assert.equal(checkRecord(record,pin,false),true);
   for (const key of Object.keys(pin)) assert.throws(()=>requireApproval({...pin,[key]:"different"},env));
   for (const key of gates) assert.throws(()=>checkRecord({...record,gates:{...record.gates,[key]:{status:"pending"}}},pin,true));
   assert.throws(()=>checkRecord({...record,approval:{...record.approval,fullRegression:false}},pin,true));
@@ -32,6 +32,16 @@ test("public preflight binds the exact source, tests, profile, external approval
   for (const patch of [{GITHUB_REPOSITORY:"someone/private"},{QA_READINESS_JSON:""},{QA_APPROVAL_SHA256:""},{QA_READINESS_JSON:json+" "},{GITHUB_SHA:"other"},{QA_PUBLIC:"false"}])
     assert.throws(()=>requireApproval(pin,{...env,...patch}));
   assert.throws(()=>requireApproval(pin,{}));
+});
+
+test("local and hosted release checks require review of the exact public checkout",()=>{
+  const {publicSource,...other}=record.gates;
+  for (const hosted of [true,false]) {
+    for (const patch of [
+      {schemaVersion:1}, {publicSha:"d".repeat(40)}, {publicTree:"d".repeat(40)},
+      {gates:other}, {gates:{...other,publicSource:{...publicSource,evidence:publicSource.evidence.replace(pin.commit,"d".repeat(40))}}}
+    ]) assert.throws(()=>checkRecord({...record,...patch},pin,hosted));
+  }
 });
 
 test("a missing, skipped or duplicate mandatory case prevents approval",()=>{
