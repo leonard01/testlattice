@@ -3,6 +3,17 @@
     #visual-builder { padding:0; border:1px solid var(--ui-border); border-radius:12px; overflow:hidden; background:var(--ui-surface); }
     #visual-builder button { font-size:13px; padding:7px 10px; min-height:32px; }
     #visual-builder .vb-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 12px; border-bottom:1px solid var(--ui-border); }
+    #vb-insert-menu { position:fixed; inset:auto; margin:0; width:min(270px,calc(100vw - 16px)); max-height:calc(100dvh - 16px); overflow:auto; padding:12px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-surface); color:var(--ui-text); box-shadow:0 8px 30px #07112040; }
+    #vb-insert-menu::backdrop { background:#07112024; }
+    #vb-insert-menu strong, #vb-insert-menu small { display:block; overflow-wrap:anywhere; }
+    #vb-insert-menu small { color:var(--ui-muted); margin:4px 0 10px; }
+    #vb-insert-menu button { display:block; width:100%; text-align:left; margin:3px 0; }
+    #vb-insert-menu button:focus-visible { outline:2px solid var(--ui-primary); outline-offset:1px; }
+    #visual-builder:has(#vb-insert-menu[open]) #vb-palette { visibility:hidden; }
+    #visual-builder button[aria-haspopup=dialog][aria-expanded=true] { outline:3px solid var(--ui-primary); }
+    #vb-identity { margin-right:auto; min-width:0; overflow-wrap:anywhere; }
+    #vb-context { display:block; font-size:12px; color:var(--ui-muted); margin-top:2px; }
+    #vb-guidance { font-size:13px; color:var(--ui-muted); flex:1 1 20rem; }
     #vb-title { margin-right:auto; max-width:100%; overflow-wrap:anywhere; }
     #vb-scale { min-width:50px; text-align:center; font-variant-numeric:tabular-nums; font-size:13px; }
     .vb-grid { display:grid; grid-template-columns:minmax(0,1fr) clamp(220px,24%,300px); min-height:520px; height:67vh; }
@@ -111,7 +122,7 @@
     .branch-tree [data-outcome=passed] { border-color:var(--ui-success); }
     .branch-tree [data-outcome=ERROR] { border-color:var(--ui-danger); }
     @media(max-width:600px) { .branch-tree details { padding-left:5px; } }
-    #visual-builder .vb-insert[aria-pressed=true] { color:var(--ui-on-primary); background:var(--ui-primary); }
+    #visual-builder .vb-insert[aria-expanded=true] { color:var(--ui-on-primary); background:var(--ui-primary); }
     #vb-properties .vb-tools { display:flex; gap:4px; flex-wrap:wrap; padding:8px 0; border-top:1px solid var(--ui-border); }
     #vb-properties .vb-delete { color:var(--ui-danger); }
     #visual-builder .vb-node[data-incomplete=true] { border-top-style:dashed; }
@@ -213,9 +224,10 @@
   <div class="vb-bar">
     <button id="vb-new" type="button">New Test</button>
     <button class="secondary" id="vb-toggle" aria-controls="vb-library" aria-expanded="true">Library</button>
-    <strong id="vb-title">Test canvas</strong>
+    <div id="vb-identity"><strong id="vb-title">Test canvas</strong><small id="vb-context"></small></div>
     <button class="secondary" id="vb-standard" type="button" hidden>Standard editor</button>
     <button id="vb-verify" hidden>Verify</button>
+    <button id="vb-run-saved" type="button" hidden>Run saved revision</button>
     <button class="secondary" id="vb-details" hidden>Test details</button>
     <button class="secondary" id="vb-layout">Auto layout</button>
     <button class="secondary" id="vb-fit">Fit view</button>
@@ -240,7 +252,8 @@
       <h3 id="vb-settings-title">New graphical test</h3>
       <label>Test name<input type="text" id="vb-name" required maxlength="200" autocomplete="off"></label>
       <label>Description<textarea id="vb-description" rows="2" maxlength="2000"></textarea></label>
-      <label>Test suite<select id="vb-suite" required></select></label>
+      <label>Test suite<select id="vb-suite" aria-describedby="vb-move-help" required></select></label>
+      <p id="vb-move-help" class="muted"></p>
       <p class="muted">Unsaved changes can be recovered in this browser. Use synthetic data only. Never enter secrets.</p>
       <p id="vb-settings-error" role="alert"></p>
       <div class="actions">
@@ -252,7 +265,12 @@
   <div id="vb-author" hidden>
     <strong id="vb-insertion">Add at end</strong>
     <div id="vb-palette" role="group" aria-label="Add a node"></div>
-    <button class="secondary" id="vb-cancel-insert" hidden>Cancel insertion</button>
+    <dialog id="vb-insert-menu" aria-labelledby="vb-insert-label" aria-describedby="vb-insert-position">
+      <strong id="vb-insert-label"></strong>
+      <small id="vb-insert-position"></small>
+      <div id="vb-insert-options"></div>
+      <button class="secondary" id="vb-insert-dismiss" type="button">Cancel</button>
+    </dialog>
     <span id="vb-dirty">Unsaved draft</span>
     <button class="secondary" id="vb-undo" title="Undo (Ctrl+Z)">Undo</button>
     <button class="secondary" id="vb-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
@@ -264,6 +282,7 @@
     <button id="vb-discard" class="secondary">Discard changes</button>
     <button id="vb-validate" class="secondary">Validate</button>
     <button id="vb-approve" disabled>Approve</button>
+    <span id="vb-guidance"></span>
     <span id="vb-result" role="status"></span>
   </div>
   <div id="vb-recovery-error" role="alert"></div>
@@ -310,6 +329,7 @@
       <button id="vb-refresh" class="secondary">Refresh library</button>
       <div id="vb-recoveries"></div>
       <div id="vb-records"></div>
+      <p class="muted">Graphical tests, including IF branches, run as whole tests. Only saved flows and compatible components can be inserted as reusable flows.</p>
       <div id="vb-options"></div>
     </aside>
     <div id="vb-canvas" tabindex="0" role="region" aria-label="Test canvas" aria-describedby="vb-help">

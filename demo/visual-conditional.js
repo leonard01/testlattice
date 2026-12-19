@@ -1,16 +1,6 @@
-let branchInsertion;
 const hasBranches = () => !!draft && blocks.some(b=>b.kind==="IF");
 
-function chooseBranch(edge) {
-  insertBefore = undefined;
-  branchInsertion = branchInsertion===edge ? undefined : edge;
-  updateTools();
-  paintBranches();
-  vb("palette").firstChild.focus({preventScroll:true});
-}
-
-function insertConditional(block,before) {
-  const edge = branchInsertion || links.find(e=>e.to===before);
+function insertConditional(block,before,edge = links.find(e=>e.to===before)) {
   if (!graph.complete || !edge || !links.includes(edge) || grouping)
     return status("Ungroup and connect the path first, then choose an insertion arrow.",true);
   if (blocks.length+(block.join?2:1)>500) return status("Draft limit reached.",true);
@@ -30,7 +20,6 @@ function insertConditional(block,before) {
   blocks = [...blocks,...added];
   closedVisits.delete(edge.from);
   selected = block.key;
-  branchInsertion = insertBefore = undefined;
   status("");
   draw(true);
 }
@@ -49,7 +38,6 @@ function deleteConditional(block) {
   blocks = blocks.filter(b=>!ids.has(b.key));
   for (const key of ids) { expanded.delete(key); closedVisits.delete(key); moved.delete(key); }
   selected = after;
-  branchInsertion = undefined;
   draw(true);
 }
 
@@ -162,13 +150,13 @@ function paintBranches() {
     path.setAttribute("d","M"+(x+side*48)+" "+y+" V"+mid+" H"+lane+
       (direct?" V"+(b.y-20)+" H"+(end+side*48):"")+" V"+b.y);
     if (edge) {
-      const plus = button(arm ? arm+(collapsed?" …":" +") : "+",()=>collapsed ? revealNode(from) : chooseBranch(edge));
+      const plus = collapsed ? button(arm+" …",()=>revealNode(from)) :
+        insertionButton(arm ? arm+" +" : "+",edge);
       plus.className = "vb-insert";
       if (arm) plus.dataset.arm=arm;
       plus.style.left = (arm ? x+side*76 : joining ? lane+exitSide*42 : lane+24)+"px";
       plus.style.top = mid+"px";
       plus.setAttribute("aria-label",(collapsed?"Show IF ":"Insert after ")+edge.from+(arm?" "+arm:""));
-      plus.setAttribute("aria-pressed",String(branchInsertion===edge));
       vb("inserts").append(plus);
     }
     return path;
@@ -178,7 +166,7 @@ function paintBranches() {
 function branchProperties(b,panel) {
   if (b.kind==="Join") {
     panel.append(make("p","Join "+b.key+" · common steps after "+graph.joins.get(b.key)),
-      button("Insert after Join",()=>chooseBranch(graph.outgoing.get(b.key)[0])));
+      insertionButton("Insert after Join",graph.outgoing.get(b.key)[0]));
     return;
   }
   const advanced=conditionEditor(b,panel);
@@ -188,9 +176,7 @@ function branchProperties(b,panel) {
     if (closed) closedVisits.delete(b.key); else closedVisits.add(b.key);
     draw(true);
   }));
-  for (const arm of ["TRUE","FALSE"]) panel.append(button("Insert on "+arm,()=>{
-    chooseBranch(graph.outgoing.get(b.key).find(e=>e.arm===arm));
-  }));
+  for (const edge of graph.outgoing.get(b.key)) panel.append(insertionButton("Insert on "+edge.arm,edge));
   panel.append(advanced);
   panel.append(button("Delete IF and branches",()=>deleteConditional(b)));
 }

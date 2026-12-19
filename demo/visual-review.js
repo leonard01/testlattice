@@ -170,7 +170,6 @@ function showIdeas(verified,unknown) {
   if (compatible) offer("flow"+fingerprint(compatible.flow),
     "“" + compatible.label + "” starts on this page. Check its steps against your intent.","Add suggested flow",() => {
       vb("detached").checked = false;
-      insertBefore = undefined;
       void openItem(compatible);
     });
 }

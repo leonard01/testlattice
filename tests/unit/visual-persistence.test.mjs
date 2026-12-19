@@ -85,6 +85,38 @@ test("3D-T01/T05/T09 incomplete save, strict schema, stale updates, suite scope 
   assert.deepEqual(await list(suiteId),[]);
 });
 
+test("graphical draft moves retain identity, check dependencies and cannot move signed lineage",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"visual-move-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const target=randomUUID(),other=randomUUID();
+  const {handle,list,listDrafts}=createVisualStorage(root,async id=>id===other ?
+    {pages:[page],flows:[]} : sources, async()=>{});
+  const {record}=await handle("save",input);
+  const {testId,stamp}=record;
+  const move={suiteId,testId,stamp,destination:target};
+  assert.equal((await listDrafts())[0].testId,testId);
+  await assert.rejects(handle("move",{...move,stamp:randomUUID()}),/stale/);
+  await assert.rejects(handle("move",{...move,destination:other}),/referenced pages/);
+  await assert.rejects(handle("move",{...move,graph}));
+  assert.deepEqual(await list(suiteId),[record]);
+  const saved={...input,testId,stamp};
+  const old=await handle("validate",saved);
+  const moved=await handle("move",move);
+  assert.equal(moved.record.testId,testId);
+  assert.notEqual(moved.record.stamp,stamp);
+  assert.deepEqual(moved.graph,{...graph,suiteId:target});
+  assert.deepEqual(await list(suiteId),[]);
+  assert.deepEqual(await list(target),[moved.record]);
+  await assert.rejects(handle("approve",{...saved,ticket:old.ticket}),/stale/);
+  const data={suiteId:target,testId,stamp:moved.record.stamp,graph:moved.graph};
+  const {ticket}=await handle("validate",data);
+  const approved=await handle("approve",{...data,ticket});
+  assert.deepEqual(await listDrafts(),[]);
+  const working=await handle("save",{suiteId:target,testId,graph:moved.graph,base:approved.record.fileId});
+  await assert.rejects(handle("move",{suiteId:target,testId,stamp:working.record.stamp,destination:suiteId}),/original suite/);
+  assert.equal((await handle("open",{suiteId:target,testId,fileId:approved.record.fileId})).record.version,1);
+});
+
 test("3D-T06/T10/T13 validation binds edits, retries and history, without implicit writes",async t => {
   const {handle,list,root} = await fixture(t);
   const validate = async data => (await handle("validate",data)).ticket;

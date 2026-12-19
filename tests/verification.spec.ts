@@ -241,6 +241,113 @@ test("G6-T02–04,06–07,10–14,21–22,24,26,28–30 scoped branch effects an
   }
 });
 
+test("Graphical library reopens a conditional draft and runs both branches of the same suite revision",async({page,browser,request})=>{
+  test.setTimeout(180_000);
+  const root=await mkdtemp(join(tmpdir(),"graphical-library-"));
+  const server=await createReviewServer(root,browser),site=createConditionalFixture();
+  const app=await listen(server),home=await listen(site)+"/";
+  const capture=async(name:string)=>{
+    if (process.env.GRAPHICAL_EVIDENCE)
+      await page.screenshot({path:join(process.env.GRAPHICAL_EVIDENCE,name+".png")});
+  };
+  const get=async(path:string)=>(await request.get(app+"/api/"+path)).json();
+  try {
+    await page.setViewportSize({width:1500,height:1050});
+    const {b,builder,click,prop,operation,card,errors}=await stockDraft(page,site,app,home);
+    await prop("Expected text").fill("Visit complete");
+    const suiteId=await page.locator("#workspace-suite").inputValue();
+    await card(1).click();
+    const insert=builder.getByRole("button",{name:"Insert on TRUE",exact:true});
+    await insert.press("Enter");
+    const menu=builder.locator("#vb-insert-menu");
+    await expect(menu).toBeVisible();
+    await expect(menu).toContainText("item-1 TRUE");
+    await expect(menu.getByRole("button",{name:"Add action"})).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("button",{name:"Add verification"})).toBeFocused();
+    await capture("01-insert");
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(insert).toBeFocused();
+    await expect(card(7)).toHaveCount(0);
+    await click("Insert after item-3");
+    await menu.getByRole("button",{name:"Cancel"}).click();
+    await expect(menu).toBeHidden();
+    await click("Insert after item-3");
+    await page.keyboard.press("Enter");
+    await expect(card(7)).toHaveAttribute("aria-pressed","true");
+    await click("Undo");
+    await expect(card(7)).toHaveCount(0);
+    await click("Redo");
+    await expect(card(7)).toHaveCount(1);
+    await click("Undo");
+    const {record}=await operation("Save draft","save");
+    expect(record.status).toBe("Saved draft");
+    expect(record.suiteId).toBe(suiteId);
+    await page.reload();
+    await b("Test Management").click();
+    const row=page.locator("#catalog-rows tr").filter({hasText:"Practice stock"});
+    await expect(row).toContainText("Practice shop");
+    await expect(row).toContainText("needs approval");
+    await page.locator("#catalog-status [value=approved]").check();
+    await expect(row).toHaveCount(0);
+    await page.locator("#catalog-status [value=draft]").check();
+    await page.locator("#catalog-search").fill("No match");
+    await expect(row).toHaveCount(0);
+    await page.locator("#catalog-search").fill("Practice stock");
+    await expect(row).toHaveCount(1);
+    await capture("02-management");
+    await row.getByRole("button",{name:"Open draft Practice stock"}).click();
+    await expect(builder.locator("#vb-context")).toContainText("Practice shop");
+    await expect(builder.locator("#vb-title")).toHaveText("Practice stock");
+    await expect(builder.locator("#vb-dirty")).toHaveText("Saved draft");
+    await expect(builder.locator("#vb-run-saved")).toBeHidden();
+    await builder.scrollIntoViewIfNeeded();
+    await capture("03-reopened");
+    site.configure({stock:true});
+    const v=verify(page);
+    await click("Verify");await v.plan();await v.finish();
+    expect(site.effects).toEqual(["reserve","continue"]);
+    await capture("04-verify");
+    await v.close();
+    expect((await get("history")).total).toBe(0);
+    await operation("Validate","validate");
+    const {record:approved}=await operation("Approve","approve");
+    expect(approved).toMatchObject({version:1,suiteId,testId:record.testId});
+    await expect(b("Run saved revision")).toBeVisible();
+    await click("Test details");
+    await expect(builder.locator("#vb-suite")).toBeDisabled();
+    await click("Cancel");
+    await b("Test Management").click();
+    await page.locator("#catalog-status [value=all]").check();
+    await expect(row).toContainText("Approved");
+    await expect(row).toHaveCount(1);
+    await row.getByRole("button",{name:"Run Tests for Practice stock"}).click();
+    await expect(page.locator("#suite-site")).toHaveValue(suiteId);
+    await expect(page.locator("#approved-tests")).toHaveValue(approved.fileId);
+    await expect(page.locator("#suite-test-list input")).toHaveCount(1);
+    for (const stock of [true,false]) {
+      site.configure({stock});
+      await b("Select first 10").click();
+      const start=page.waitForResponse(r=>r.url().endsWith("/api/suites"));
+      await b("Run selected suite").click();
+      const batch=await (await start).json();
+      await expect(page.locator("#suite-status")).toContainText("Suite complete",{timeout:30000});
+      const report=await get("suites/"+batch.id+"/report.json");
+      expect(report.tests).toMatchObject([{fileId:approved.fileId,version:1,verdict:"passed"}]);
+      const run=await get("runs/"+report.tests[0].runId+"/graph");
+      expect(run.job.report.decisions[0].outcome).toBe(stock?"TRUE":"FALSE");
+      expect(site.effects).toEqual([stock?"reserve":"notify","continue"]);
+      console.log("Suite revision",approved.fileId,stock?"TRUE":"FALSE",site.effects.join(","));
+      await capture(stock?"05-true":"06-false");
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    server.close();site.close();
+    await rm(root,{recursive:true,force:true});
+  }
+});
+
 test("G7 cancelled after a decision, failed batch survives revision, removal, reassignment and restart",async({page,browser,request})=>{
   test.setTimeout(180_000);
   const root=await mkdtemp(join(tmpdir(),"g7-history-"));

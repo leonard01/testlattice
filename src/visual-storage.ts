@@ -99,6 +99,14 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
     return entries.filter(r => r.graph.suiteId === suiteId).map(summary).sort((a,b) => b.updated-a.updated);
   }
 
+  // Only list live draft metadata. A published head consumes its working
+  // copy, even if an older draft file still exists on disk.
+  async function listDrafts() {
+    const {entries} = await records();
+    return entries.flatMap(item => item.kind === "visual-draft" ?
+      [{...summary(item),nodes:item.graph.blocks.filter(b=>b.kind!=="Join").length}] : []);
+  }
+
   async function handle(operation:string, input:unknown) {
     if (operation === "destination") {
       const parsed = z.object({suiteId:id,graph:visualGraph,key:z.string()}).strict().safeParse(input);
@@ -123,6 +131,32 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       return {graph:parsed.data.graph};
     }
     const {entries,heads} = await records();
+    if (operation === "move") {
+      // Move the stored snapshot only. Never accept replacement graph fields,
+      // transfer an approval or silently rebind a suite-local dependency.
+      const {suiteId,testId,stamp,destination} = z.object({suiteId:id,testId:id,stamp:id,destination:id}).strict().parse(input);
+      const item = entries.find(r=>r.kind==="visual-draft" && r.testId===testId && r.graph.suiteId===suiteId);
+      check(item?.kind==="visual-draft" && item.stamp===stamp,conflict);
+      check(!item.base && !heads.has(testId),"Approved revisions and their working copies stay in their original suite.");
+      check(suiteId!==destination,"Choose another suite.");
+      const graph = {...item.graph,suiteId:destination};
+      const sources = await getSources(destination);
+      check(addresses(graph).every(url=>!url || sources.pages.includes(url)),
+        "Add all referenced pages to the destination suite first.");
+      check(!graph.blocks.some(b=>b.reference?.component || b.reviewProof),
+        "Suite components and reviewed destinations are pinned to the original suite.");
+      check(!entries.some(r=>r.graph.suiteId===destination && (r.kind==="visual-draft" || heads.get(r.testId)===r)
+        && r.graph.name.trim().toLowerCase()===graph.name.trim().toLowerCase()),"That name is already in use in the destination suite.");
+      if (graph.page) {
+        check(!sources.startingPages || sources.startingPages.includes(graph.page),
+          "Mark the starting page in the destination suite first.");
+        await checkName(graph.name,graph.page,testId).catch(()=>{throw new VisualIssue("Check the name against existing tests.");});
+      }
+      if (graph.blocks.length) await reviewVisual(graph,sources,testId,1);
+      const moved = draft.parse({...item,graph,stamp:randomUUID(),updated:Date.now(),incomplete:!graph.blocks.length});
+      await replaceDiscoveryJSON(path(testId),JSON.stringify(moved),true);
+      return {record:summary(moved),graph};
+    }
     if (operation === "open" || operation === "delete") {
       const parsed = address.safeParse(input);
       check(parsed.success,invalid);
@@ -202,5 +236,5 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
     await replaceDiscoveryJSON(join(websiteDirectory(root,graph.page!),fileId),JSON.stringify(output),true);
     return {record:summary(item),definition:visibleDefinition(graph,item.definition)};
   }
-  return {list,handle,readApproved};
+  return {list,listDrafts,handle,readApproved};
 }

@@ -11,11 +11,10 @@ const nameFor = id => id === "start" ? "Start" : id === "end" ? "End" : draftTit
 const edgeName = edge => nameFor(edge.from) + " → " + nameFor(edge.to);
 const slotNumber = id => graph.order.indexOf(id);
 const linkError = edge => inspectGraph(graphKeys(), [...links, edge]).error;
-const placement = () => insertBefore ?? (vb("detached").checked || !graph.complete ? null : "end");
+const placement = () => (!hasBranches() && vb("detached").checked || !graph.complete) ? null : "end";
 
 function clearGraph() {
   visualVerifySession = undefined;
-  branchInsertion = undefined;
   links = [];
   pageSet = graph = chosenEdge = connecting = linkDrag = undefined;
   closedVisits.clear();
@@ -118,7 +117,6 @@ function commitLink(edge) {
   links = [...links, edge];
   reconnect.delete(edge.to);
   selected = edge.to;
-  insertBefore = undefined;
   status("");
   draw(true);
 }
@@ -130,7 +128,6 @@ function cutLink(edge) {
   links = links.filter(item => item !== actual);
   reconnect.set(edge.to, edge);
   selected = edge.to;
-  insertBefore = undefined;
   draw(true);
 }
 
@@ -143,7 +140,7 @@ function inspectEdge(edge) {
   vb("properties").replaceChildren(make("h3", "Connection"), make("p", edgeName(edge)),
     make("p", "Removing this arrow keeps both nodes.", "muted"),
     button("Remove connection", () => cutLink(edge)),
-    button("Insert here", () => pickInsertion(edge.to)));
+    insertionButton("Insert here",edge));
 }
 
 function refreshCandidates() {

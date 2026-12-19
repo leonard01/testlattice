@@ -1400,7 +1400,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             if (params.get("browse") !== "1") await testSuites.reconcileGroups(groups);
             const includePages = params.get("includePages") === "1";
             const membership = includePages ? await testSuites.pageMembership(catalogue, null) : undefined;
-            return {...await testSuites.list(), ...(membership && {membership}), ...(groups.length && {pageGroups: groups.map(({id,name,pages}) => ({id,name,urls:pages.map(page => page.url)}))})};
+            const visualDrafts = params.get("includeVisual")==="1" ? await visual.listDrafts().catch(()=>null) : undefined;
+            return {...await testSuites.list(), visualDrafts, ...(membership && {membership}), ...(groups.length && {pageGroups: groups.map(({id,name,pages}) => ({id,name,urls:pages.map(page => page.url)}))})};
           });
           json(res, 200, snapshot);
         }
@@ -1585,7 +1586,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const flowTestAction = /^\/api\/saved-flow-tests\/(choices|suite-choices|draft|approve|inspect)$/.exec(path)?.[1];
       const twoPageAction = /^\/api\/discovery-two-page\/(capture|saveElements|verify|refine|discover|saveDiscovered|draft|recallDraft|saveDraft|removeDraft)$/.exec(path)?.[1];
       const verifyAction=/^\/api\/verification\/(plan|start|list|cancel|clear)$/.exec(path)?.[1];
-      const visualAction = /^\/api\/visual-drafts\/(save|open|restore|delete|validate|approve|steps|destination)$/.exec(path)?.[1];
+      const visualAction = /^\/api\/visual-drafts\/(save|open|restore|delete|validate|approve|steps|destination|move)$/.exec(path)?.[1];
       if (req.method !== "POST" || (!verifyAction && !layoutPath && !visualAction && !transferAction && !componentAction && !credentialAction && !authAction && !elementAction && !urlGroupAction && !manualFlowAction && !accountAction && !flowTestAction && !twoPageAction && !advancedDiscoveryRoutes.has(path) && !["/api/discovery-flows/read", "/api/discovery-flows/save", "/api/generate", "/api/regenerate-steps", "/api/save", "/api/drafts/save", "/api/drafts/delete", "/api/run", "/api/run/cancel", "/api/suites", "/api/test-suites", "/api/test-suites/lifecycle", "/api/preflight", "/api/delete-test", "/api/delete-site", "/api/assign-site", "/api/history/delete-all", "/api/repair", "/api/repair-target", "/api/repair-target-preview", "/api/repair-submit", "/api/repair-assertion", "/api/repair-assertion-target", "/api/search-assertion-dom", "/api/search-elements", "/api/ai-usage/assessment", "/api/estimate-tokens", "/api/learning/approve", "/api/learning/quarantine"].includes(path))) {
         json(res, 404, { error: "Not found" });
         return;

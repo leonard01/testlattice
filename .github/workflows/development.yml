@@ -31,3 +31,28 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - name: Six core smoke cases
         run: node scripts/qa-smoke.mjs
+      - name: Graphical authoring and suite acceptance
+        if: contains(github.event.head_commit.message, '[test:graphical]')
+        env:
+          GRAPHICAL_EVIDENCE: qa-audit/graphical
+        run: |
+          node scripts/run-regression.mjs --profile=ci \
+            tests/visual-authoring.spec.ts tests/visual-connections.spec.ts \
+            tests/visual-persistence.spec.ts tests/visual-minimal.spec.ts \
+            tests/conditional-observations.spec.ts tests/editor-switch.spec.ts \
+            tests/test-suite-management.spec.ts tests/named-suite-execution.spec.ts \
+            tests/verification.spec.ts --grep-invert 'G7 cancelled after a decision'
+      - name: Mixed execution with runner-owned traces
+        if: always() && contains(github.event.head_commit.message, '[test:graphical]')
+        run: |
+          node scripts/run-regression.mjs --profile=ci --trace off \
+            tests/conditional.spec.ts tests/visual-execution.spec.ts tests/verification.spec.ts \
+            --grep 'six UI journeys|approved repeated visits|G7 cancelled after a decision'
+      - name: Preserve synthetic graphical walkthrough
+        if: always() && contains(github.event.head_commit.message, '[test:graphical]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: graphical-${{ github.sha }}
+          path: qa-audit/graphical/*.png
+          if-no-files-found: error
+          retention-days: 14

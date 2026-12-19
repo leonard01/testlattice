@@ -1544,7 +1544,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           <div class="manual-flow-picker">
             <details class="workspace-section" open><summary>Saved page flows</summary>
               <label for="manual-flow-selection">Saved flow</label>
-              <select id="manual-flow-selection" disabled><option value="" disabled>Choose a saved flow</option></select>
+              <select id="manual-flow-selection" disabled aria-describedby="manual-flow-types"><option value="" disabled>Choose a saved flow</option></select>
+              <small class="muted" id="manual-flow-types">Graphical tests and IF branches run as whole tests. Open them in Test Management. Only reusable flows appear here.</small>
             </details>
             <div id="manual-flow-name-field" hidden>
               <label for="manual-flow-name">Flow name</label>
@@ -2182,6 +2183,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
           </div>
         </div>
         <p id="suite-site-note" class="muted"></p>
+        <p class="muted">Only approved tests can run.
+          <button type="button" class="secondary" id="run-find-drafts">Find drafts in Test Management</button></p>
         <label for="execution-url">Execution URL</label>
         <input type="url" id="execution-url" value="http://127.0.0.1:3000" autocomplete="off">
 
@@ -2507,7 +2510,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       $("start-new-test").hidden = !definition && $("generation-exception").hidden;
       updateTestContext();
     }
-    function showWorkspace(view) {
+    function showWorkspace(view, preferredTest) {
       if (view !== "discovery") clearManualCredentialFields();
       if (view === "draft" && !definition && $("generation-exception").hidden) return;
       if (view === "results" && !hasResults) return;
@@ -2567,7 +2570,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       if (view === "existing") void refreshSuiteCatalogue().catch(() => {});
       if (view === "instructions" || view === "draft") renderAuthoringSuites();
       if (!suiteCatalogueReady && ["run","diagnostics"].includes(view)) void refreshSuiteCatalogue().catch(() => {});
-      if (view === "run") void refreshApprovedTests().catch(error => { $("run-error").textContent = error.message; });
+      if (view === "run") void refreshApprovedTests(preferredTest).catch(error => { $("run-error").textContent = error.message; });
     }
 
     function discoveryObservedState(element) {
@@ -3121,7 +3124,17 @@ const elementImageDialog = $("element-image-preview");
       ...item, suiteId: suite.id, savedFlow: item.kind === "saved-flow", kind: "approved",
     })));
     function catalogRecords() {
-      return [...approvedCatalogRecords(), ...draftCatalog.map(item => ({
+      // Graphical revisions are suite-pinned. Keep them out of the ordinary
+      // Move / Add existing test selectors, but include them in this catalogue.
+      const graphical = suiteCatalogue.suites.flatMap(suite => [
+        ...suite.tests.filter(t=>t.kind==="graphical").map(t=>({...t,kind:"approved",suiteId:suite.id,
+          graphical:true,suiteName:suite.name})),
+        ...(suiteCatalogue.visualDrafts ?? []).filter(d=>d.suiteId===suite.id).map(d=>({
+          id:"visual:"+d.testId,title:d.name,sourceUrl:d.page,kind:"draft",graphical:true,
+          suiteId:suite.id,suiteName:suite.name,record:d
+        }))
+      ]);
+      return [...approvedCatalogRecords(), ...graphical, ...draftCatalog.map(item => ({
         ...item, suiteId: draftCatalogId(item.siteUrl), sourceUrl: item.baseURL, kind: "draft",
       }))].sort((a, b) => a.title.localeCompare(b.title) || a.kind.localeCompare(b.kind) ||
         (a.sourceUrl || "").localeCompare(b.sourceUrl || ""));
@@ -3152,7 +3165,8 @@ const elementImageDialog = $("element-image-preview");
       $("catalog-summary").textContent = filtered.length + " of " + all.length + " saved test records · " + approvedCount + " approved · " + draftCount + (draftCount === 1 ? " draft" : " drafts");
       const suite = selectedCatalogSuite();
       $("catalog-empty").hidden = filtered.length !== 0;
-      $("catalog-empty").textContent = suite?.kind === "named" && !suite.tests.length
+      $("catalog-empty").textContent = suite?.kind === "named" && !suite.tests.length &&
+        !all.some(item=>item.suiteId===suite.id)
         ? "This suite has no approved tests. Use Add existing test when an approved test is available for this website."
         : "No matching tests. Try changing the search or filter.";
       const pageSize = 20;
@@ -3169,13 +3183,33 @@ const elementImageDialog = $("element-image-preview");
         const row = make("tr");
         row.dataset.recordId = item.id;
         const title = make("td");
-        title.append(make("strong", item.title), make("div", item.sourceUrl || "Older / unassigned", "muted"));
+        title.append(make("strong", item.title), make("div", item.sourceUrl || (item.graphical ? "Choose a starting page" : "Older / unassigned"), "muted"));
+        if (item.graphical) title.append(make("div","Graphical test · "+item.suiteName,"muted"));
         const state = make("td");
         state.append(make("span", item.kind === "draft" ? "Draft — not runnable" : "Approved",
           "catalog-state" + (item.kind === "draft" ? " draft-state" : "")));
         const count = make("td", item.kind === "draft" ? item.approved + "/" + item.steps + " confirmed" : String(item.steps));
         const action = make("td");
         const controls = make("div", null, "catalog-actions");
+        if (item.graphical) {
+          const record = item.record;
+          const verb = record ? "Open draft" : "Open in builder";
+          controls.append(catalogButton(verb,verb+" "+item.title,()=>document.dispatchEvent(
+            new CustomEvent("open-graphical-test",{detail:item}))));
+          if (record) {
+            count.textContent = record.nodes+" nodes";
+            state.firstChild.textContent = record.status+" · needs approval";
+          } else {
+            controls.append(catalogButton("Run Tests","Run Tests for "+item.title,()=>{
+              applyWorkspaceSuite(item.suiteId);
+              showWorkspace("run",item.id);
+            }));
+          }
+          action.append(controls);
+          row.append(title,state,count,action);
+          body.append(row);
+          continue;
+        }
         const verb = item.kind === "draft" ? "Resume" : item.savedFlow ? "View" : "Edit";
         controls.append(catalogButton(verb, verb + " " + item.title, () => {
           $("catalog-error").textContent = "";
@@ -3203,7 +3237,9 @@ const elementImageDialog = $("element-image-preview");
       catalogOption(select, "", "All suites");
       for (const suite of suiteCatalogue.suites) {
         const label = suite.kind === "named" ? suiteLabel(suite) : suite.name;
-        catalogOption(select, suite.id, label + " (" + suite.tests.length + ")");
+        const graphicalDrafts = suiteCatalogue.visualDrafts?.filter(d=>d.suiteId===suite.id).length;
+        catalogOption(select, suite.id, label + " (" + suite.tests.length +
+          (graphicalDrafts ? " approved, "+graphicalDrafts+" graphical draft"+(graphicalDrafts===1?"":"s") : "") + ")");
       }
       const origins = [...new Set(draftCatalog.map(item => item.siteUrl))].sort();
       for (const origin of origins) {
@@ -3221,15 +3257,18 @@ const elementImageDialog = $("element-image-preview");
       catalogOption(script, "", "All tests");
       const choices = catalogRecords().filter(catalogMatchesScope);
       for (const item of choices) {
-        const prefix = item.kind === "draft" ? "[Draft — not runnable] " : "[Approved] ";
+        const prefix = (item.kind === "draft" ? "[Draft — not runnable] " : "[Approved] ") +
+          (item.graphical ? "Graphical · " : "");
         catalogOption(script, item.id, prefix + item.title + " — " + (item.sourceUrl || "Older / unassigned"));
       }
       script.value = choices.some(item => item.id === selected) ? selected : "";
       const suite = selectedCatalogSuite();
       $("suite-catalog-heading").textContent = suite?.name ||
         ($("edit-suite").value ? $("edit-suite").selectedOptions[0].textContent : "All tests");
+      const graphicalCount = suiteCatalogue.visualDrafts?.filter(d=>d.suiteId===suite?.id).length;
       $("suite-catalog-meta").textContent = suite
-        ? [suite.origin === suite.name ? null : suite.origin, suite.tests.length + " approved"].filter(Boolean).join(" · ")
+        ? [suite.origin === suite.name ? null : suite.origin, suite.tests.length + " approved",
+          graphicalCount && (graphicalCount+" graphical draft"+(graphicalCount===1?"":"s")+" · choose All or Drafts to open")].filter(Boolean).join(" · ")
         : "";
       $("suite-catalog-actions").hidden = suite?.kind !== "named";
       renderSuitePageGroups(suite);
@@ -3254,11 +3293,13 @@ const elementImageDialog = $("element-image-preview");
     async function refreshSuiteCatalogue({ browse = false } = {}) {
       const ticket = ++suiteCatalogueRequest;
       try {
-        const data = await requestJSON("/api/test-suites?includePages=1" + (browse ? "&browse=1" : ""));
+        const data = await requestJSON("/api/test-suites?includePages=1" + (browse ? "&browse=1" : "") +
+          (currentWorkspace==="existing" ? "&includeVisual=1" : ""));
         if (ticket !== suiteCatalogueRequest) return;
         suiteCatalogue = data;
         suiteCatalogueReady = true;
-        $("suite-catalogue-error").textContent = "";
+        $("suite-catalogue-error").textContent = data.visualDrafts===null ?
+          "Graphical drafts could not be loaded. Refresh or check workspace storage." : "";
       } catch (error) {
         if (ticket !== suiteCatalogueRequest) return;
         suiteCatalogueReady = false;
@@ -3268,6 +3309,12 @@ const elementImageDialog = $("element-image-preview");
         if (ticket === suiteCatalogueRequest) { renderWorkspaceSuites(); renderExistingEditorChoices(); }
       }
     }
+    $("run-find-drafts").onclick = () => {
+      $("catalog-search").value = $("edit-script").value = "";
+      $("catalog-status").querySelector('[value="draft"]').checked = true;
+      $("nav-existing").click();
+      renderExistingEditorChoices(activeSuiteId);
+    };
     $("catalog-search").addEventListener("input", () => { catalogPage = 0; renderTestCatalog(); });
     $("catalog-status").addEventListener("change", () => renderExistingScripts());
     $("edit-suite").addEventListener("change", () => {

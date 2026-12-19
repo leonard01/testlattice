@@ -52,6 +52,7 @@ function syncWorking() {
   vb("dirty").textContent = (dirty ? "Unsaved draft" : binding?.fileId ? "Approved v" + binding.version + " · working copy" :
     binding?.status || "Saved draft") + (binding?.base ? " · based on " + binding.base : "");
   vb("discard").disabled = !dirty;
+  updateIdentity();
   recoveryError();
   if (!dirty) return removeRecovery(recoveryKey);
   try {
@@ -94,6 +95,68 @@ async function duringOperation(task) {
   }
 }
 
+function updateIdentity() {
+  const id = draft?.suiteId ?? suite;
+  const group = suiteCatalogue.suites.find(s=>s.id===id);
+  const suiteName = group ? suiteLabel(group) : id ? "Suite unavailable" : "Select a suite";
+  const approved = !dirty && binding?.fileId && binding.runnable;
+  const status = draft ? vb("dirty").textContent : blocks.length ? "Read-only preview" : "Suite library";
+  vb("context").textContent = [draft ? "Graphical test" : "",status,suiteName].filter(Boolean).join(" · ");
+  vb("run-saved").hidden = !draft || !approved;
+  vb("guidance").textContent = approved ? "Run the approved revision here or in Run Tests." :
+    !draft?.page ? "Select a starting page on Begin test. You can save an incomplete draft." :
+    "Verify previews this draft. Validate, review any warnings and approve to enable execution.";
+}
+
+let switchingRecord = false;
+async function openInSuite(item,moved) {
+  // Resolve the precise record again after switching, including stale drafts.
+  // A name match or an older approved revision must never substitute for it.
+  switchingRecord = true;
+  try {
+    clear();
+    if (currentWorkspace !== "discovery") document.getElementById("nav-discovery").click();
+    applyWorkspaceSuite(item.suiteId);
+    document.getElementById("show-visual-builder").click();
+    vb("filter").value = vb("search").value = "";
+    if (vb("library").hidden) vb("toggle").click();
+  } finally { switchingRecord = false; }
+  if (!await refresh() || suite!==item.suiteId) return;
+  const target = records.find(r=>item.stamp ? r.stamp===item.stamp && r.testId===item.testId : r.fileId===item.fileId);
+  if (!target) return status("This record changed. Refresh Test Management and reopen the current version.",true);
+  if (moved) {
+    await restoreGraph(moved,target,moved);
+    resultText("Draft moved. Validate again before approval.");
+  } else await openRecord(target);
+}
+
+document.addEventListener("open-graphical-test",event=>{
+  if (pendingVisual || !canDiscard()) return;
+  const item=event.detail;
+  void openInSuite(item.record ?? {suiteId:item.suiteId,fileId:item.id}).catch(error=>status(error.message,true));
+});
+
+function moveSavedDraft(destination) {
+  if (dirty || !binding?.stamp || binding.base || binding.fileId || pendingVisual) return;
+  if (!confirm("Move the saved draft to "+destination.name+"? Its dependencies will be checked first.")) return;
+  return duringOperation(async()=>{
+    vb("create").disabled = vb("cancel").disabled = vb("suite").disabled = true;
+    settings.oncancel = e=>e.preventDefault();
+    try {
+      const response = await visualPost("move",{suiteId:binding.suiteId,testId:binding.testId,
+        stamp:binding.stamp,destination:destination.id});
+      settings.close();
+      await openInSuite(response.record,response.graph);
+    } catch(error) {
+      if (settings.open) vb("settings-error").textContent = error.message;
+      else status("Draft moved. Reopen in Test Management. "+error.message,true);
+    } finally {
+      settings.oncancel = null;
+      vb("create").disabled = vb("cancel").disabled = vb("suite").disabled = false;
+    }
+  });
+}
+
 function setSaved(record) {
   binding = record;
   lastGraph = undefined;
@@ -128,12 +191,13 @@ function persist(operation) {
       draft = {...draft,name:graph.name};
       history = editHistory();
     }
+    vb("filter").value = vb("search").value = "";
     setSaved(response.record);
     if(operation==="approve") void refreshApprovedTests(response.record.fileId).catch(()=>{
       resultText("Approved. Refresh Run Tests to reload the catalogue.",true);
     });
     draw();
-    resultText(operation === "approve" ? "Approved v" + response.record.version + " · select Run approved in the revision list" :
+    resultText(operation === "approve" ? "Approved v" + response.record.version + " · choose Run saved revision" :
       response.record.status === "Incomplete" ? "Saved · incomplete. Validate to review." : "Draft saved");
   });
 }
@@ -330,6 +394,9 @@ function dependencyPanel(block,panel) {
 function initPersistence() {
   for (const id of ["save","copy","approve"]) vb(id).onclick = () => persist(id);
   vb("filter").onchange = renderLibrary;
+  vb("run-saved").onclick = () => {
+    if (!dirty && binding?.runnable && binding.fileId) runRevision(binding);
+  };
   vb("discard").onclick = () => {
     if (binding) return openRecord(binding);
     if (canDiscard()) clear();

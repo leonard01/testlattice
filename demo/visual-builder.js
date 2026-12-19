@@ -6,7 +6,7 @@ let blocks = [], nodes = [], edges = [], positions = new Map(), selected;
 const moved = new Map();
 let scale = 1, pan = { x: 0, y: 0 }, drag;
 let library = [], suite, generation = 0, serial = 0, busy = false;
-let draft, history = editHistory(), clipboard, insertBefore, editingDetails = false;
+let draft, history = editHistory(), clipboard, editingDetails = false;
 const settings = vb("settings");
 const newKey = () => "item-" + ++serial;
 const canDiscard = () => !dirty || confirm("Discard the unsaved graphical test? This cannot be undone.");
@@ -19,15 +19,7 @@ function updateTools() {
   vb("undo").disabled = !history.canUndo;
   vb("redo").disabled = !history.canRedo;
   vb("paste").disabled = !clipboard || hasBranches();
-  if (branchInsertion && !links.includes(branchInsertion)) branchInsertion = undefined;
-  if (branchInsertion) {
-    vb("cancel-insert").hidden = false;
-    vb("insertion").textContent = "Insert after "+branchInsertion.from+" "+(branchInsertion.arm || "");
-    return;
-  }
-  vb("cancel-insert").hidden = !insertBefore;
-  vb("insertion").textContent = insertBefore ? insertBefore === "end" ? "Insert before End" :
-    "Insert before " + nameFor(insertBefore) : placement() ? "Add at end" : "Add unconnected";
+  vb("insertion").textContent = placement() ? "Add at end" : "Add unconnected";
 }
 
 function remember(before = snapshot()) {
@@ -47,7 +39,6 @@ function restore(direction) {
   for (const item of state.expanded) expanded.add(item);
   for (const item of state.breaks) breaks.add(item);
   for (const [id, point] of state.moved) moved.set(id, point);
-  insertBefore = undefined;
   if (busy) void refresh();
   status("");
   draw(true);
@@ -97,7 +88,13 @@ function showSettings(edit) {
   const suites = suiteCatalogue.suites.filter(item => item.kind === "named");
   vb("suite").replaceChildren(new Option("Choose a suite", ""), ...suites.map(s => new Option(suiteLabel(s), s.id)));
   vb("suite").value = source?.suiteId ?? activeSuiteId;
-  vb("suite").disabled = edit;
+  const locked = binding?.fileId || binding?.base;
+  vb("suite").disabled = edit && (!!locked || dirty || !binding?.stamp);
+  vb("move-help").textContent = !edit ? "Choose a named suite for this graphical test." :
+    locked ? "Approved revisions and their working copies stay in their original suite. Use Save as new for an independent draft." :
+    vb("suite").disabled ? "Save draft before moving it to another suite." :
+    "Choose another suite to move this saved draft. All pages, controls and flow versions must be available there. Suite-specific components and reviewed destinations cannot move.";
+  vb("name").disabled = vb("description").disabled = false;
   vb("settings-title").textContent = edit ? "Test details" : "New graphical test";
   vb("create").textContent = edit ? "Apply changes" : "Create test";
   vb("name").value = source?.name ?? "";
@@ -110,6 +107,13 @@ function showSettings(edit) {
 vb("new").onclick = () => showSettings(false);
 vb("details").onclick = () => showSettings(true);
 vb("cancel").onclick = () => settings.close();
+vb("suite").onchange = () => {
+  if (!editingDetails) return;
+  const moving = vb("suite").value !== draft.suiteId;
+  vb("create").textContent = moving ? "Move draft" : "Apply changes";
+  vb("name").disabled = vb("description").disabled = moving;
+  vb("settings-error").textContent = "";
+};
 vb("form").onsubmit = event => {
   event.preventDefault();
   const suiteId = vb("suite").value, name = vb("name").value.trim();
@@ -117,6 +121,13 @@ vb("form").onsubmit = event => {
   if (!name || !chosen) {
     vb("settings-error").textContent = "Enter a test name and choose an existing named suite.";
     return;
+  }
+  if (editingDetails && draft.suiteId !== suiteId) {
+    if (name !== draft.name || vb("description").value !== draft.description) {
+      vb("settings-error").textContent = "Return to the original suite and save the name or description before moving.";
+      return;
+    }
+    return moveSavedDraft(chosen);
   }
   const next = { name, description: vb("description").value, suiteId, suiteName: chosen.name,
     page: initialPage(suiteId,editingDetails ? draft.page : undefined) };
@@ -135,43 +146,101 @@ vb("form").onsubmit = event => {
   draw(true);
 };
 
-function insertBlock(block, before = placement()) {
+function insertBlock(block, before = placement(), edge) {
   if (!draft) return;
   if (blocks.length >= 500) return status("Draft limit reached. Split the test before adding more nodes.",true);
-  if (hasBranches() || block.kind==="IF") return insertConditional(block,before);
+  if (hasBranches() || block.kind==="IF") return insertConditional(block,before,edge);
   if (before && !graph.prior.has(before)) return status("Choose an existing arrow or add unconnected.", true);
   remember();
   status("");
   links = splitEdge(links, before, block.key);
   blocks = [...blocks, block];
   selected = block.key;
-  insertBefore = undefined;
   draw(true);
 }
 
-for (const kind of palette) {
-  const add = button("+ " + kind, () => {
-    const previous = items.get(graph.prior.get(placement()));
-    const page = pagesOf(previous).exit;
-    const block=draftSlot(kind, newKey(), kind === "Reusable flow" ? undefined : page);
-    if (kind==="Verification") Object.assign(block,{assertion:"find-text",scope:"page"});
-    insertBlock(block);
-  });
-  add.setAttribute("aria-label", "Add " + kind.toLowerCase());
+function addNode(kind,edge) {
+  const before = edge?.to ?? placement();
+  const page = pagesOf(items.get(edge?.from ?? graph.prior.get(before))).exit;
+  const block = kind === "IF" ? {key:newKey(),kind,join:newKey(),
+    condition:{op:"AND",children:[{type:"exists"}]},timeoutMs:0} :
+    draftSlot(kind,newKey(),kind === "Reusable flow" ? undefined : page);
+  if (kind === "Verification") Object.assign(block,{assertion:"find-text",scope:"page"});
+  insertBlock(block,before,edge);
+}
+
+const nodeTypes = [...palette,"IF"];
+const addLabel = kind => "Add " + (kind === "IF" ? kind : kind.toLowerCase());
+for (const kind of nodeTypes) {
+  const add = button("+ " + kind, () => addNode(kind));
+  add.setAttribute("aria-label",addLabel(kind));
   vb("palette").append(add);
 }
 
-const addIf = button("+ IF",()=>insertBlock({key:newKey(),kind:"IF",join:newKey(),
-  condition:{op:"AND",children:[{type:"exists"}]},timeoutMs:0}));
-addIf.setAttribute("aria-label","Add IF");
-vb("palette").append(addIf);
+// Keep the exact edge local to the open dialog. Two empty arms share a
+// destination, so the successor alone cannot identify the intended branch.
+function insertionButton(label,edge) {
+  const trigger = button(label,()=>showInsertion(trigger,edge));
+  trigger.setAttribute("aria-haspopup","dialog");
+  trigger.setAttribute("aria-expanded","false");
+  return trigger;
+}
 
-function pickInsertion(key) {
-  branchInsertion = undefined;
-  insertBefore = key;
-  updateTools();
-  for (const plus of vb("inserts").children) plus.setAttribute("aria-pressed", String(plus.dataset.before === key));
-  if (key) vb("palette").firstChild.focus({ preventScroll: true });
+const insertionMenu = vb("insert-menu");
+vb("insert-dismiss").onclick = () => insertionMenu.close();
+insertionMenu.onclick = event => {
+  if (event.target !== insertionMenu) return;
+  const r = insertionMenu.getBoundingClientRect();
+  if (event.clientX<r.left || event.clientX>r.right || event.clientY<r.top || event.clientY>r.bottom)
+    insertionMenu.close();
+};
+insertionMenu.onkeydown = event => {
+  const choices = [...insertionMenu.querySelectorAll("button:enabled")];
+  const index = choices.indexOf(document.activeElement);
+  const next = {ArrowUp:index-1,ArrowDown:index+1,Home:0,End:choices.length-1}[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  choices[(next+choices.length)%choices.length].focus();
+};
+
+function showInsertion(trigger,connection) {
+  const edge = links.find(e=>e.from===connection.from && e.to===connection.to && e.arm===connection.arm);
+  if (!draft || !edge || grouping) return status("Choose a current connection in the ungrouped graph.",true);
+  const scope = [...(graph.ancestors?.get(edge.from) ?? [])];
+  if (edge.arm) scope.push({id:edge.from,arm:edge.arm});
+  const branch = scope.map(s=>s.id+" "+s.arm).join(" / ");
+  vb("insert-label").textContent = branch ? "Insert on "+branch : "Insert node";
+  vb("insert-position").textContent = edgeName(edge);
+  const options = vb("insert-options");
+  options.replaceChildren();
+  const graphAtOpen = links;
+  function choose(add) {
+    insertionMenu.close();
+    if (links !== graphAtOpen || !links.includes(edge)) return status("Connection changed. Choose it again.",true);
+    add();
+    if (links !== graphAtOpen) {
+      vb("properties").scrollTop = 0;
+      cards.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+    }
+  }
+  for (const kind of nodeTypes) {
+    if (kind === "IF" && (!graph.complete || scope.length>=3 || blocks.length>=499)) continue;
+    const option = button(kind==="IF" ? "IF condition" : kind,()=>choose(()=>addNode(kind,edge)));
+    option.setAttribute("aria-label",addLabel(kind));
+    option.disabled = blocks.length>=500;
+    options.append(option);
+  }
+  if (clipboard && !hasBranches() && blocks.length<500)
+    options.append(button("Paste node",()=>choose(()=>insertBlock({...clipboard,key:newKey()},edge.to))));
+  trigger.setAttribute("aria-expanded","true");
+  insertionMenu.onclose = () => trigger.setAttribute("aria-expanded","false");
+  insertionMenu.showModal();
+  const rect = trigger.getBoundingClientRect();
+  const x = Math.min(rect.left,innerWidth-insertionMenu.offsetWidth-8);
+  const y = rect.bottom+6+insertionMenu.offsetHeight<=innerHeight-8 ? rect.bottom+6 :
+    rect.top-insertionMenu.offsetHeight-6;
+  insertionMenu.style.left = Math.max(8,x)+"px";
+  insertionMenu.style.top = Math.max(8,y)+"px";
 }
 
 function editBlock(key, changes) {
@@ -189,7 +258,7 @@ function manage(operation) {
   const block = currentBlock(selected);
   if (hasBranches()) return operation==="delete" && deleteConditional(block);
   if (operation === "paste" && clipboard) {
-    const before = insertBefore ?? (vb("detached").checked ? null : graph.next.get(selected) ?? placement());
+    const before = vb("detached").checked ? null : graph.next.get(selected) ?? placement();
     insertBlock({ ...clipboard, key: newKey() }, before);
   } else if (block) {
     if (operation === "copy") {
@@ -206,20 +275,18 @@ function manage(operation) {
       expanded.delete(selected);
       reconnect.delete(selected);
       selected = graph.next.get(selected) ?? graph.prior.get(selected) ?? "start";
-      insertBefore = undefined;
       draw(true);
     } else {
       const next = swapNeighbour(graph, links, selected, operation === "earlier");
       if (next === links) return;
       remember();
       links = next;
-      insertBefore = undefined;
       draw(true);
     }
   }
 }
 
-vb("detached").onchange = () => pickInsertion();
+vb("detached").onchange = updateTools;
 vb("suggest").onchange = () => draw();
 vb("group").onchange = () => { remember(); grouping = vb("group").checked; draw(true); };
 vb("cancel-link").onclick = cancelConnection;
@@ -227,7 +294,6 @@ vb("cancel-link").onclick = cancelConnection;
 vb("undo").onclick = () => restore("undo");
 vb("redo").onclick = () => restore("redo");
 vb("paste").onclick = () => manage("paste");
-vb("cancel-insert").onclick = () => pickInsertion();
 document.addEventListener("keydown", event => {
   if (pendingVisual || !draft || !vb("author").getClientRects().length || event.defaultPrevented || event.altKey ||
       event.isComposing || event.target.isContentEditable || event.target.closest("input,textarea,select,dialog") ||
@@ -332,7 +398,8 @@ async function refresh() {
   }
   if (suite !== activeSuiteId) {
     suite = activeSuiteId;
-    vb("search").value = "";
+    vb("search").value = vb("filter").value = "";
+    records = [];
     clear();
   }
   const token = ++generation;
@@ -359,9 +426,10 @@ async function refresh() {
       ...result.flows.map(flow => ({ type: "Saved flows", flow, label: flow.name, url: flow.url })),
       ...tests.filter(test=>test.kind!=="graphical").map(test => ({ type: "Approved tests", test, label: test.title, url: test.sourceUrl ?? "" })),
     ];
-    vb("prompt").textContent = library.length ? "Choose New Test, add a saved flow or inspect an approved test." :
+    vb("prompt").textContent = records.length ? "Open a graphical draft or approved revision from the suite library." : library.length ? "Choose New Test, add a saved flow or inspect an approved test." :
       "Choose New Test to start from scratch. This suite has no compatible saved items yet.";
     status(result.credentialFlowsExcluded ? "Credential-backed flows are excluded." : "");
+    return true;
   } catch (error) {
     if (token !== generation) return;
     vb("prompt").textContent = "Suite library unavailable. Refresh the library to retry.";
@@ -440,7 +508,7 @@ function clear() {
   targetLoads.clear();
   if (busy) ++generation;
   busy = false;
-  draft = clipboard = insertBefore = undefined;
+  draft = clipboard = undefined;
   history = editHistory();
   blocks = [];
   selected = undefined;
@@ -576,7 +644,6 @@ function properties(node) {
   } else if (!standardCanvas && !draft && (node.kind === "End" || (node.kind === "Reusable flow" && !node.issue))) {
     panel.append(button(breaks.has(node.id) ? "Reconnect" : "Disconnect incoming arrow", () => {
       remember();
-      insertBefore = undefined;
       if (breaks.has(node.id)) breaks.delete(node.id);
       else breaks.add(node.id);
       draw();
@@ -620,12 +687,11 @@ function paintEdges() {
   vb("edges").replaceChildren(...edges.map(({ from, to, edge }) => {
     if (edge && !grouping) {
       const a = positions.get(from), b = positions.get(to);
-      const plus = button("+", () => pickInsertion(insertBefore === edge.to ? undefined : edge.to));
+      const plus = insertionButton("+",edge);
       plus.className = "vb-insert";
       plus.dataset.before = edge.to;
       plus.setAttribute("aria-label", edge.to === "end" ? "Insert before End" :
         graph.complete ? "Insert before node " + slotNumber(edge.to) : "Insert before " + nameFor(edge.to));
-      plus.setAttribute("aria-pressed", String(insertBefore === edge.to));
       placeInsert(plus,a,b);
       vb("inserts").append(plus);
     }
@@ -680,6 +746,7 @@ function draw(layout = false) {
   vb("path").textContent = !nodes.length ? "" : problem || (draft ?
     "Draft only · " + blocks.length + (blocks.length === 1 ? " node" : " nodes") + " · No execution" : "Connected preview · No execution");
   syncWorking();
+  updateIdentity();
   vb("title").textContent = draft?.name ?? (blocks.length === 1 ? blocks[0].title ?? blocks[0].view.definition.title : "Test canvas");
   vb("details").hidden = vb("author").hidden = vb("summary").hidden = !draft;
   if (draft) {
@@ -844,8 +911,8 @@ initReview();
 initTools();
 initSwitching();
 initVerification();
-document.addEventListener("open-visual-builder", refresh);
+document.addEventListener("open-visual-builder", () => { if (!switchingRecord) void refresh(); });
 document.addEventListener("flow-suite-context", () => {
-  if (suite !== activeSuiteId && !document.getElementById("visual-builder").hidden) refresh();
+  if (!switchingRecord && suite !== activeSuiteId && !document.getElementById("visual-builder").hidden) refresh();
 });
 clear();
