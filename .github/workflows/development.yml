@@ -31,6 +31,12 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - name: Six core smoke cases
         run: node scripts/qa-smoke.mjs
+      - name: Diagnose mixed suites under release trace settings
+        if: contains(github.event.head_commit.message, '[test:trace-audit]')
+        run: |
+          node scripts/run-regression.mjs --profile=ci \
+            tests/conditional.spec.ts tests/visual-execution.spec.ts tests/verification.spec.ts \
+            --grep 'six UI journeys|approved repeated visits|G7 cancelled after a decision'
       - name: Graphical authoring and suite acceptance
         if: contains(github.event.head_commit.message, '[test:graphical]')
         env:

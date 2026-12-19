@@ -1,4 +1,4 @@
-import {builderCommand, openAdvanced} from "./graphical-controls.js";
+import {diagnoseSuiteTraces, builderCommand, openAdvanced} from "./graphical-controls.js";
 import {test,expect} from "@playwright/test";
 import {mkdtemp,readFile,writeFile,rm} from "node:fs/promises";
 import {join} from "node:path";
@@ -199,6 +199,7 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
     await tab.goto(app);await tab.locator("#nav-run").click();await tab.locator("#suite-site").selectOption(suiteId);
     await expect(tab.locator("#suite-test-list input")).toHaveCount(2);
     await button(tab,"Select first 10").click();
+    diagnoseSuiteTraces(browser);
     const launch=tab.waitForResponse(r=>r.url().endsWith("/api/suites"));
     await button(tab,"Run selected suite").click();
     const batch=await (await launch).json();
