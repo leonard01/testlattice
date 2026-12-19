@@ -56,7 +56,7 @@ function runRevision(item) {
       if(!panel.open || job.id!==id || job.fileId!==item.fileId) return;
       const terminal=job.state!=="running";
       const progress=job.progress;
-      const completed=(job.report?.steps ?? progress?.results ?? []).filter(r=>r.status!=="skipped").length;
+      const completed=(job.report?.steps ?? progress?.results ?? []).filter(r=>r.status!=="skipped" && r.status!=="cancelled").length;
       status.textContent=[job.report?.cancelled?"Cancelled":job.report?.status ?? job.state,
         completed+" / "+(progress?.total ?? job.report?.steps.length ?? "…")+" completed",
         (job.report?.durationMs ?? Math.max(0,Date.now()-Date.parse(job.startedAt)))+" ms",job.error,job.report?.error].filter(Boolean).join(" · ");

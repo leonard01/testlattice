@@ -6975,7 +6975,8 @@ const elementImageDialog = $("element-image-preview");
       const selectedOutcome = verdict => !isHeatmap || (outcome==="failed" ?
         verdict==="assertion-failed" || verdict==="execution-error" : verdict===outcome);
       const runs = day.runs.filter(run=>selectedOutcome(run.verdict));
-      const counts = Object.entries(trendLabels).filter(([verdict]) => selectedOutcome(verdict));
+      const counts = Object.entries(trendLabels).filter(([verdict]) => selectedOutcome(verdict) &&
+        (verdict!=="cancelled" || day.counts.cancelled>0));
       const totals = counts.map(([verdict, label]) => day.counts[verdict] + " " + label.toLowerCase()).join(" · ");
       status.textContent = !day.runs.length ? "No retained runs on this day." : !runs.length ? "No " + outcome + " runs on this day." : totals;
       const list = $("history-trend-list");
