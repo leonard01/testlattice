@@ -199,7 +199,9 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
     await b("Cancel run").click();
     await expect(b("Inspect history")).toBeVisible();
     const cancelled=await get("runs/"+cancelling+"/graph");
-    expect(cancelled.job.report.cancelled).toBe(true);
+    expect(cancelled.job.report).toMatchObject({cancelled:true,status:"cancelled"});
+    await expect(page.getByText(/Selected path verdict/).first()).toContainText("Cancelled");
+    expect((await get("history")).entries[0]).toMatchObject({id:cancelling,verdict:"cancelled",summary:{passed:0,failed:0,errors:0}});
     expect(cancelled.coverage[0]).toMatchObject({TRUE:0,FALSE:0,ERROR:0});
     expect(site.effects).toEqual([]);
     await b("Close results").click();

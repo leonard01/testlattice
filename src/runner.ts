@@ -170,7 +170,10 @@ async function executeTest(
   // close is still pending. Keep the execution lock until teardown finishes.
   let closing:Promise<void>|undefined;
   const closeContext = () => closing ??= context?.close();
-  const cancel = () => { void closeContext()?.catch(() => {}); };
+  // Once a terminal observation exists, a request during teardown cannot
+  // turn it into a cancellation (or hide the failure that stopped the run).
+  let terminal=false;
+  const cancel = () => { if (!terminal) void closeContext()?.catch(() => {}); };
   try {
     signal?.throwIfAborted();
     const definition = verifying ? verificationSchema.parse(input) : discovery && !approved ? parseDiscoveryRunDefinition(input) : parseTestDefinition(input);
@@ -286,6 +289,7 @@ async function executeTest(
         if (choice.outcome==="ERROR") {
           report.status="execution-error";
           report.error=gate.id+" · "+choice.error;
+          terminal=true;
         }
       }
       if (index===definition.steps.length) break;
@@ -729,6 +733,13 @@ async function executeTest(
         }
         result.status = "passed";
       } catch (error) {
+        if (signal?.aborted) {
+          result.status="cancelled";
+          result.error="Cancelled during this step.";
+          continue;
+        }
+        // Optional diagnostics must not let a later cancel replace an observed failure.
+        terminal=true;
         if (!result.transition && flowPage?.blocked() && step.action.kind === "click" && (flowPage.attemptedUrl() || page.url() !== flowPage.url()))
           result.transition = { expectedUrl: flowPage.scope() };
         if (result.transition && URL.canParse(page.url())) {
@@ -872,6 +883,8 @@ async function executeTest(
         result.error = message(error);
         report.status = result.status;
       } finally {
+        if (!signal?.aborted && (report.status!=="passed" ||
+            index===definition.steps.length-1 && !program?.gates.some(g=>g.offset>index))) terminal=true;
         if (pinned) await pinned.dispose().catch(() => {});
         result.durationMs = Math.round(performance.now() - stepStarted);
         progress?.({total:definition.steps.length,results:report.steps.slice()});
@@ -880,20 +893,22 @@ async function executeTest(
     if (!verifying && program && report.status==="passed" && !report.steps.some(s=>s.status==="passed" && s.actionKind?.startsWith("assert-")))
       throw new DiscoveryRunFailure("setup");
   } catch (error) {
-    report.status = "execution-error";
-    report.error = discovery ? flowRunMessage.setup : message(error);
+    if (!(signal?.aborted && terminal)) {
+      report.status = "execution-error";
+      report.error = discovery ? flowRunMessage.setup : message(error);
+    }
   } finally {
     if (program) for (const gate of program.gates.slice(decisions.length)) {
       const state=reach(gate.scope,decisions);
       decisions.push(unobserved(gate,state==="selected"?"skipped":state));
     }
     signal?.removeEventListener("abort", cancel);
-    if (signal?.aborted) {
+    if (signal?.aborted && !terminal) {
       report.cancelled=true;
-      report.status="execution-error";
+      report.status="cancelled";
       report.error="Cancelled by user.";
     }
-    if (outputDir && report.status !== "passed" && page) {
+    if (outputDir && report.status !== "passed" && !report.cancelled && page) {
       try {
         await page.screenshot({
           path: join(outputDir, "failure.png"),
@@ -908,11 +923,11 @@ async function executeTest(
     if (outputDir && context && tracing) {
       try {
         await context.tracing.stop(
-          report.status === "passed"
+          report.status === "passed" || report.cancelled
             ? {}
             : { path: join(outputDir, "trace.zip") },
         );
-        if (report.status !== "passed") report.artifacts.trace = "trace.zip";
+        if (report.status !== "passed" && !report.cancelled) report.artifacts.trace = "trace.zip";
       } catch (error) {
         report.evidenceErrors.push(`Trace: ${message(error)}`);
       }

@@ -257,7 +257,7 @@ async function inspectRun(id) {
       job.report?.durationMs!=null?job.report.durationMs+" ms":"Duration unavailable",job.error,job.report?.error].filter(Boolean).join(" · ");
     const select=make("select");
     select.setAttribute("aria-label","Historical execution");
-    for(const run of model.history) select.add(new Option([run.startedAt,"v"+(run.version??"?"),run.status,run.id].join(" · "),run.id));
+    for(const run of model.history) select.add(new Option([run.startedAt,"v"+(run.version??"?"),run.status==="cancelled"?"Cancelled":run.status,run.id].join(" · "),run.id));
     select.value=id;
     const comparison=make("section");
     const compare=button("Compare runs",async()=>{

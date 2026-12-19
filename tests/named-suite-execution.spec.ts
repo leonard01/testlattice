@@ -150,7 +150,8 @@ for (const mixed of [false,true]) test((mixed ? "Mixed origins: " : "") + "runs 
     await expect(page.locator("#history-site option").filter({ hasText: "Current · Renamed" })).toHaveCount(1);
     await expect(page.locator("#history-site option").filter({ hasText: "As run · Journey smoke" })).toHaveCount(1);
     const current = await (await request.get(url + "/api/history?" + new URLSearchParams({ siteUrl: "__all__", suite: "current:" + suiteId }))).json();
-    expect(current.entries[0].summary.total).toBe(1);
+    expect(current.entries[0].currentMembers).toBe(1);
+    expect(current.entries[0]).toMatchObject({verdict:"passed",summary:{passed:2,total:2}});
     const recorded = await (await request.get(url + "/api/suites/" + batchId + "/report.json")).json();
     expect(recorded.testSuite.name).toBe("Journey smoke");
     expect(recorded.summary.total).toBe(2);

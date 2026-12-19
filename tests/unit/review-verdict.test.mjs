@@ -13,5 +13,5 @@ test("passed result renders explicit success icon and styling", () => {
 test("diagnosis is hidden for passing runs and retained on failures", () => {
   assert.match(source, /\$\("run-diagnosis"\)\.hidden = didPass/);
   assert.match(source, /\$\("run-diagnosis"\)\.textContent = didPass \? "" : diagnosticText\(result\)/);
-  assert.match(source, /classList\.toggle\("run-failed", !didPass\)/);
+  assert.match(source, /classList\.toggle\("run-failed", !didPass && !report\?\.cancelled\)/);
 });

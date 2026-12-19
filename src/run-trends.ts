@@ -6,7 +6,7 @@ type HistoricalRun = {
   state: "running" | "finished" | "error";
   startedAt: string;
   baseURL?: string;
-  report?: Pick<RunReport, "status" | "title">;
+  report?: Pick<RunReport, "status" | "title" | "cancelled">;
 };
 
 type TrendRun = {
@@ -51,7 +51,7 @@ export function runTrends(jobs: Iterable<HistoricalRun>, query: URLSearchParams,
   const buckets = new Map<string, { date: string; counts: Record<RunReport["status"], number>; runs: TrendRun[] }>();
   for (let index = 0; index < Number(days); index++) {
     const day = date.toISOString().slice(0, 10);
-    buckets.set(day, { date: day, counts: { passed: 0, "assertion-failed": 0, "execution-error": 0 }, runs: [] });
+    buckets.set(day, { date: day, counts: { passed: 0, "assertion-failed": 0, "execution-error": 0, cancelled: 0 }, runs: [] });
     date.setUTCDate(date.getUTCDate() + 1);
   }
 
@@ -60,7 +60,7 @@ export function runTrends(jobs: Iterable<HistoricalRun>, query: URLSearchParams,
   let last: string | undefined;
   for (const job of jobs) {
     if (job.state === "running") continue;
-    const verdict = job.state === "error" ? "execution-error" : job.report?.status;
+    const verdict = job.state === "error" ? "execution-error" : job.report?.cancelled ? "cancelled" : job.report?.status;
     if (!verdict) continue;
     const origin = historySiteOf(job.baseURL);
     sites.add(origin);

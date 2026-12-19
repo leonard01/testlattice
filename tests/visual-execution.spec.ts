@@ -342,7 +342,8 @@ test("review one exact click, use transient crops, reject stale evidence and sto
     await expect(page.locator(".execution-view [role=status]")).toContainText("Cancelled");
     const result=await job(id);
     expect(result.report.cancelled).toBe(true);
-    expect(result.report.status).toBe("execution-error");
+    expect(result.report.status).toBe("cancelled");
+    expect(result.report.steps[2]?.status).not.toBe("passed");
     expect(visits).toEqual(["/"]);
 
     // Interrupt a different run from the browser side, without requesting

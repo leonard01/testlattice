@@ -57,6 +57,7 @@ import { getReconciledDiscoveryHints } from "./discovery-generation.js";
 import { searchCapturedAssertionText, searchCapturedElements, type ElementSearchEntry, type AssertionSearchEntry } from "./discovery.js";
 import { runDiscoveryFlow, runTest, type RunProgress, type RunOptions } from "./runner.js";
 import { renderRunReportHtml, runReportContentPolicy } from "./run-report-html.js";
+import { asRunKey, batchInScope, recordedOutcome } from "./history-outcomes.js";
 import { historySiteOf, runTrends } from "./run-trends.js";
 import { suiteJournal, digest } from "./suite-journal.js";
 import { createTestSuiteStore, lifecycleInput, suiteChoiceSchema, TestSuiteStoreError } from "./test-suite-store.js";
@@ -129,6 +130,7 @@ type SuiteJob = {
   baseURL: string;
   testSuite?: SuiteIdentity;
   entries: SuiteEntry[];
+  recordedVerdict?: "passed" | "failed" | "cancelled" | "unavailable";
 };
 
 function json(res: ServerResponse, status: number, data: unknown): void {
@@ -581,21 +583,12 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   }
 
   function suiteSnapshot(suite: SuiteJob) {
-    const completed = suite.entries.filter((entry) =>
-      entry.state === "finished" || entry.state === "error").length;
-    const passed = suite.entries.filter((entry) => entry.verdict === "passed").length;
-    const failed = suite.entries.filter((entry) =>
-      entry.verdict === "assertion-failed" || entry.verdict === "execution-error").length;
-    const errors = suite.entries.filter((entry) => entry.state === "error").length;
+    const {verdict,summary}=recordedOutcome(suite.entries,suite.recordedVerdict);
     return {
       id: suite.id, state: suite.state, startedAt: suite.startedAt,
       finishedAt: suite.finishedAt, baseURL: suite.baseURL, testSuite: suite.testSuite,
-      verdict: suite.state === "running" ? "running" :
-        passed === suite.entries.length ? "passed" : "failed",
-      summary: {
-        total: suite.entries.length, completed, passed, failed, errors,
-        remaining: suite.entries.length - completed,
-      },
+      verdict: suite.state === "running" ? "running" : verdict,
+      summary,
       tests: suite.entries.map((entry) => ({
         ...entry,
         report: entry.runId && jobs.has(entry.runId)
@@ -640,7 +633,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     if (!value || typeof value !== "object") return false;
     const report = value as Partial<RunReport>;
     return report.schemaVersion === 1 &&
-      ["passed", "assertion-failed", "execution-error"].includes(report.status ?? "") &&
+      ["passed", "assertion-failed", "execution-error", "cancelled"].includes(report.status ?? "") &&
+      (report.cancelled===undefined || typeof report.cancelled==="boolean") &&
       Array.isArray(report.steps) &&
       typeof report.durationMs === "number" &&
       (typeof report.title === "string" || report.title === null) &&
@@ -728,7 +722,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               (entry.state !== "finished" && entry.state !== "error") ||
               (entry.runId !== undefined && (typeof entry.runId !== "string" || !RUN_ID.test(entry.runId))) ||
               (entry.verdict !== undefined &&
-                !["passed", "assertion-failed", "execution-error"].includes(String(entry.verdict)))) {
+                !["passed", "assertion-failed", "execution-error", "cancelled"].includes(String(entry.verdict)))) {
             valid = false; break;
           }
           entries.push({
@@ -748,6 +742,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           id, state: "finished", startedAt: saved.startedAt,
           finishedAt: saved.finishedAt, baseURL: saved.baseURL, testSuite: suiteIdentity(saved.testSuite),
           entries,
+          recordedVerdict: saved.verdict==="passed" || saved.verdict==="failed" || saved.verdict==="unavailable" ||
+            saved.verdict==="cancelled" ? saved.verdict : undefined,
         });
       } catch { /* Ignore corrupt or interrupted suite snapshots */ }
     }
@@ -756,7 +752,6 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   }
   await restoreHistory();
 
-  const asRunKey = (suite: SuiteIdentity) => "as-run:" + JSON.stringify([suite.id, suite.name]);
   async function historySuites() {
     // Historical reports remain readable even if the current catalogue fails.
     const current = await testSuites.list().catch(() => ({ suites: [] }));
@@ -795,7 +790,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       id: string;
       siteUrl: string;
       startedAt: string;
-      verdict: "passed" | "failed";
+      verdict: "passed" | "failed" | "unavailable" | "cancelled";
+      currentMembers?:number;
       title: string;
       testSuite?: SuiteIdentity;
       summary: { total: number; passed: number; failed: number; errors: number };
@@ -804,30 +800,27 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     for (const suite of suites.values()) {
       if (suite.state !== "finished") continue;
       const siteUrl = historySiteOf(suite.baseURL);
-      const members = suite.entries.filter(entry => inScope(entry.fileId, suite.testSuite));
-      if (!members.length) continue;
-      const passed = members.filter(entry => entry.verdict === "passed").length;
+      const match=batchInScope(suite,scope,catalogue.byTest,!!selectedScope);
+      if (!match) continue;
+      const {verdict:outcome,summary}=recordedOutcome(suite.entries,suite.recordedVerdict);
       entries.push({
-        kind: "batch", conditional:members.some(m=>m.runId && jobs.get(m.runId)?.report?.decisions), id: suite.id, siteUrl, testSuite: suite.testSuite,
-        startedAt: suite.startedAt, verdict: passed === members.length ? "passed" : "failed",
-        title: suite.testSuite?.name ?? siteUrl, summary: {
-          total: members.length, passed,
-          failed: members.filter(entry => entry.verdict === "assertion-failed" || entry.verdict === "execution-error").length,
-          errors: members.filter(entry => entry.state === "error").length,
-        },
+        kind:"batch",conditional:suite.entries.some(m=>m.runId && jobs.get(m.runId)?.report?.decisions),
+        id:suite.id,siteUrl,testSuite:suite.testSuite,startedAt:suite.startedAt,title:suite.testSuite?.name ?? siteUrl,
+        verdict:outcome,summary,...match,
       });
     }
     for (const run of jobs.values()) {
       // Batch members are counted exclusively under their suite execution.
       if (run.suiteId || run.state === "running" || !inScope(run.fileId, run.testSuite)) continue;
       const siteUrl = historySiteOf(run.baseURL);
-      const passed = run.report?.status === "passed";
+      const cancelled=run.report?.cancelled || run.report?.status==="cancelled";
+      const passed = !cancelled && run.report?.status === "passed";
       entries.push({
         kind: "single", conditional:!!run.report?.decisions, id: run.id, siteUrl, testSuite: run.testSuite,
-        startedAt: run.startedAt, verdict: passed ? "passed" : "failed",
+        startedAt: run.startedAt, verdict: cancelled ? "cancelled" : passed ? "passed" : "failed",
         title: run.report?.title ?? "One test script",
         summary: { total: 1, passed: passed ? 1 : 0,
-          failed: run.report && !passed ? 1 : 0,
+          failed: run.report && !passed && !cancelled ? 1 : 0,
           errors: run.state === "error" ? 1 : 0 },
       });
     }
@@ -856,6 +849,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       scopedTotal: scoped.length,
       passed: scoped.filter(entry => entry.verdict === "passed").length,
       failed: scoped.filter(entry => entry.verdict === "failed").length,
+      cancelled: scoped.filter(entry=>entry.verdict==="cancelled").length,
+      unavailable: scoped.filter(entry=>entry.verdict==="unavailable").length,
       entries: matching.slice((page - 1) * HISTORY_PAGE_SIZE, page * HISTORY_PAGE_SIZE),
     };
   }
@@ -1187,7 +1182,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   }
 
   async function snapshot(job: RunJob) {
-    const diagnosis = job.report ? diagnoseRun(job.report) : undefined;
+    const diagnosis = job.report && !job.report.cancelled && job.report.status!=="cancelled" ? diagnoseRun(job.report) : undefined;
     return {
       id: job.id, fileId: job.fileId, state: job.state, startedAt: job.startedAt, baseURL: job.baseURL,
       testSuite: job.testSuite, version: job.version,
@@ -1283,7 +1278,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         const verdict = query.get("verdict") ?? "";
         const search = query.get("search") ?? "";
         if (!Number.isSafeInteger(page) || page < 1 || page > 100_000 ||
-            siteUrl.length > 2048 || scope.length > 2300 || search.length > 200 || !["", "passed", "failed"].includes(verdict)) {
+            siteUrl.length > 2048 || scope.length > 2300 || search.length > 200 || !["", "passed", "failed", "cancelled","unavailable"].includes(verdict)) {
           json(res, 400, { error: "Invalid history page or website filter" });
           return;
         }
@@ -1295,9 +1290,16 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         const scope = query.get("suite") ?? "";
         const catalogue = await historySuites();
         const valid = catalogue.filters.some(filter => filter.key === scope);
-        const source = scope ? [...jobs.values()].filter(job => valid && (scope.startsWith("current:")
-          ? catalogue.byTest.get(job.fileId) === scope
-          : job.testSuite && asRunKey(job.testSuite) === scope)) : jobs.values();
+        // Trends count retained individual runs. Keep all retained members
+        // of a matching batch together, even after a revision or reassignment.
+        const batches=new Set([...suites.values()].filter(s=>s.state==="finished" &&
+          batchInScope(s,scope,catalogue.byTest,valid)).map(s=>s.id));
+        const source = scope ? [...jobs.values()].filter(job => {
+          if (!valid) return false;
+          if (job.suiteId && suites.has(job.suiteId)) return batches.has(job.suiteId);
+          return scope.startsWith("current:") ? catalogue.byTest.get(job.fileId)===scope :
+            job.testSuite && asRunKey(job.testSuite)===scope;
+        }) : jobs.values();
         const trends = scope.length <= 2300 && runTrends(source, query);
         if (!trends) json(res, 400, { error: "Invalid trends date range, time zone or suite filter" });
         else json(res, 200, { ...trends, suiteFilters: catalogue.filters });
@@ -1530,7 +1532,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           const names = query.has("names");
           const includeFailure = query.has("failureDetails");
           const failed = names || includeFailure ? firstFailure(report) : undefined;
-          const details = (names || includeFailure) && report.status !== "passed"
+          const details = (names || includeFailure) && !report.cancelled && report.status !== "cancelled" && report.status !== "passed"
             ? failureShareDetails(report, diagnoseRun(report)) : undefined;
           const document = renderRunReportHtml(report, id, job.startedAt, {
             title: names ? (details ? details.testName : shareReportText(report.title)) : undefined,

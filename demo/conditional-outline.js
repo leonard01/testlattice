@@ -18,9 +18,9 @@ function conditionalOutline(tree,model,job,previous) {
   if (model) {
     const coverage=model.coverage || [];
     const seen=coverage.reduce((n,c)=>n+Number(c.TRUE>0)+Number(c.FALSE>0),0);
-    root.append(make("strong","Selected path verdict · "+(job.report?.status || job.state)),
+    root.append(make("strong","Selected path verdict · "+(job.report?.cancelled ? "Cancelled" : job.report?.status || job.state)),
       make("p","Revision "+model.version+" · "+seen+" / "+coverage.length*2+
-        " outcomes exercised in retained runs. Coverage includes selections before later failures."));
+        " outcomes exercised in retained runs. Coverage includes completed decisions before a later failure or cancellation."));
     for (const c of coverage) {
       const missing=["TRUE","FALSE"].filter(k=>!c[k]);
       root.append(make("p",[c.id,"TRUE "+c.TRUE,"FALSE "+c.FALSE,"ERROR "+c.ERROR,

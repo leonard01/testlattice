@@ -268,6 +268,7 @@
     .trend-legend i { display:inline-grid; place-content:center; min-width:23px; min-height:21px; border-radius:4px; font-style:normal; }
     .trend-series-passed { color:var(--ui-success); }
     .trend-series-assertion-failed { color:var(--ui-danger); }
+    .trend-series-cancelled, .verdict.cancelled, .verdict.unavailable { color:var(--ui-muted); }
     .trend-series-execution-error { color:var(--ui-warning); }
     .trend-plot { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 8px; font-size:12px; }
     .trend-plot svg { width:100%; height:180px; }
@@ -2309,6 +2310,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
             <div class="catalog-status-options">
               <label><input type="radio" name="history-trend-outcome" value="passed" checked>Passed</label>
               <label><input type="radio" name="history-trend-outcome" value="failed">Failed</label>
+              <label><input type="radio" name="history-trend-outcome" value="cancelled">Cancelled</label>
             </div>
           </fieldset>
           <p id="history-trend-coverage" class="muted" role="status"></p>
@@ -2324,7 +2326,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <div id="history-metrics" class="result-metrics" aria-label="Filtered execution totals"></div>
         <label for="history-site">History filter — test suite or website</label>
         <select id="history-site"><option value="__all__">All suites</option></select>
-        <fieldset class="catalog-status"><legend>Result</legend><div class="catalog-status-options"><label><input type="radio" name="history-verdict" value="" checked>All</label><label><input type="radio" name="history-verdict" value="passed">Passed</label><label><input type="radio" name="history-verdict" value="failed">Failed</label></div></fieldset>
+        <fieldset class="catalog-status"><legend>Result</legend><div class="catalog-status-options"><label><input type="radio" name="history-verdict" value="" checked>All</label><label><input type="radio" name="history-verdict" value="passed">Passed</label><label><input type="radio" name="history-verdict" value="failed">Failed</label><label><input type="radio" name="history-verdict" value="cancelled">Cancelled</label><label><input type="radio" name="history-verdict" value="unavailable">Unavailable</label></div></fieldset>
         <label for="history-search">Search executions</label><input type="search" id="history-search" maxlength="200" placeholder="Search test name or website">
         <p id="history-status" role="status" class="muted"></p>
         <div class="history-table-wrap"><table class="history-table" aria-label="Execution history"><thead><tr><th scope="col">Test / execution date</th><th scope="col">Result</th><th scope="col">Tests</th><th scope="col">Action</th></tr></thead><tbody id="history-suite-list"></tbody></table></div>
@@ -5637,7 +5639,7 @@ const elementImageDialog = $("element-image-preview");
     function renderRunFailure(result, steps, startedAt) {
       const panel = $("run-failure");
       panel.replaceChildren();
-      panel.hidden = result.report?.status === "passed";
+      panel.hidden = result.report?.status === "passed" || !!result.report?.cancelled;
       if (panel.hidden) return;
       const index = steps.findIndex(step => step.status === "assertion-failed" || step.status === "execution-error");
       const step = steps[index];
@@ -5705,7 +5707,7 @@ const elementImageDialog = $("element-image-preview");
       closePreview();
       panel.hidden = result.state !== "finished" || !result.report || !validReportId(result.id);
       if (panel.hidden) return;
-      $("run-export-failure-option").hidden = result.report.status === "passed";
+      $("run-export-failure-option").hidden = result.report.status === "passed" || !!result.report.cancelled;
 
       async function refreshPreview() {
         clearPreview();
@@ -5832,7 +5834,7 @@ const elementImageDialog = $("element-image-preview");
       panel.hidden=!entries.length&&!quarantine.length;
       if(panel.hidden)return;
       panel.append(make("h3","Application memory"),make("p","Review the actual locator and earlier execution context before retaining knowledge. A passed action does not prove the intended outcome; failed or skipped steps cannot be learned.","muted"));
-      if(result.report.status!=="passed")panel.append(make("p","This run failed. Retain only observations you have checked against the intended workflow.","note"));
+      if(!result.report.cancelled && result.report.status!=="passed")panel.append(make("p","This run failed. Retain only observations you have checked against the intended workflow.","note"));
       const feedback=make("p","","muted");
       feedback.setAttribute("role","status");
       const selected=new Set();
@@ -5917,7 +5919,8 @@ const elementImageDialog = $("element-image-preview");
     function renderResult(result, fromSuite = false, fromNewTest = false) {
       const report = result.report;
       if (!report && result.state !== "error") return;
-      const reportedSteps = report?.steps ?? [];
+      const reportedSteps = (report?.steps ?? []).map(step=>report.cancelled && step.status==="execution-error"
+        ? {...step,status:"cancelled",error:"Cancelled during this step."} : step);
       const title = report?.title || "Test run";
       const startedAt = [report?.startedAt, result.startedAt].find(value => typeof value === "string" && Number.isFinite(Date.parse(value)));
       resultContext = {name:title, url:result.baseURL, fromNewTest};
@@ -5939,7 +5942,7 @@ const elementImageDialog = $("element-image-preview");
       $("run-summary").textContent = (report?.cancelled ? "Cancelled — " : didPass ? "✓ PASSED — " : "✕ FAILED — ") + title +
         (report?.decisions ? " · Selected path only · see Graphical results for coverage" : report?.executionKind==="graphical" ? " · Graphical test" : savedFlow ? " · " + (reportedSteps.some(step => step.actionKind === "assert-text") ? "Flow test with text checks" : "Interaction-only test") : "");
       $("run-summary").classList.toggle("run-passed", didPass);
-      $("run-summary").classList.toggle("run-failed", !didPass);
+      $("run-summary").classList.toggle("run-failed", !didPass && !report?.cancelled);
       renderRunReportMeta(result, startedAt);
       renderRunFailure(result, reportedSteps, startedAt);
       prepareRunReportExport(result);
@@ -5948,8 +5951,9 @@ const elementImageDialog = $("element-image-preview");
       if (report?.windowEvents?.length) $("run-totals").append(" " + describeFlowWindows(report));
       const metrics = $("run-metrics");
       metrics.replaceChildren();
+      const interrupted=reportedSteps.filter(s=>s.status==="cancelled").length;
       const failed = reportedSteps.filter(s=>s.status==="execution-error" || s.status==="assertion-failed").length;
-      for (const [label,value] of [["Total",reportedSteps.length],["Passed",passed],["Failed",failed],[savedFlow ? "Not executed" : "Skipped",skipped]]) {
+      for (const [label,value] of [["Total",reportedSteps.length],["Passed",passed],["Failed",failed],...(interrupted?[["Cancelled",interrupted]]:[]),[savedFlow ? "Not executed" : "Skipped",skipped]]) {
         const metric = make("div",null,"result-metric");
         metric.dataset.kind = label.toLowerCase();
         metric.append(make("span",label,"muted"),make("strong",String(value)));
@@ -5957,7 +5961,7 @@ const elementImageDialog = $("element-image-preview");
       }
       const progress = $("run-progress-bar");
       progress.replaceChildren();
-      for (const [count,color] of [[passed,"#23965d"],[failed,"#dc4545"],[skipped,"#a1a1aa"]]) {
+      for (const [count,color] of [[passed,"#23965d"],[failed,"#dc4545"],[interrupted,"#7996bc"],[skipped,"#a1a1aa"]]) {
         if (!count) continue;
         const segment = make("span"); segment.style.flex = String(count); segment.style.background = color; progress.append(segment);
       }
@@ -6038,7 +6042,7 @@ const elementImageDialog = $("element-image-preview");
         const head = make("div", null, "result-head");
         const heading = make("div");
         heading.append(make("strong", "Step " + (index + 1) + " · " + step.description));
-        heading.append(make("span", step.reach || (savedFlow && step.status === "skipped" ? "not executed" : step.status), "verdict " + step.status));
+        heading.append(make("span", step.reach || (step.status==="cancelled" ? "Cancelled" : savedFlow && step.status === "skipped" ? "not executed" : step.status), "verdict " + step.status));
         const learning=(result.learningCandidates||[]).find(c=>c.stepId===step.id);
         if(learning)heading.append(make("span",learningLabel(learning.status),"pill"));
 
@@ -6807,7 +6811,8 @@ const elementImageDialog = $("element-image-preview");
         select.value = historySite;
         const metrics = $("history-metrics");
         metrics.replaceChildren();
-        for (const [label,value] of [["Executions",history.scopedTotal],["Passed",history.passed],["Failed",history.failed]]) {
+        for (const [label,value] of [["Executions",history.scopedTotal],["Passed",history.passed],["Failed",history.failed],["Cancelled",history.cancelled],["Unavailable",history.unavailable]]) {
+          if ((label==="Unavailable" || label==="Cancelled") && !value) continue;
           const metric = make("div",null,"result-metric");
           metric.dataset.kind = label.toLowerCase();
           metric.append(make("span",label,"muted"),make("strong",String(value)));
@@ -6823,8 +6828,11 @@ const elementImageDialog = $("element-image-preview");
           if (entry.testSuite?.kind === "named" && entry.kind !== "batch") content.append(make("span","As run · " + entry.testSuite.name,"muted"));
           content.append(make("span",siteName,"muted"),make("span",new Date(entry.startedAt).toLocaleString(),"muted"));
           const verdict = make("td");
-          verdict.append(make("span",entry.verdict.toUpperCase()+(entry.conditional?" · selected paths only":""),"verdict "+(entry.verdict==="passed"?"passed":"assertion-failed")));
+          verdict.append(make("span",(entry.verdict==="cancelled"?"Cancelled":entry.verdict.toUpperCase())+(entry.conditional?" · selected paths only":""),"verdict "+(entry.verdict==="failed"?"assertion-failed":entry.verdict)));
           const totals = make("td",entry.summary.passed+" / "+entry.summary.total+" passed");
+          if (entry.currentMembers!==undefined) totals.append(make("div",
+            entry.currentMembers+" of "+entry.summary.total+" recorded tests match current membership","muted"));
+          if (entry.summary.unavailable) totals.append(make("div",entry.summary.unavailable+" outcomes unavailable","muted"));
           if(entry.summary.errors) totals.append(make("div",entry.summary.errors+" runner error(s)","muted"));
           const action = make("td");
           card.append(content,verdict,totals,action);
@@ -6854,7 +6862,7 @@ const elementImageDialog = $("element-image-preview");
     let trendVersion = 0;
     let trendData;
     let trendDay = "";
-    const trendLabels = { passed: "Passed", "assertion-failed": "Assertion failed", "execution-error": "Execution error" };
+    const trendLabels = { cancelled: "Cancelled", passed: "Passed", "assertion-failed": "Assertion failed", "execution-error": "Execution error" };
     const trendDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
     const trendShortDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
     const formatTrendDate = (date, formatter = trendDate) => formatter.format(new Date(date + "T00:00:00Z"));
@@ -6872,7 +6880,7 @@ const elementImageDialog = $("element-image-preview");
       const firstWeekday = new Date(trendData.days[0].date + "T00:00:00Z").getUTCDay();
       for (let pad = 0; pad < (firstWeekday + 6) % 7; pad++) calendar.append(make("span"));
       for (const day of trendData.days) {
-        const count = outcome === "passed" ? day.counts.passed : day.counts["assertion-failed"] + day.counts["execution-error"];
+        const count = outcome === "failed" ? day.counts["assertion-failed"] + day.counts["execution-error"] : day.counts[outcome];
         const hasRuns = day.runs.length > 0;
         const cell = make("button");
         cell.type = "button";
@@ -6964,8 +6972,10 @@ const elementImageDialog = $("element-image-preview");
       $("history-trend-chart").replaceChildren(isHeatmap ? renderHeatmap(outcome) : renderTrendPlot(type));
       $("history-trend-day").value = trendDay;
       const status = $("history-trend-status");
-      const runs = isHeatmap ? day.runs.filter(run => (run.verdict === "passed") === (outcome === "passed")) : day.runs;
-      const counts = Object.entries(trendLabels).filter(([verdict]) => !isHeatmap || (verdict === "passed") === (outcome === "passed"));
+      const selectedOutcome = verdict => !isHeatmap || (outcome==="failed" ?
+        verdict==="assertion-failed" || verdict==="execution-error" : verdict===outcome);
+      const runs = day.runs.filter(run=>selectedOutcome(run.verdict));
+      const counts = Object.entries(trendLabels).filter(([verdict]) => selectedOutcome(verdict));
       const totals = counts.map(([verdict, label]) => day.counts[verdict] + " " + label.toLowerCase()).join(" · ");
       status.textContent = !day.runs.length ? "No retained runs on this day." : !runs.length ? "No " + outcome + " runs on this day." : totals;
       const list = $("history-trend-list");
@@ -7019,7 +7029,7 @@ const elementImageDialog = $("element-image-preview");
         if (logicalSuite && !filters.some(filter => filter.key === siteUrl)) site.append(new Option("Suite no longer available", siteUrl));
         site.value = siteUrl;
         through.value = data.through;
-        coverage.textContent = data.timeZone + " · " + (data.available
+        coverage.textContent = "Individual runs · includes retained members of matching batches · " + data.timeZone + " · " + (data.available
           ? "Retained runs from " + formatTrendDate(data.available.first) + " to " + formatTrendDate(data.available.last)
           : "No retained runs for this website");
         if (!data.days.some(day => day.date === trendDay)) trendDay = (data.days.findLast(day => day.runs.length) || data.days.at(-1)).date;
@@ -7119,7 +7129,7 @@ const elementImageDialog = $("element-image-preview");
         const result = await requestJSON("/api/runs/" + encodeURIComponent(id));
         if (result.state === "running") continue;
         renderResult(result, false, runContext.fromNewTest);
-        $("run-status").textContent = result.state === "error" ? "Run could not complete." : result.report.status === "passed"
+        $("run-status").textContent = result.state === "error" ? "Run could not complete." : result.report.cancelled ? "Cancelled" : result.report.status === "passed"
           ? "Run complete: all reported steps passed."
           : "Run complete: " + result.report.status + ". Review the failed step below.";
         void refreshHistory();
@@ -7130,7 +7140,7 @@ const elementImageDialog = $("element-image-preview");
     let suiteDetailRequest = 0;
     const suiteTestLabels = {
       passed: "Passed", "assertion-failed": "Assertion failed", "execution-error": "Execution error",
-      queued: "Queued", running: "Running", unavailable: "Outcome unavailable",
+      cancelled:"Cancelled", queued: "Queued", running: "Running", unavailable: "Outcome unavailable",
     };
     function suiteTestStatus(item) {
       if (item.state === "error") return "execution-error";
@@ -7161,7 +7171,7 @@ const elementImageDialog = $("element-image-preview");
       const errors = tests.filter(test => test.status === "execution-error");
       $("suite-summary").textContent = passed + " passed, " + failed.length + " assertion failed, " +
         errors.length + (errors.length === 1 ? " execution error; " : " execution errors; ") + totals.completed +
-        " of " + totals.total + " completed";
+        " of " + totals.total + " completed" + (totals.cancelled ? " · "+totals.cancelled+" cancelled" : "") + (totals.unavailable ? " · "+totals.unavailable+" outcomes unavailable" : "");
       const needsAttention = test => test.status === "assertion-failed" || test.status === "execution-error";
       const issueTests = tests.filter(needsAttention);
       const share = $("suite-share");
@@ -7169,10 +7179,12 @@ const elementImageDialog = $("element-image-preview");
       if (finished) {
         const includeLabel = issueTests.some(test => test.shareableName) ? "Include available test names after reviewing them for sensitive information" : "";
         share.append(...reportShareControls("suite", "Copy suite summary", "Suite summary Markdown", includeLabel, include => {
-          const lines = ["## Suite results", "", "- Verdict: " + (suite.verdict === "passed" ? "Passed" : "Failed")];
+          const lines = ["## Suite results", "", "- Verdict: " + (suite.verdict[0].toUpperCase()+suite.verdict.slice(1))];
           if (validReportId(suite.id)) lines.push("- Suite run ID: " + suite.id);
           if (Number.isFinite(Date.parse(suite.startedAt))) lines.push("- Started: " + new Date(suite.startedAt).toISOString());
           lines.push("- Passed: " + passed, "- Assertion failed: " + failed.length, "- Execution errors: " + errors.length);
+          if (totals.cancelled) lines.push("- Cancelled: "+totals.cancelled);
+          if (totals.unavailable) lines.push("- Outcome unavailable: "+totals.unavailable);
           if (issueTests.length) lines.push("", "### Failures");
           for (const { item, number, status, shareableName } of issueTests) {
             const name = include && shareableName ? " " + markdownReportText(shareableName) : "";

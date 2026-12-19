@@ -10,7 +10,7 @@ export type ExpectationProvenance =
   | "requirements"
   | "human-confirmed"
   | "inferred";
-export type RunStatus = "passed" | "assertion-failed" | "execution-error";
+export type RunStatus = "passed" | "assertion-failed" | "execution-error" | "cancelled";
 export interface StepResult {
   reach?:"not taken"|"unknown"|"skipped";
   timeoutMs?: number;
