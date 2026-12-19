@@ -76,7 +76,7 @@ function openVerification(visual) {
     if (flowTestReview && !flowTestReview.draftId) throw Error("Create a fresh working flow draft before verification.");
     return {definition,baseURL:selectedBaseURL,flowDraftId:flowTestReview?.draftId};
   };
-  let timer,expiry,epoch=0,attempts=[],current=[],chosen,other,active;
+  let timer,expiry,epoch=0,attempts=[],current=[],changed=[],chosen,other,active;
   const review=button("Review scope",()=>plan());
   const reset=()=>{epoch++;preview.replaceChildren();alert.textContent="";review.disabled=!!active;};
   const nameOf=b=>b.key+" · "+(b.reference?.name || draftTitle(b));
@@ -165,12 +165,13 @@ function openVerification(visual) {
       const data=await send("list",{source:source()});
       if (!panel.open) return;
       current=data.current || [];
+      changed=data.changed || [];
       scheduleExpiry(data.expires);
       if (data.expired) {attempts=[];render();notice.textContent="Temporary results expired.";return;}
     } catch {current=[];}
     if (!current.includes(attempt.id)) {
       render();
-      alert.textContent="This snapshot is outdated. The step or its dependencies may have changed or been removed.";
+      alert.textContent="This snapshot is outdated. Review the current draft before locating this step.";
       return;
     }
     if (visual) {
@@ -199,7 +200,9 @@ function openVerification(visual) {
     const elapsed=a.durationMs ?? Math.max(0,Date.now()-a.started);
     const completed=a.results.filter(r=>["passed","TRUE","FALSE","ERROR","execution-error","assertion-failed"].includes(r.state)).length;
     notice.textContent=["Verification · "+a.verdict,completed+" completed",elapsed+" ms",
-      a.verdict==="running"?"Immutable working snapshot":current.includes(a.id)?"Current working snapshot at last check":"Outdated or unavailable dependencies"].join(" · ");
+      a.verdict==="running"?"Immutable working snapshot":current.includes(a.id)?"Current working snapshot at last check":
+        changed.includes(a.id) ? "Outdated · Working draft changed. Even edits outside a verified prefix can invalidate its result. Verify again for current evidence." :
+        "Outdated · Earlier draft or dependency state. Verify again for current evidence."].join(" · ");
     const tools=make("div","","verify-tools");
     const picker=make("select");
     for (const item of attempts) picker.add(new Option(verifySummary(item),item.id));
@@ -253,6 +256,7 @@ function openVerification(visual) {
       active=attempts.find(t=>t.verdict==="running");
       if (!active && !inspect && attempts.length) return refresh(true);
       current=data.current || [];
+      changed=data.changed || [];
       render();
       scheduleExpiry(data.expires);
       clearTimeout(timer);

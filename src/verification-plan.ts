@@ -84,6 +84,11 @@ type Prepared={
   rows:VerifyRow[]; outside:string[]; semantic:string; targetId?:string;
 };
 
+function semanticGraph(graph:Graph) {
+  const {moved,grouping,closedVisits,expanded,...content}=graph;
+  return content;
+}
+
 async function graphical(graph:Graph,scope:Selection,sources:VerifySources):Promise<Prepared> {
   const {selected,outside}=selectRegion(graph,scope);
   const catalogue=await sources.graphical(graph.suiteId);
@@ -110,8 +115,7 @@ async function graphical(graph:Graph,scope:Selection,sources:VerifySources):Prom
   const target=scope.target && blocks.get(scope.target);
   const targetId=target ? target.mode==="interaction" ? rows.at(-1)?.id : rows.find(r=>r.owner===target.key)?.id : undefined;
   check(scope.kind==="entire" || targetId,unavailable);
-  const {moved,grouping,closedVisits,expanded,...content}=graph;
-  return {definition,baseURL:graph.page!,bindings,rows,outside,targetId,semantic:digest([content,compiled])};
+  return {definition,baseURL:graph.page!,bindings,rows,outside,targetId,semantic:digest([semanticGraph(graph),compiled])};
 }
 
 async function ordinary(source:z.infer<typeof standard>,scope:Selection,sources:VerifySources):Promise<Prepared> {
@@ -176,7 +180,9 @@ export async function prepareVerification(input:unknown,selection:unknown,source
   const {rows,outside,semantic,targetId,definition}=prepared;
   checkEditorContent(definition);
   for (const row of rows) row.timeoutMs ??= row.waitMs ?? 5000;
-  const plan={scope,targetId,semantic,title:definition.title,rows,outside,
+  // Diagnostic only. The full compiled snapshot still controls validity.
+  const working=digest("graph" in source ? semanticGraph(source.graph) : source);
+  const plan={scope,targetId,semantic,working,title:definition.title,rows,outside,
     snapshot:digest([scope,semantic]),conditional:rows.some(r=>r.kind==="IF"),
     actions:rows.filter(r=>r.kind!=="IF" && !r.kind.startsWith("assert-")).length,
     assertions:rows.filter(r=>r.kind.startsWith("assert-")).length,

@@ -74,7 +74,7 @@ test("G6-T01,03–05,15–17,21,23,26 standard unsaved diagnosis, correction and
     await expect(second).toBeFocused();
     await edit("0 tasks, 0 completed");
     await open();
-    await expect(v.status).toContainText("Outdated");
+    await expect(v.status).toContainText("Outdated · Working draft changed");
     await v.press("Verify again");
     await v.finish();
     await v.press("Compare attempts");
@@ -96,74 +96,78 @@ test("G6-T01,03–05,15–17,21,23,26 standard unsaved diagnosis, correction and
     await rm(root,{recursive:true,force:true});
   }
 });
-test("G6-T02–04,06–07,10–14,21–22,24,26,28–30 scoped branch effects and approved coverage",async({page,browser,request})=>{
-  test.setTimeout(180_000);
-  const root=await mkdtemp(join(tmpdir(),"g6-"));
-  const server=await createReviewServer(root,browser), site=createConditionalFixture();
-  const app=await listen(server), home=await listen(site)+"/";
+async function stockDraft(page:Page,site:ReturnType<typeof createConditionalFixture>,app:string,home:string) {
   const b=(name:string)=>button(page,name), f=(name:string)=>page.getByLabel(name,{exact:true});
   const builder=page.locator("#visual-builder");
   const click=(name:string)=>builder.getByRole("button",{name,exact:true}).click();
   const prop=(name:string)=>builder.getByLabel(name,{exact:true});
   const select=(name:string,value:string|{label:string})=>prop(name).selectOption(value);
-  const get=async(path:string)=>(await request.get(app+"/api/"+path)).json();
-  const post=(path:string,data:unknown)=>request.post(app+"/api/"+path,{data,headers:{Origin:app}});
   const card=(id:number)=>page.locator('.vb-node[data-id="item-'+id+'"]');
   const errors:string[]=[];
   page.on("pageerror",e=>errors.push(e.message));
   page.on("dialog",d=>d.accept());
-  try {
-    await page.goto(app);
-    await b("Discovery").click();
-    await b("Visual Test Builder (Experimental)").click();
-    await b("Elements").click();
-    await b("New suite").click();
-    await page.getByRole("dialog").getByRole("textbox",{name:"Suite name"}).fill("Practice shop");
-    await f("Page 1 URL").fill(home);
-    await b("Create suite").click();
-    await b("Scan a single page").click();
-    await f("Page URL").fill(home);
-    await b("Scan page").click();
-    for(const caption of ["In stock","Reserve item","Notify me","Finish visit","Eligible","Buy now","Member","Delivery","Collection","Quantity"]){
-      const row=page.getByRole("region",{name:"Found elements"}).getByRole("row").filter({hasText:caption});
-      await row.getByRole("button",{name:"Use suggested name"}).click();
-      await row.getByRole("checkbox").check();
-    }
-    await b("Save selected elements").click();
-    await expect(page.getByText(/10 at saved positions/).first()).toBeVisible();
-    const traffic:string[]=[];
-    site.on("request",r=>traffic.push(r.url!));
-    await b("Visual Test Builder (Experimental)").click();
-    await click("New Test");
-    await prop("Test name").fill("Practice stock");
-    await builder.getByRole("combobox",{name:"Starting page"}).selectOption(home);
-    await click("Create test");
-    async function operation(label:string,path:string) {
-      const done=page.waitForResponse(r=>r.url().endsWith("/visual-drafts/"+path));
-      await click(label);
-      const response=await done;
-      expect(response.ok(),await response.text()).toBeTruthy();
-      await expect(builder).not.toHaveAttribute("inert");
-      return response.json();
-    }
-    const leaf=async(path:string,type:string,label:string)=>{
-      await select("Observation "+path,type);
-      await select("Condition element "+path,{label});
-    };
-    const action=async(label:string)=>{
-      await click("Add action");
-      await select("Saved element",{label:label+" (Button)"});
-      await select("Interaction","click");
-    };
-    const arm=async(id:number,choice:string)=>{await card(id).click();await click("Insert on "+choice);};
+  await page.goto(app);
+  await b("Discovery").click();
+  await b("Visual Test Builder (Experimental)").click();
+  await b("Elements").click();
+  await b("New suite").click();
+  await page.getByRole("dialog").getByRole("textbox",{name:"Suite name"}).fill("Practice shop");
+  await f("Page 1 URL").fill(home);
+  await b("Create suite").click();
+  await b("Scan a single page").click();
+  await f("Page URL").fill(home);
+  await b("Scan page").click();
+  for(const caption of ["In stock","Reserve item","Notify me","Finish visit","Eligible","Buy now","Member","Delivery","Collection","Quantity"]){
+    const row=page.getByRole("region",{name:"Found elements"}).getByRole("row").filter({hasText:caption});
+    await row.getByRole("button",{name:"Use suggested name"}).click();
+    await row.getByRole("checkbox").check();
+  }
+  await b("Save selected elements").click();
+  await expect(page.getByText(/10 at saved positions/).first()).toBeVisible();
+  const traffic:string[]=[];
+  site.on("request",r=>traffic.push(r.url!));
+  await b("Visual Test Builder (Experimental)").click();
+  await click("New Test");
+  await prop("Test name").fill("Practice stock");
+  await builder.getByRole("combobox",{name:"Starting page"}).selectOption(home);
+  await click("Create test");
+  async function operation(label:string,path:string) {
+    const done=page.waitForResponse(r=>r.url().endsWith("/visual-drafts/"+path));
+    await click(label);
+    const response=await done;
+    expect(response.ok(),await response.text()).toBeTruthy();
+    await expect(builder).not.toHaveAttribute("inert");
+    return response.json();
+  }
+  const leaf=async(path:string,type:string,label:string)=>{
+    await select("Observation "+path,type);
+    await select("Condition element "+path,{label});
+  };
+  const action=async(label:string)=>{
+    await click("Add action");
+    await select("Saved element",{label:label+" (Button)"});
+    await select("Interaction","click");
+  };
+  const arm=async(id:number,choice:string)=>{await card(id).click();await click("Insert on "+choice);};
 
+  await click("Add IF");
+  await leaf("1.1","checked","In stock");
+  await arm(1,"TRUE");await action("Reserve item");
+  await arm(1,"FALSE");await action("Notify me");
+  await action("Finish visit");
+  await click("Add verification");
+  return {b,click,prop,select,operation,card,errors,traffic};
+}
+
+test("G6-T02–04,06–07,10–14,21–22,24,26,28–30 scoped branch effects and approved coverage",async({page,browser,request})=>{
+  test.setTimeout(180_000);
+  const root=await mkdtemp(join(tmpdir(),"g6-"));
+  const server=await createReviewServer(root,browser), site=createConditionalFixture();
+  const app=await listen(server), home=await listen(site)+"/";
+  const get=async(path:string)=>(await request.get(app+"/api/"+path)).json();
+  try {
+    const {b,click,prop,select,operation,card,errors,traffic}=await stockDraft(page,site,app,home);
     const v=verify(page);
-    await click("Add IF");
-    await leaf("1.1","checked","In stock");
-    await arm(1,"TRUE");await action("Reserve item");
-    await arm(1,"FALSE");await action("Notify me");
-    await action("Finish visit");
-    await click("Add verification");
     await click("Verify");
     await v.plan();
     await expect(v.view.getByRole("alert")).toContainText("Blocked");
@@ -180,7 +184,9 @@ test("G6-T02–04,06–07,10–14,21–22,24,26,28–30 scoped branch effects an
     await prop("Expected text").fill("Visit complete");
     await click("Standard editor");
     await page.locator("#vb-verify-standard").click();
-    await expect(v.status).toContainText("Outdated");
+    await expect(v.status).toContainText("Outdated · Working draft changed");
+    await expect(v.status).toContainText("outside a verified prefix");
+    expect(site.effects).toEqual(["reserve","continue"]);
     site.configure({});
     await v.plan("through","item-1");
     await v.finish();
@@ -231,6 +237,108 @@ test("G6-T02–04,06–07,10–14,21–22,24,26,28–30 scoped branch effects an
     await expect(v.status).toContainText("No temporary results");
     expect((await get("history")).total).toBe(1);
     expect((await get("runs/"+id+"/graph")).coverage).toEqual(model.coverage);
+    expect(errors).toEqual([]);
+  } finally {
+    server.close();site.close();
+    await rm(root,{recursive:true,force:true});
+  }
+});
+
+test("G7 cancelled after a decision, failed batch survives revision, removal, reassignment and restart",async({page,browser,request})=>{
+  test.setTimeout(180_000);
+  const root=await mkdtemp(join(tmpdir(),"g7-history-"));
+  let server=await createReviewServer(root,browser),app=await listen(server);
+  const site=createConditionalFixture(),home=await listen(site)+"/";
+  const get=async(path:string)=>(await request.get(app+"/api/"+path)).json();
+  const post=async(path:string,data:unknown)=>{
+    const r=await request.post(app+"/api/"+path,{data,headers:{Origin:app}});
+    expect(r.ok(),await r.text()).toBeTruthy();
+    return r.json();
+  };
+  try {
+    const {b,click,prop,select,operation,card,errors}=await stockDraft(page,site,app,home);
+    const suiteId=await page.locator("#workspace-suite").inputValue();
+    const approve=async()=>{
+      await operation("Validate","validate");
+      return (await operation("Approve","approve")).record.fileId;
+    };
+    await select("Assertion","find-text");await select("Scope","page");
+    await prop("Expected text").fill("Visit impossible");
+    site.configure({stock:true,enabled:true});
+    const negative=await approve();
+    await click("Run approved v1");
+    const start=page.waitForResponse(r=>r.url().endsWith("/api/run"));
+    await b("Run this revision").click();
+    const {id}=await (await start).json();
+    await expect.poll(()=>site.effects).toEqual(["reserve","continue"]);
+    await b("Cancel run").click();
+    await expect(page.locator(".execution-view [role=status]")).toContainText("Cancelled");
+    await expect(page.getByText(/Selected path verdict/).first()).toContainText("Cancelled");
+    const stopped=await get("runs/"+id+"/graph");
+    expect(stopped.coverage[0]).toMatchObject({TRUE:1,FALSE:0,ERROR:0});
+    expect(stopped.job.report.steps.at(-1).status).toBe("cancelled");
+    expect(stopped.job.report.steps.some((step:{status:string})=>step.status==="passed")).toBe(true);
+    expect(site.effects).toEqual(["reserve","continue"]);
+    await b("Close results").click();
+
+    const title="Open project",definition={schemaVersion:1,title,id:"standard",version:1,steps:[
+      {id:"open",description:"Start",action:{kind:"navigate",url:home}},
+      {id:"check",description:"Verify",action:{kind:"assert-url",expected:home,provenance:"human-confirmed"}}]};
+    const revision=async()=>(await get("test-suites")).revision;
+    const pass=await post("save",{baseURL:home,definition,testName:title,suiteChoice:{id:suiteId,expectedRevision:await revision()}});
+    const batch=await post("suites",{ids:[pass.id,negative],testSuiteId:suiteId});
+    const detail="suites/"+batch.id+"/report.json";
+    await expect.poll(async()=>(await get("suites/"+batch.id)).state,{timeout:30000}).toBe("finished");
+    const file=join(root,"run-results","suites",batch.id,"report.json");
+    const original=await readFile(file,"utf8");
+    const expected={id:batch.id,verdict:"failed",summary:{total:2,passed:1,failed:1}};
+    const report=await get(detail);
+    expect(report).toMatchObject({...expected,tests:[{fileId:pass.id,verdict:"passed"},{fileId:negative,version:1,verdict:"assertion-failed"}]});
+    const current="current:"+suiteId, recorded="as-run:"+JSON.stringify([suiteId,"Practice shop"]);
+    const check=async(matches:number)=>{
+      for(const scope of [current,recorded]) {
+        const query="?siteUrl=__all__&suite="+encodeURIComponent(scope);
+        const history=await get("history"+query);
+        expect(history).toMatchObject({passed:0,failed:1});
+        expect(history.entries[0]).toMatchObject({...expected,...(scope===current?{currentMembers:matches}:{})});
+        const trends=await get("history/trends"+query);
+        const runs=trends.days.flatMap((day:{runs:unknown[]})=>day.runs);
+        for(const member of report.tests) expect(runs).toContainEqual(expect.objectContaining({id:member.runId,verdict:member.verdict}));
+      }
+      expect((await get("history")).total).toBe(2);
+      expect(await readFile(file,"utf8")).toBe(original);
+    };
+    await check(2);
+    await card(3).click();await prop("Node name").fill("Renamed only");
+    expect(await approve()).not.toBe(negative);
+    await check(1);
+    await b("Test Execution History").click();
+    for(const scope of [recorded,current]){
+      const refreshed=page.waitForResponse(r=>r.url().includes("/api/history?") && new URL(r.url()).searchParams.get("suite")===scope);
+      await page.locator("#history-site").selectOption(scope);
+      await refreshed;
+      const row=page.locator(".history-entry").filter({hasText:"FAILED"});
+      await expect(row).toContainText("1 / 2 passed");
+      if(scope===current) {
+        await expect(row).toContainText("1 of 2 recorded tests match");
+        await row.getByRole("button",{name:"Open results"}).click();
+        await expect(page.locator("#suite-status")).toContainText("FAILED");
+        await expect(page.locator("#suite-summary")).toContainText("1 passed, 1 assertion failed");
+      }
+    }
+    const assign=async(target:string|null)=>post("test-suites",{action:"assign",suiteId:target,testId:pass.id,expectedRevision:await revision()});
+    await assign(null);
+    await check(0);
+    const other=await post("test-suites",{action:"create",expectedRevision:await revision(),name:"Other",origin:home});
+    const otherId=other.suites.find((s:{name:string})=>s.name==="Other").id;
+    await assign(otherId);
+    await check(0);
+    expect((await get("history?suite=current:"+otherId)).entries[0]).toMatchObject({...expected,currentMembers:1});
+    server.close();
+    server=await createReviewServer(root,browser);app=await listen(server);
+    await check(0);
+    expect((await get("history?verdict=cancelled")).entries).toMatchObject([{id,verdict:"cancelled"}]);
+    expect((await get("runs/"+id+"/graph")).job.report.status).toBe("cancelled");
     expect(errors).toEqual([]);
   } finally {
     server.close();site.close();
@@ -311,7 +419,7 @@ test("G6-T08–09,20,26 selected repeated flow, reviewed prefixes and source los
     await expect(v.view.getByRole("alert")).not.toBeEmpty();
     await v.close();
     await click("Verify");
-    await expect(v.status).toContainText("Outdated");
+    await expect(v.status).toContainText("Outdated · Earlier draft or dependency state");
     expect(traffic).toHaveLength(4);
   } finally {
     server.close();site.close();

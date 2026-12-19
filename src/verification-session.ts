@@ -97,17 +97,18 @@ export function createVerificationSessions(sources:VerifySources,browser:Browser
       // Polling cannot keep an abandoned workspace alive. Only deliberate
       // inspection (with a source) renews it and revalidates live bindings.
       const attempts=workspace.attempts.slice();
-      const current:string[]=[];
+      const current:string[]=[],changed:string[]=[];
       if (data.source) {
         workspace.expires=now()+lifetime;
         for (const attempt of attempts) {
           const fresh=await prepareVerification(data.source,attempt.plan.scope,sources).catch(()=>undefined);
           if (fresh?.plan.snapshot===attempt.plan.snapshot) current.push(attempt.id);
+          else if (fresh && fresh.plan.working!==attempt.plan.working) changed.push(attempt.id);
         }
       }
       sweep();
       check(sessions.get(data.session)===workspace,"Temporary results expired.");
-      return {attempts,current,expires:workspace.expires};
+      return {attempts,current,changed,expires:workspace.expires};
     }
     check(operation==="plan" || operation==="start","Invalid verification operation.");
     const previous=workspace.pending;
@@ -142,9 +143,9 @@ export function createVerificationSessions(sources:VerifySources,browser:Browser
         if (!live()) return;
         attempt.results=evidence(plan,report.steps,report.decisions ?? [],undefined,report);
         attempt.durationMs=report.durationMs;
-        attempt.verdict=controller.signal.aborted?"cancelled":verificationVerdict(plan,attempt.results,report);
+        attempt.verdict=verificationVerdict(plan,attempt.results,report);
         if (report.evidenceErrors.length) attempt.error="Evidence or context cleanup failed.";
-        else if (controller.signal.aborted) attempt.error="Cancelled. Remaining steps did not run.";
+        else if (report.cancelled) attempt.error="Cancelled. Remaining steps did not run.";
         else if (report.error) attempt.error="Execution stopped. Review the scoped steps and page.";
         if (Buffer.byteLength(JSON.stringify(attempt.results))>512*1024) {
           attempt.results=[];
