@@ -16,6 +16,14 @@ The development preview supports graphical drafts with page-specific controls, e
 
 Website compatibility and capability-based test coverage are ongoing improvement objectives, not claims of current support or prerequisites for every small release.
 
+### Candidate checks
+
+[Begin test and text verification](docs/manual-testing/v0.4-retest.md) simplify graphical entry. History shows full recorded batches with current membership separately. Cancellation keeps observed outcomes. Verify identifies changed drafts where possible. The [GUI demo](docs/manual-testing/v0.4-gui-demo.md), independent retest and human review precede any release decision.
+
+## v0.5.0 — separate API proof of concept
+
+Carry the API requirements into their own implementation, demonstration and UAT cycle. Plan for OpenAPI/Swagger ingestion, configurable deterministic generation, explicit assertions and browser-independent execution. The first increment excludes AI. Later v0.5.x work will explore domain-aware profile recommendations and configurable generation, with financial transactions as the first candidate. AML, declarative community profiles and optional specialist agentic review remain future ideas.
+
 ## Following increments — authoring and verification
 
 - Improve graphical editing and deterministic suggestions.
@@ -26,7 +34,6 @@ Website compatibility and capability-based test coverage are ongoing improvement
 ## Experiments and longer-term ideas
 
 - **Test effectiveness:** challenge tests with controlled, requirement-linked faults and distinguish detected failures from surviving faults or inconclusive runs. A passing suite alone does not demonstrate effective tests.
-- **API discovery and testing:** a discovery-first, deterministic HTTP module, with explicit assertions and browser-independent execution. No AI features in the initial module. Detailed scope and sequencing remain open (v0.7 was a provisional allocation).
 - **Defect investigation:** reproducible reports, diagnostics and regression suggestions based on actual evidence. Optional advisory AI investigation is a later possibility, not an execution authority.
 - **Further deterministic tooling:** static analysis, change impact, coverage and test integrity; database/command integration where useful. These are ideas to evaluate, not scheduled commitments.
 

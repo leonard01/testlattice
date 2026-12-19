@@ -7,7 +7,7 @@ Use Node 22 on the development branch. In a fresh checkout run `npm ci`, `npx pl
 1. Open **Discovery → Elements → New suite**. Enter `Package selection` and `http://127.0.0.1:3203/`, then choose **Create suite**. Choose **Add page**, enter `http://127.0.0.1:3203/catalog` and select **Add to suite**.
 2. Select **Scan a single page**, enter the home URL and choose **Scan page**. In **Found elements**, use the suggested names for **Project name** and **Open catalog**. Tick both controls and choose **Save selected elements**.
 3. To inspect a pinned flow too, follow steps 4–6 of [Create a two-page source](visual-builder.md#create-a-two-page-source). These setup steps explicitly run the fixture in Flows. Finish setup before checking requests from the canvas.
-4. Choose **Discovery → Visual Test Builder (Experimental) → New Test**. Enter `Page visits`, choose the Package selection suite and the home URL as **Starting page**. Select **Create test**. Expect Start → End.
+4. Choose **Discovery → Visual Test Builder (Experimental) → New Test**. Enter `Page visits`, choose the Package selection suite and select **Create test**. Check the home URL on **Begin test**. Use **Advanced options** for specialised verification controls. Expect Start → End.
 
 ## Wire a path out of order
 

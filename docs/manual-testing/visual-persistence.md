@@ -5,8 +5,8 @@ Use Node 22 in a clean checkout. Run `npm ci`, `npx playwright install chromium`
 ## Save an unfinished graph
 
 1. In **Discovery → Elements → New suite**, enter `Package selection` and `http://127.0.0.1:3203/` for **Page 1 URL**. Select **Create suite**, then **Add page**. Enter `http://127.0.0.1:3203/catalog` and choose **Add to suite**.
-2. In **Visual Test Builder (Experimental)** choose **New Test**. Enter `Catalog review`, select the suite and the first URL as **Starting page**, then **Create test**.
-3. Add **+ Verification**, set **Assertion** to **URL**, leave the expected URL blank and disconnect the incoming arrow. Move the card. Turn on **Group by page**. Choose **Save draft**. Expect **Incomplete**. Clear the canvas, then choose **Open draft**. Expect the same grouping, disconnected cards and blank field. Turn grouping off to see the position.
+2. In **Visual Test Builder (Experimental)** choose **New Test**. Enter `Catalog review`, select the suite, choose **Create test** and check the first URL on **Begin test**.
+3. Add **+ Verification**, open **Advanced options**, set **Assertion** to **URL**, leave the expected URL blank and disconnect the incoming arrow. Move the card. Turn on **Group by page**. Choose **Save draft**. Expect **Incomplete**. Clear the canvas, then choose **Open draft**. Expect the same grouping, disconnected cards and blank field. Turn grouping off to see the position.
 4. Choose **Validate**. The connection error must prevent approval. Choose **Clear canvas** and confirm if prompted. Delete the incomplete draft, first cancelling, then confirming. Check that the pages remain.
 
 ## Review a two-page approval

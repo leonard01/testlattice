@@ -18,9 +18,11 @@ Build an open platform through which QA engineers, developers and domain special
 
 The core provides the testing infrastructure; contributors bring domain expertise; users retain control over what is tested and what constitutes a successful result.
 
-## The next step: domain-aware API testing
+## GUI preview and API roadmap
 
-The planned v0.4.0 API proof of concept focuses on OpenAPI/Swagger ingestion, configurable deterministic test generation and execution. Subsequent releases will explore domain-aware testing profiles.
+The v0.4.0 development candidate focuses on the graphical builder, reusable multi-page journeys, conditional paths, transient Verify and execution history. Independent retesting and human acceptance are pending. [Rehearse the GUI demo](docs/manual-testing/v0.4-gui-demo.md) or [check the candidate](docs/manual-testing/v0.4-retest.md).
+
+The separate v0.5.0 API proof of concept will focus on OpenAPI/Swagger ingestion, configurable deterministic test generation and execution. Later v0.5.x work will explore domain-aware profile recommendations and configurable generation profiles.
 
 For example, an API scanner could recognise transaction submission operations, monetary fields and related endpoints using weighted keyword and structural rules. It could recommend a financial transaction profile, explain the matches and expose relevant configuration options for boundary, precision, duplication or idempotency testing. AML profiles could extend this with explicitly supplied risk rules and thresholds. Endpoint names alone cannot establish business expectations or regulatory compliance.
 
@@ -46,7 +48,9 @@ On the development branch, switch between **Standard editor** and **Graphical bu
 
 [Version 0.3.10 release candidate and validation guide](docs/releases/v0.3.10.md)
 
-On the development branch, open **Discovery → Visual Test Builder (Experimental)**. Choose a named suite and **New Test**. Connect cards in the intended order, search inside flows and select a validation issue to locate its source. Save unfinished work and recover edits in the same browser. **Validate** checks all paths and pinned dependencies. **Approve** creates a separate immutable revision. Use **+ IF** for conditional tests, then inspect both arms in the read-only Standard editor. [Six conditional journeys](docs/manual-testing/conditional-testing.md) · [Observation and coverage rules](docs/conditional-testing.md). Use only synthetic, non-sensitive data. [Try the builder](docs/manual-testing/visual-builder.md) · [Manage revisions](docs/manual-testing/visual-persistence.md) · [Review and navigate a graph](docs/manual-testing/visual-review.md)
+On the development branch, open **Discovery → Visual Test Builder (Experimental)**. Choose a named suite and **New Test**. Connect cards in the intended order, search inside flows and select a validation issue to locate its source. Save unfinished work and recover edits in the same browser. **Validate** checks all paths and pinned dependencies. **Approve** creates a separate immutable revision. Use **+ IF** and configure the first observation at the top of Properties. Add conditions or groups for combined logic. Inspect both arms in the read-only Standard editor. [Six conditional journeys](docs/manual-testing/conditional-testing.md) · [Observation and coverage rules](docs/conditional-testing.md). Use only synthetic, non-sensitive data. [Try the builder](docs/manual-testing/visual-builder.md) · [Manage revisions](docs/manual-testing/visual-persistence.md) · [Review and navigate a graph](docs/manual-testing/visual-review.md)
+
+In a new graphical test, **Begin test** holds the starting page. The builder selects a sole eligible page. With multiple choices, select one there. **Add verification** checks exact visible text on the incoming page by default. Enter **Expected text**. **Find text location** lets you review and confirm a prefix before observing a possible area. **Advanced options** contains other assertion types, scopes and target settings.
 
 Use **Properties** to choose a saved control and interaction, set maximum waits, enter an explicit assertion or inspect and replace a pinned flow. Count zero requires no matches. An empty text expectation needs explicit selection. Use **Elements** to review temporary images before leaving the scan. Credential-backed flows remain excluded.
 
@@ -370,9 +374,10 @@ These are the directions I'm working towards. Some are experiments, and the orde
 | v0.3.8 | Authoring usability, text verification refinements, experimental Click suggestions and focused compatibility fixes |
 | v0.3.9 | Reusable flow composition, explicit copy and replace, experimental verification suggestions |
 | v0.3.10 (candidate) | Multi-domain suites, shared controls, reviewed transitions and improved previews |
-| v0.4.0 (in development) | Graphical authoring, reusable flows, structured branching, execution feedback, transient verification, independent UAT and planned deterministic API testing POC |
-| Later v0.4.x — numbers unassigned | Domain-aware API classification, configurable testing profiles and optional specialist agentic reviews; financial transactions as an initial candidate |
-| Future exploration | Declarative community profiles, contribution validation, import/export and versioned distribution |
+| v0.4.0 (in development) | Graphical authoring, reusable flows, structured branching, execution feedback, transient verification and history fixes. Independent retest pending |
+| v0.5.0 (planned) | Separate deterministic API testing POC with OpenAPI/Swagger import, configuration, execution, demo and UAT |
+| Later v0.5.x | Domain-aware API profile recommendations and configurable generation, starting with financial transactions |
+| Future exploration | AML, optional specialist agentic reviews, declarative community profiles, contribution validation, import/export and versioned distribution |
 | Around stable composition — number unassigned | Reviewed deterministic sign-in using configured accounts and secure credential references |
 | Early v0.4.x — numbers unassigned | Experimental manual interaction recording into ordinary saved flows, with graphical authoring and execution/results improvements in separate increments |
 | Later increments | Integrated recording within Flows (record a full flow, insert recorded steps or re-record a step), screenshot playback, richer components, static parameters, safe test editing with version history and suite automation; deterministic test effectiveness and expanded optional advisory assistance follow the longer-term plan |

@@ -2,6 +2,14 @@
 
 TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
+## [0.4.0] — GUI development candidate, unreleased
+
+- Compose graphical drafts with reusable flows, reviewed page transitions and structured IF branches. Inspect supported steps across editors. Conditional structure stays in the builder.
+- Set the starting page once on Begin test. Enter expected text to check an exact visible line. Review and confirm a prefix to find a unique area, or use Advanced options for other assertions.
+- Verify unsaved work temporarily. A semantic edit anywhere can make a prefix result outdated. Layout changes alone preserve currency.
+- Review and approve immutable revisions. History retains original batch counts across revision and membership changes. Cancellation has its own verdict and retains completed observations.
+- Independent retesting, human GUI review and a genuine recorded demo remain pending. See the [candidate checklist](docs/manual-testing/v0.4-retest.md). API testing is planned separately for v0.5.0.
+
 ## [0.3.10] — Release candidate
 
 - Discovery starts with no suite selected. Search saved suites, organise exact page URLs across sites and review shared controls. Detaching pages or deleting a suite keeps saved assets retrievable.

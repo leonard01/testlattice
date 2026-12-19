@@ -7,7 +7,7 @@ For the connection, transition and grouping workflow, see [Connect and group dra
 ## Arrange a new test without saved assets
 
 1. Open **Discovery → Elements → New suite**. Name it `Project setup`, enter `http://127.0.0.1:3203/` and choose **Create suite**. No scan is needed.
-2. Choose **Visual Test Builder (Experimental)**. Select **New Test** on the canvas toolbar. Enter `Browse packages`, description `Review project settings`, suite `Project setup` and the exact starting page from step 1. Choose **Create test**. Expect Start and End with a single arrow.
+2. Choose **Visual Test Builder (Experimental)**. Select **New Test** on the canvas toolbar. Enter `Browse packages`, description `Review project settings` and suite `Project setup`. Choose **Create test** and confirm the starting page from step 1 on **Begin test**. Expect Start and End with a single arrow.
 3. Select **+ Action** and enter `Enter project name` in **Node name**. Select **+ Verification** and name it `Check heading`. Select the **+** on the arrow between them, then **+ Reusable flow**. Name it `Choose environment`. Add **+ Page transition** and name it `Open catalog`. Expect four draft nodes and five arrows. No target or expectation has been configured.
 4. Select **Move earlier** to put Open catalog before Check heading. Drag it away and use **Auto layout**. The order should stay unchanged. Select **Duplicate**, rename the copy, then use **Undo** twice to remove the rename and duplicate. Use **Redo** to restore the copy.
 5. Focus a card and press **Ctrl+C**, **Ctrl+V**, **Delete** and confirm deletion. Try **Ctrl+Z** and **Ctrl+Shift+Z**. With the cursor inside Node name, these shortcuts should edit text. Start and End cannot be deleted or copied.
@@ -26,7 +26,7 @@ For the connection, transition and grouping workflow, see [Connect and group dra
 
 ## Configure draft nodes
 
-1. Use the suite and saved items from **Create a two-page source** above. Under **Discovery → Visual Test Builder (Experimental)** choose **New Test**, enter `Review project settings`, set **Starting page** to `http://127.0.0.1:3203/` and choose **Create test**.
+1. Use the suite and saved items from **Create a two-page source** above. Under **Discovery → Visual Test Builder (Experimental)** choose **New Test**, enter `Review project settings`, choose **Create test** and check **Begin test → Starting page** is `http://127.0.0.1:3203/`. Open **Advanced options** for specialised verification controls.
 2. Select **+ Action**. Choose **Project name (Text field)** in **Saved element**. Check the suggested name and preview availability message. Only **Enter text** and **Clear text** should be available. Choose **Enter text** and type `  Sandbox project  ` with two spaces at each end. Enter `Type name` in **Node name**.
 3. Change **Associated page** to the catalog. Cancel, then repeat and confirm. Expect the old target and value to clear. Undo and check the original spaces and custom name. Try changing to **Clear text**, confirm and undo. Check **Duplicate** and edit the copy independently.
 4. Select **+ Verification**. Choose **Text**, **Target by → Role**, **Role → heading**, **Matching → Exact** and **Scope → Target**. Leave the expectation blank and check the warning. Select **Expect empty string**, undo, then enter `Project setup`. Switch cards and check the retained text.
