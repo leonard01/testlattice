@@ -1,3 +1,4 @@
+import {builderCommand} from "./graphical-controls.js";
 import { expect, test } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { authorJourney, authorOverview, button, listen } from "./visual-fixture.js";
@@ -127,7 +128,7 @@ test("visual builder keeps a reviewed two-page flow and its approved snapshot in
     await expect(cards.nth(2)).toHaveAttribute("aria-invalid", "true");
     await click("Remove flow");
     await expect(page.locator("#vb-path")).toContainText("Connected preview");
-    await click("Clear canvas");
+    await builderCommand(page,"Clear canvas");
     await page.locator("#vb-options button").filter({ hasText: "Package approval" }).click();
     await expect(cards).toHaveCount(7);
     expect(await kinds()).toEqual(order);

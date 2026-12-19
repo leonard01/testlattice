@@ -1,3 +1,4 @@
+import {builderCommand} from "./graphical-controls.js";
 import {test,expect,type Page} from "@playwright/test";
 import {readFile,mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -122,7 +123,7 @@ test("4A-T02–09/11/12/14/15 graphical graph order, pinned steps, cancelled edi
   test.setTimeout(90_000);
   const {root,app,home,fixture,close}=await workspace(page);
   const builder=page.locator("#visual-builder"), dialog=page.locator("#vb-standard-view");
-  const click=(name:string)=>builder.getByRole("button",{name,exact:true}).click();
+  const click = (name: string) => builderCommand(builder,name);
   const field=(name:string)=>builder.getByLabel(name,{exact:true});
   const operation=async(name:string,action:string)=>{
     const reply=page.waitForResponse(r=>r.url().endsWith("/visual-drafts/"+action));

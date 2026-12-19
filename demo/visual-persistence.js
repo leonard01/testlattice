@@ -100,9 +100,12 @@ function updateIdentity() {
   const group = suiteCatalogue.suites.find(s=>s.id===id);
   const suiteName = group ? suiteLabel(group) : id ? "Suite unavailable" : "Select a suite";
   const approved = !dirty && binding?.fileId && binding.runnable;
-  const status = draft ? vb("dirty").textContent : blocks.length ? "Read-only preview" : "Suite library";
+  const status = draft ? "" : blocks.length ? "Read-only preview" : "Suite library";
   vb("context").textContent = [draft ? "Graphical test" : "",status,suiteName].filter(Boolean).join(" · ");
+  vb("dirty").dataset.state = dirty ? "unsaved" : approved ? "approved" : "saved";
   vb("run-saved").hidden = !draft || !approved;
+  vb("approve").hidden = !draft || !!approved;
+  vb("save").classList.toggle("secondary",!dirty);
   vb("guidance").textContent = approved ? "Run the approved revision here or in Run Tests." :
     !draft?.page ? "Select a starting page on Begin test. You can save an incomplete draft." :
     "Verify previews this draft. Validate, review any warnings and approve to enable execution.";
@@ -319,6 +322,7 @@ function showRecords() {
   for (const item of records.filter(r => r.suiteId === suite && (!filter || r.status === filter) &&
       (r.name+" "+(r.page || "")).toLowerCase().includes(query))) {
     const row = make("div","","vb-record");
+    row.dataset.kind = item.fileId ? "approved" : "draft";
     row.append(make("strong",item.name),make("small",item.status + (item.version ? " v" + item.version : "") +
       " · " + new Date(item.updated).toLocaleString()));
     if (item.fileId) {

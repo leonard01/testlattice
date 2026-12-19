@@ -2,18 +2,16 @@
   <style>
     #visual-builder { padding:0; border:1px solid var(--ui-border); border-radius:12px; overflow:hidden; background:var(--ui-surface); }
     #visual-builder button { font-size:13px; padding:7px 10px; min-height:32px; }
-    #visual-builder .vb-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 12px; border-bottom:1px solid var(--ui-border); }
+    #visual-builder .vb-bar { display:flex; flex-wrap:wrap; align-items:center; border-bottom:1px solid var(--ui-border); }
     #vb-insert-menu { position:fixed; inset:auto; margin:0; width:min(270px,calc(100vw - 16px)); max-height:calc(100dvh - 16px); overflow:auto; padding:12px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-surface); color:var(--ui-text); box-shadow:0 8px 30px #07112040; }
     #vb-insert-menu::backdrop { background:#07112024; }
     #vb-insert-menu strong, #vb-insert-menu small { display:block; overflow-wrap:anywhere; }
     #vb-insert-menu small { color:var(--ui-muted); margin:4px 0 10px; }
     #vb-insert-menu button { display:block; width:100%; text-align:left; margin:3px 0; }
     #vb-insert-menu button:focus-visible { outline:2px solid var(--ui-primary); outline-offset:1px; }
-    #visual-builder:has(#vb-insert-menu[open]) #vb-palette { visibility:hidden; }
     #visual-builder button[aria-haspopup=dialog][aria-expanded=true] { outline:3px solid var(--ui-primary); }
     #vb-identity { margin-right:auto; min-width:0; overflow-wrap:anywhere; }
     #vb-context { display:block; font-size:12px; color:var(--ui-muted); margin-top:2px; }
-    #vb-guidance { font-size:13px; color:var(--ui-muted); flex:1 1 20rem; }
     #vb-title { margin-right:auto; max-width:100%; overflow-wrap:anywhere; }
     #vb-scale { min-width:50px; text-align:center; font-variant-numeric:tabular-nums; font-size:13px; }
     .vb-grid { display:grid; grid-template-columns:minmax(0,1fr) clamp(220px,24%,300px); min-height:520px; height:67vh; }
@@ -68,11 +66,6 @@
     #vb-settings textarea { min-height:70px; resize:vertical; }
     #vb-settings .actions { justify-content:flex-end; }
     #vb-settings-error { color:var(--ui-danger); }
-    #vb-author:not([hidden]), #vb-palette { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
-    #vb-author { padding:8px 12px; border-bottom:1px solid var(--ui-border); background:var(--ui-background); }
-    #vb-insertion { font-size:12px; color:var(--ui-muted); margin-right:4px; }
-    #vb-dirty { margin-left:auto; font-size:12px; color:var(--ui-warning); }
-    #vb-lifecycle:not([hidden]) { display:flex; gap:6px; flex-wrap:wrap; padding:8px 12px; align-items:center; border-bottom:1px solid var(--ui-border); }
     #vb-result, #vb-recovery-error { font-size:13px; overflow-wrap:anywhere; }
     #vb-recovery-error:not(:empty) { padding:8px 12px; color:var(--ui-warning); }
     .vb-record { border-top:1px solid var(--ui-border); margin-top:10px; padding:10px 0; overflow-wrap:anywhere; }
@@ -138,7 +131,6 @@
       #vb-properties { border-top:1px solid var(--ui-border); }
       #vb-canvas { height:420px; }
     }
-    #vb-connect:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:6px 12px; font-size:13px; border-bottom:1px solid var(--ui-border); }
     #vb-connect label { display:flex; align-items:center; gap:6px; margin:0; font-size:13px; }
     #vb-connect input { margin:0; }
     #vb-instruction { flex:1; min-width:14rem; color:var(--ui-muted); }
@@ -160,17 +152,15 @@
     #visual-builder.vb-full { position:fixed; inset:0; z-index:1000; overflow:auto; border-radius:0; }
     body:has(.vb-full) { overflow:hidden; }
     #visual-builder.vb-full > .vb-bar { position:sticky; top:0; background:var(--ui-surface); z-index:6; }
-    #vb-tools:not([hidden]), #vb-filters, #vb-validation:not([hidden]) > summary {
+    #vb-filters, #vb-validation:not([hidden]) > summary {
       display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:13px; padding:6px 12px; border-bottom:1px solid var(--ui-border);
     }
     #vb-tools label, #vb-filters label, #vb-consent:not([hidden]) { display:inline-flex; align-items:center; gap:5px; font-size:13px; margin:0; }
     #vb-tools input, #vb-consent input { margin:0; }
-    #vb-query { min-width:0; max-width:100%; width:190px; font-size:13px; padding:7px; }
     #vb-validation { padding:0; margin:0; border:0; border-radius:0; background:var(--ui-background); }
     #vb-validation > summary { cursor:pointer; }
     #vb-validation > summary::before { content:"▸"; color:var(--ui-primary); }
     #vb-validation[open] > summary::before { content:"▾"; }
-    #vb-stats { margin-left:auto; font-size:12px; font-variant-numeric:tabular-nums; color:var(--ui-muted); }
     #vb-results { max-height:185px; overflow:auto; padding:0 12px; border-bottom:1px solid var(--ui-border); }
     #vb-results > * { display:block; width:100%; text-align:left; padding:7px; margin:5px 0; overflow-wrap:anywhere; white-space:normal; font-size:13px; }
     #vb-results [data-level=error] { border-left:4px solid var(--ui-danger,#df5454); }
@@ -208,6 +198,72 @@
     #vb-standard-view summary { cursor:pointer; }
     #vb-standard-view pre { white-space:pre-wrap; overflow-wrap:anywhere; }
     #vb-standard-error, #canvas-edit-error { color:var(--ui-danger); }
+    #visual-builder .vb-bar { padding:9px 12px; gap:8px; }
+    #vb-identity { flex:1 1 180px; }
+    #vb-title { font-size:17px; }
+    #vb-dirty { display:inline-block; margin:0 0 0 8px; padding:2px 7px; border-radius:12px; color:var(--ui-primary); background:var(--ui-accent-surface); font-size:12px; }
+    #vb-dirty[hidden] { display:none; }
+    #vb-dirty[data-state=unsaved] { color:var(--ui-warning); }
+    #vb-dirty[data-state=approved] { color:var(--ui-success); }
+    #visual-builder :is(.vb-bar,.vb-toolbar) button:not([hidden]) { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:32px; padding:6px 9px; border-radius:7px; }
+    #visual-builder :is(.vb-bar,.vb-toolbar) button svg { flex:none; pointer-events:none; }
+    #visual-builder :is(.vb-bar,.vb-toolbar) button:has(>svg:only-child)[aria-label] { padding:6px; }
+    #visual-builder .vb-pop { position:fixed; inset:auto; margin:0; padding:6px; min-width:204px; max-height:calc(100dvh - 16px); overflow:auto; background:var(--ui-surface); color:var(--ui-text); border:1px solid var(--ui-border); border-radius:10px; box-shadow:0 10px 30px #07112044; }
+    #visual-builder .vb-pop button:not([hidden]), #visual-builder .vb-pop label { display:flex; justify-content:flex-start; width:100%; gap:8px; padding:9px 12px; border:0; margin:0; color:var(--ui-text); font-size:13px; background:transparent; cursor:pointer; }
+    #visual-builder .vb-pop :is(button:enabled:hover,button[aria-pressed=true],label:hover) { background:var(--ui-accent-surface); }
+    .vb-pop input { margin:0; }
+    .vb-toolbar, #vb-tools:not([hidden]), #vb-author:not([hidden]), .vb-zoom { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
+    .vb-toolbar { padding:7px 12px; border-bottom:1px solid var(--ui-border); }
+    .vb-zoom { margin-left:auto; gap:2px; }
+    #vb-query { font-size:13px; min-width:0; width:clamp(120px,14vw,215px); min-height:32px; height:32px; margin:0; padding:5px 9px; }
+    #vb-tools { min-width:0; }
+    #vb-tools:has(#vb-query:placeholder-shown) :is(#vb-prev,#vb-next), #vb-matches:empty, #vb-selected:empty { display:none; }
+    #vb-add { margin-right:6px; }
+    #vb-insert-menu #vb-insert-options button { border-color:transparent; color:var(--ui-text); background:transparent; }
+    #vb-insert-menu #vb-insert-options button:is(:hover,:focus-visible) { background:var(--ui-accent-surface); }
+    #vb-notices > :is(#vb-result,#vb-recovery-error,#vb-instruction):not(:empty) { display:inline-block; padding:6px 12px; font-size:13px; }
+    #vb-notices > :empty, #vb-notices:has(#vb-cancel-link[hidden]) #vb-instruction { display:none; }
+    #vb-connect:not([hidden]) { border-top:1px solid var(--ui-border); padding-top:4px; }
+    #vb-validation > summary { gap:10px; padding:7px 12px; }
+    #vb-validation[data-state=validated] strong { color:var(--ui-success); }
+    #vb-validation[data-state=error] strong { color:var(--ui-danger); }
+    #vb-validation[data-state=warning] strong { color:var(--ui-warning); }
+    #vb-guidance { color:var(--ui-muted); font-size:13px; padding:0 12px; }
+    #vb-guidance:empty { display:none; }
+    #vb-stats { margin-left:auto; color:var(--ui-muted); font-size:12px; }
+    #vb-library h3, #vb-properties h3 { padding-bottom:10px; border-bottom:1px solid var(--ui-border); }
+    #vb-library #vb-new { width:100%; margin:0 0 10px; }
+    #vb-summary { margin-bottom:10px; font-size:13px; color:var(--ui-primary); }
+    #vb-summary p:empty { display:none; }
+    #vb-library input, #vb-library select { margin:0 0 8px; width:100%; font-size:13px; }
+    #vb-records .vb-record > strong { display:block; }
+    #vb-records .vb-record > small { font-size:12px; }
+    #vb-records .vb-record[data-kind=approved] > small { color:var(--ui-success); }
+    #vb-records .vb-record[data-kind=draft] > small { color:var(--ui-primary); }
+    #vb-properties .vb-arms { display:flex; flex-wrap:wrap; margin:8px 0; }
+    #vb-properties .vb-arms button { flex:1; min-width:104px; padding:7px 4px; }
+    #vb-properties .vb-arms button:first-child { color:var(--ui-success); }
+    #vb-properties .vb-advanced { margin:12px 0; border-block:1px solid var(--ui-border); padding:10px 0; }
+    #vb-properties .vb-advanced > summary { color:var(--ui-text); font-weight:600; }
+    #visual-builder .vb-insert[data-arm=TRUE] { background:#91e5cd; color:#102e37; border-color:#5ec7ad; }
+    #visual-builder .vb-insert[data-arm=FALSE] { background:#a8c9ff; color:#172743; border-color:#76acf9; }
+    #visual-builder .vb-insert[data-arm]:hover { outline:3px solid var(--ui-link); }
+    #visual-builder .vb-foot { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--ui-muted); padding:6px 12px; }
+    #canvas-editor #visual-builder #vb-more { display:none; }
+    @media(min-width:1101px) {
+      #visual-builder:not([hidden]) { display:flex; flex-direction:column; height:calc(100dvh - 92px); min-height:630px; }
+      #visual-builder.vb-full:not([hidden]) { height:100dvh; }
+      #visual-builder .vb-grid { flex:1; height:auto; min-height:270px; }
+      #vb-library, #vb-properties { overscroll-behavior:contain; scrollbar-gutter:stable; }
+      #canvas-editor #visual-builder:not([hidden]) { height:calc(88dvh - 100px); }
+    }
+    @media(max-width:760px) {
+      #visual-builder .vb-bar,.vb-toolbar { padding:7px; gap:5px; }
+      #vb-identity { flex-basis:calc(100% - 55px); }
+      #visual-builder .vb-bar button:not([aria-label]) svg, #vb-stats { display:none; }
+      #vb-tools { order:5; }
+      #vb-tools #vb-query { width:125px; }
+    }
   </style>
   <dialog class="editor-switch" id="vb-standard-view" aria-labelledby="vb-standard-heading">
     <div class="switch-bar">
@@ -222,20 +278,26 @@
     <button type="button" class="secondary" id="vb-add-check">Add URL check</button>
   </dialog>
   <div class="vb-bar">
+    <button id="vb-toggle" type="button" class="secondary" aria-label="Library" title="Library" aria-controls="vb-library" aria-expanded="true"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3ZM9 4v16"/></svg></button>
+    <div id="vb-identity"><strong id="vb-title">Test canvas</strong><span id="vb-dirty" hidden>Unsaved draft</span><small id="vb-context"></small></div>
     <button id="vb-new" type="button">New Test</button>
-    <button class="secondary" id="vb-toggle" aria-controls="vb-library" aria-expanded="true">Library</button>
-    <div id="vb-identity"><strong id="vb-title">Test canvas</strong><small id="vb-context"></small></div>
-    <button class="secondary" id="vb-standard" type="button" hidden>Standard editor</button>
-    <button id="vb-verify" hidden>Verify</button>
+    <div id="vb-lifecycle" hidden>
+      <button id="vb-save" type="button" class="secondary"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h13l4 4v14H3V3h1m3 0v6h9V3M7 21v-8h10v8"/></svg>Save draft</button>
+    </div>
+    <button id="vb-verify" type="button" class="secondary" hidden><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v16l14-8Z"/></svg>Verify</button>
+    <button id="vb-validate" type="button" class="secondary" hidden><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>Validate</button>
+    <button id="vb-approve" type="button" disabled hidden><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM8 11l3 3 5-5"/></svg>Approve</button>
     <button id="vb-run-saved" type="button" hidden>Run saved revision</button>
-    <button class="secondary" id="vb-details" hidden>Test details</button>
-    <button class="secondary" id="vb-layout">Auto layout</button>
-    <button class="secondary" id="vb-fit">Fit view</button>
-    <button class="secondary" id="vb-out" aria-label="Zoom out">−</button>
-    <span id="vb-scale">100%</span>
-    <button class="secondary" id="vb-in" aria-label="Zoom in">+</button>
-    <button class="secondary" id="vb-clear">Clear canvas</button>
-    <button class="secondary" id="vb-full" aria-pressed="false">Full screen</button>
+    <button id="vb-more" class="secondary" type="button" aria-label="More actions" title="More actions" popovertarget="vb-actions">•••</button>
+    <div id="vb-actions" class="vb-pop" popover aria-label="Test actions">
+      <button class="secondary" id="vb-details" hidden>Test details</button>
+      <button class="secondary" id="vb-standard" type="button" hidden>Standard editor</button>
+      <div id="vb-draft-actions" hidden>
+        <button id="vb-copy" class="secondary">Save as new</button>
+        <button id="vb-discard" class="secondary">Discard changes</button>
+      </div>
+      <button class="secondary" id="vb-clear">Clear canvas</button>
+    </div>
   </div>
   <dialog id="vb-inspection" aria-label="Approved revision">
     <h3>Approved revision · read only</h3><pre id="vb-definition"></pre>
@@ -262,66 +324,70 @@
       </div>
     </form>
   </dialog>
-  <div id="vb-author" hidden>
-    <strong id="vb-insertion">Add at end</strong>
-    <div id="vb-palette" role="group" aria-label="Add a node"></div>
-    <dialog id="vb-insert-menu" aria-labelledby="vb-insert-label" aria-describedby="vb-insert-position">
-      <strong id="vb-insert-label"></strong>
-      <small id="vb-insert-position"></small>
-      <div id="vb-insert-options"></div>
-      <button class="secondary" id="vb-insert-dismiss" type="button">Cancel</button>
-    </dialog>
-    <span id="vb-dirty">Unsaved draft</span>
-    <button class="secondary" id="vb-undo" title="Undo (Ctrl+Z)">Undo</button>
-    <button class="secondary" id="vb-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
-    <button class="secondary" id="vb-paste" title="Paste node (Ctrl+V)">Paste</button>
+  <div class="vb-toolbar" role="group" aria-label="Canvas tools">
+    <div id="vb-author" hidden>
+      <button id="vb-add" type="button" aria-label="Add Step" aria-haspopup="dialog" aria-expanded="false">＋ Add Step ▾</button>
+      <button id="vb-undo" type="button" class="secondary" aria-label="Undo" title="Undo"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5-6 6 6 6M3 11h11q7 0 7 8"/></svg></button>
+      <button id="vb-redo" type="button" class="secondary" aria-label="Redo" title="Redo"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 6 6-6 6m6-6H10q-7 0-7 8"/></svg></button>
+    </div>
+    <div id="vb-tools" hidden>
+      <input type="search" id="vb-query" aria-label="Find nodes" placeholder="Find nodes">
+      <button id="vb-prev" class="secondary" aria-label="Previous match">↑</button>
+      <button id="vb-next" class="secondary" aria-label="Next match">↓</button>
+      <span id="vb-matches" role="status"></span>
+      <span id="vb-selected" role="status"></span>
+    </div>
+    <div class="vb-zoom">
+      <button class="secondary" id="vb-out" aria-label="Zoom out">−</button>
+      <span id="vb-scale">100%</span>
+      <button class="secondary" id="vb-in" aria-label="Zoom in">+</button>
+    </div>
+    <button id="vb-layout" type="button" class="secondary" aria-label="Auto layout" title="Auto layout"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v5H9ZM3 16h6v5H3Zm12 0h6v5h-6ZM12 8v4H6v4m6-4h6v4"/></svg></button>
+    <button id="vb-fit" type="button" class="secondary" aria-label="Fit view" title="Fit view"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6m5-7h8v8H8Z"/></svg></button>
+    <button id="vb-full" type="button" class="secondary" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+    <button type="button" id="vb-view" aria-label="View" class="secondary" popovertarget="vb-view-options" hidden>View ▾</button>
+    <div id="vb-view-options" class="vb-pop" popover aria-label="Canvas options">
+      <button id="vb-multi" class="secondary" aria-pressed="false" title="Select authored nodes, then use arrow keys or drag">Select multiple</button>
+      <button class="secondary" id="vb-paste" title="Paste node (Ctrl+V)">Paste</button>
+      <label><input id="vb-map-toggle" type="checkbox">Minimap</label>
+      <label><input id="vb-advice" type="checkbox" checked>Step suggestions</label>
+    <div id="vb-connect" hidden>
+      <label><input type="checkbox" id="vb-detached">Add unconnected</label>
+      <label><input type="checkbox" id="vb-suggest" checked>Suggest connections</label>
+      <label><input type="checkbox" id="vb-group">Group by page</label>
+      </div>
+    </div>
   </div>
-  <div id="vb-lifecycle" hidden>
-    <button id="vb-save">Save draft</button>
-    <button id="vb-copy" class="secondary">Save as new</button>
-    <button id="vb-discard" class="secondary">Discard changes</button>
-    <button id="vb-validate" class="secondary">Validate</button>
-    <button id="vb-approve" disabled>Approve</button>
-    <span id="vb-guidance"></span>
+  <dialog id="vb-insert-menu" aria-labelledby="vb-insert-label" aria-describedby="vb-insert-position">
+    <strong id="vb-insert-label"></strong>
+    <small id="vb-insert-position"></small>
+    <div id="vb-insert-options"></div>
+    <button class="secondary" id="vb-insert-dismiss" type="button">Cancel</button>
+  </dialog>
+  <div id="vb-notices">
     <span id="vb-result" role="status"></span>
-  </div>
   <div id="vb-recovery-error" role="alert"></div>
-  <div id="vb-connect" hidden>
-    <label><input type="checkbox" id="vb-detached">Add unconnected</label>
-    <label><input type="checkbox" id="vb-suggest" checked>Suggest connections</label>
-    <label><input type="checkbox" id="vb-group">Group by page</label>
     <span id="vb-instruction" role="status"></span>
     <button class="secondary" id="vb-cancel-link" hidden>Cancel connection</button>
   </div>
-  <div id="vb-tools" hidden>
-    <input type="search" id="vb-query" aria-label="Find nodes" placeholder="Find nodes or pages">
-    <button id="vb-prev" class="secondary" aria-label="Previous match">↑</button>
-    <button id="vb-next" class="secondary" aria-label="Next match">↓</button>
-    <span id="vb-matches" role="status"></span>
-    <button id="vb-multi" class="secondary" aria-pressed="false" title="Select authored nodes, then use arrow keys or drag">Select multiple</button>
-    <span id="vb-selected" role="status"></span>
-    <label><input id="vb-map-toggle" type="checkbox">Minimap</label>
-    <label><input id="vb-advice" type="checkbox" checked>Step suggestions</label>
-    <span id="vb-stats"></span>
-  </div>
   <details id="vb-validation" hidden>
-    <summary><strong>Validation</strong><span id="vb-counts"></span><span id="vb-reason"></span></summary>
+    <summary><strong id="vb-check-state">Not validated</strong><span id="vb-counts"></span><span id="vb-reason"></span><span id="vb-stats"></span></summary>
+    <p id="vb-guidance"></p>
     <div id="vb-filters" role="group" aria-label="Validation filters">
       <button class="secondary" data-level="all" aria-pressed="true">All issues</button>
       <button class="secondary" data-level="error" aria-pressed="false">Errors</button>
       <button class="secondary" data-level="warning" aria-pressed="false">Warnings</button>
       <button class="secondary" data-level="info" aria-pressed="false">Information</button>
-      <button id="vb-check" class="secondary">Validate test</button>
       <label id="vb-consent" hidden><input type="checkbox" id="vb-ack">I reviewed these warnings</label>
     </div>
     <div id="vb-results"></div>
   </details>
   <div class="vb-grid">
     <aside id="vb-library" aria-label="Suite library">
+      <h3>Suite library</h3>
       <div id="vb-summary" hidden></div>
       <div id="vb-ideas"></div>
       <div id="vb-candidates"></div>
-      <h3>Suite library</h3>
       <input type="search" id="vb-search" aria-label="Search suite library" placeholder="Search by name or URL">
       <select id="vb-filter" aria-label="Library status">
         <option value="">All statuses</option><option>Incomplete</option><option>Saved draft</option><option>Approved</option>
@@ -329,8 +395,8 @@
       <button id="vb-refresh" class="secondary">Refresh library</button>
       <div id="vb-recoveries"></div>
       <div id="vb-records"></div>
-      <p class="muted">Graphical tests, including IF branches, run as whole tests. Only saved flows and compatible components can be inserted as reusable flows.</p>
       <div id="vb-options"></div>
+      <p class="muted">Graphical tests, including IF branches, run as whole tests. Only saved flows and compatible components can be inserted as reusable flows.</p>
     </aside>
     <div id="vb-canvas" tabindex="0" role="region" aria-label="Test canvas" aria-describedby="vb-help">
       <div id="vb-empty"><h3>Build a path</h3><p class="muted" id="vb-prompt"></p></div>

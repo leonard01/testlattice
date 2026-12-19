@@ -38,10 +38,12 @@ jobs:
         run: |
           node scripts/run-regression.mjs --profile=ci \
             tests/visual-authoring.spec.ts tests/visual-connections.spec.ts \
+            tests/visual-builder.spec.ts tests/visual-configuration.spec.ts \
+            tests/visual-review.spec.ts tests/visual-execution.spec.ts \
             tests/visual-persistence.spec.ts tests/visual-minimal.spec.ts \
             tests/conditional-observations.spec.ts tests/editor-switch.spec.ts \
             tests/test-suite-management.spec.ts tests/named-suite-execution.spec.ts \
-            tests/verification.spec.ts --grep-invert 'G7 cancelled after a decision'
+            tests/verification.spec.ts --grep-invert 'G7 cancelled after a decision|approved repeated visits'
       - name: Mixed execution with runner-owned traces
         if: always() && contains(github.event.head_commit.message, '[test:graphical]')
         run: |

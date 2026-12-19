@@ -143,14 +143,15 @@ function initTools() {
   const full = enabled => {
     builder.classList.toggle("vb-full",enabled);
     vb("full").setAttribute("aria-pressed",String(enabled));
-    vb("full").textContent = enabled ? "Exit full screen" : "Full screen";
+    vb("full").title = enabled ? "Exit full screen" : "Full screen";
+    vb("full").setAttribute("aria-label",vb("full").title);
     vb("full").focus({preventScroll:true});
     if (!enabled) builder.scrollIntoView({block:"nearest"});
     paintMap();
   };
   vb("full").onclick = () => full(!builder.classList.contains("vb-full"));
   document.addEventListener("keydown",event => {
-    if (event.key === "Escape" && builder.classList.contains("vb-full") && !document.querySelector("dialog[open]")) {
+    if (event.key === "Escape" && builder.classList.contains("vb-full") && !document.querySelector("dialog[open], :popover-open")) {
       event.preventDefault();
       full(false);
     }

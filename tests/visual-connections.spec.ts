@@ -1,3 +1,4 @@
+import {builderCommand, openAdvanced} from "./graphical-controls.js";
 import { expect, test } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,10 +14,10 @@ test("wire and group a graphical draft through its visible controls", async ({ p
   const builder = page.locator("#visual-builder"), cards = builder.locator(".vb-node");
   const panel = builder.locator("#vb-properties"), path = builder.locator("#vb-path");
   const control = (name: string) => builder.getByRole("button", { name, exact: true });
-  const click = (name: string) => control(name).click();
+  const click = (name: string) => builderCommand(builder,name);
   const field = (name: string) => builder.getByLabel(name, { exact: true });
   const card = (name: string) => cards.filter({ has: page.locator("strong", { hasText: name }) }).first();
-  const name = (label: string) => field("Node name").fill(label);
+  const name = async (label: string) => { await openAdvanced(builder); await field("Node name").fill(label); };
   const edges = builder.locator("#vb-edges path[data-from]");
   const proposals = builder.locator("#vb-proposals path");
   const connections = () => edges.evaluateAll(paths => paths.map(el => [el.getAttribute("data-from"), el.getAttribute("data-to")]));
@@ -66,8 +67,10 @@ test("wire and group a graphical draft through its visible controls", async ({ p
       await expect(card("Check catalog").locator("span")).toHaveText("Verification");
       await expect(proposals).toHaveCount(1);
       await expect(builder.locator("#vb-candidates")).toContainText("Start → Browse catalog");
+      await click("View");
       await field("Suggest connections").uncheck();
       await expect(proposals).toHaveCount(0);
+      await click("View");
       await field("Suggest connections").check();
       await click("Dismiss");
       await click("Auto layout");
@@ -96,6 +99,7 @@ test("wire and group a graphical draft through its visible controls", async ({ p
       await field("Expected text").fill("Catalog opened");
       await expect(panel.locator("#vb-problem")).toBeHidden();
       await card("Browse catalog").click();
+      await openAdvanced(builder);
       await click("Wait for next step after step 1");
       await field("Maximum wait after step 1").selectOption("3000");
       await click("Select outgoing arrow");
@@ -155,6 +159,7 @@ test("wire and group a graphical draft through its visible controls", async ({ p
       await click("Auto layout");
       expect(await connections()).toEqual(before);
       const groups = builder.locator('[data-kind="Page visit"]');
+      await click("View");
       await field("Group by page").check();
       await expect(groups.locator("strong")).toHaveText([home, catalog, home]);
       await expect(groups.locator("small")).toHaveText(["2 steps · expanded", "2 steps · expanded", "1 step · expanded"]);
@@ -165,6 +170,7 @@ test("wire and group a graphical draft through its visible controls", async ({ p
       await expect(edges).toHaveCount(before.length - 1);
       await click("Expand visit");
       await expect(card("Back to setup")).toBeVisible();
+      await click("View");
       await field("Group by page").uncheck();
       expect(await connections()).toEqual(before);
       await card("Follow catalog link").click();
@@ -179,12 +185,14 @@ test("wire and group a graphical draft through its visible controls", async ({ p
       const before = await connections();
       await click("Expand flow");
       expect(await connections()).toEqual(before);
+      await click("View");
       await field("Group by page").check();
       const groups = builder.locator('[data-kind="Page visit"]');
       await expect(groups.locator("strong")).toHaveText([home, catalog, home, catalog]);
       await click("Collapse flow");
       await expect(groups.locator("strong")).toHaveText([home, catalog, home, catalog]);
       await expect(groups.last()).toContainText("1 step");
+      await click("View");
       await field("Group by page").uncheck();
       expect(await connections()).toEqual(before);
       await card("Check catalog").click();

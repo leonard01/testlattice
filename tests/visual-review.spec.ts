@@ -1,3 +1,4 @@
+import {builderCommand} from "./graphical-controls.js";
 import {test,expect,type Page} from "@playwright/test";
 import {mkdtemp,rm} from "node:fs/promises";
 import {join} from "node:path";
@@ -9,7 +10,7 @@ import {authorJourney,button,listen} from "./visual-fixture.js";
 function ui(page:Page) {
   const builder = page.locator("#visual-builder");
   const control = (name:string)=>builder.getByRole("button",{name,exact:true});
-  const click = (name:string)=>control(name).click();
+  const click = (name: string) => builderCommand(builder,name);
   const field = (name:string)=>builder.getByLabel(name,{exact:true});
   const card = (title:string)=>builder.locator(".vb-node").filter({has:page.locator("strong",{hasText:title})}).first();
   const create = async (home:string)=>{
@@ -54,6 +55,7 @@ test("3E-T01/02/04–07/09/12 reveal hidden issues and matches, move nodes and c
     await expect(results).toContainText("No test or site interaction");
     await expect(results.locator("[data-level=error]")).toHaveCount(0);
     await click("Errors");
+    await click("View");
     await field("Group by page").check();
     await builder.locator(".vb-node[data-kind='Page visit']").filter({hasText:"Visit 2"}).click();
     await click("Collapse visit");
@@ -65,6 +67,7 @@ test("3E-T01/02/04–07/09/12 reveal hidden issues and matches, move nodes and c
     await field("Expected URL").fill("/catalog");
     await expect(builder.locator("#vb-counts")).toContainText("0 errors");
     await expect(field("Expected URL")).toBeFocused();
+    await click("View");
     await field("Group by page").uncheck();
     await card("Browse packages").click();
     await click("Collapse flow");
@@ -102,6 +105,7 @@ test("3E-T01/02/04–07/09/12 reveal hidden issues and matches, move nodes and c
     await click("Auto layout");
     expect(await links()).toEqual(original);
     await click("Select multiple");
+    await click("View");
     await field("Minimap").check();
     await click("Full screen");
     await expect(builder).toHaveClass(/vb-full/);
@@ -111,6 +115,7 @@ test("3E-T01/02/04–07/09/12 reveal hidden issues and matches, move nodes and c
     expect(await world.getAttribute("style")).not.toBe(prior);
     await page.keyboard.press("Escape");
     await expect(builder).not.toHaveClass(/vb-full/);
+    await click("View");
     await field("Minimap").uncheck();
     await expect(builder.locator("#vb-map")).toBeHidden();
     await click("Add page transition");
@@ -122,9 +127,10 @@ test("3E-T01/02/04–07/09/12 reveal hidden issues and matches, move nodes and c
     await builder.locator("#vb-ideas section").filter({hasText:"Confirm the destination"}).getByRole("button",{name:"Dismiss idea"}).click();
     await click("Auto layout");
     await expect(builder.locator("#vb-ideas")).not.toContainText("Confirm the destination");
+    await click("View");
     await field("Step suggestions").uncheck();
     await expect(builder.locator("#vb-ideas")).toBeEmpty();
-    await click("Validate test");
+    await click("Validate");
     await expect(builder.locator("#vb-stats")).toContainText("6 canonical steps · 2 verifications · 2 pages · 3 visits");
     await page.getByLabel("Appearance",{exact:true}).selectOption("light");
     await page.setViewportSize({width:390,height:844});

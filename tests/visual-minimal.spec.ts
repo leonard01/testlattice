@@ -1,3 +1,4 @@
+import {builderCommand} from "./graphical-controls.js";
 import {test,expect,type Page} from "@playwright/test";
 import {createServer} from "node:http";
 import {readFile,mkdtemp,rm} from "node:fs/promises";
@@ -9,7 +10,7 @@ import {createReviewServer} from "../src/review-server.js";
 import {button,listen} from "./visual-fixture.js";
 
 async function createDraft(page:Page,app:string,home:string,eligible:number){
-  const click=(name:string)=>button(page,name).click();
+  const click=(name:string)=>builderCommand(page,name);
   const field=(name:string)=>page.getByLabel(name,{exact:true});
   const builder=page.locator("#visual-builder");
   const prop=(name:string)=>builder.getByLabel(name,{exact:true});
@@ -76,6 +77,67 @@ for(const eligible of [0,2]) test("Begin test with "+eligible+" eligible pages s
     const {graph}=await operation("Open draft","open");
     expect(graph.page).toBe(home+"catalog");
     expect(graph.blocks[0]).toMatchObject({page:home,expected:"Welcome"});
+  } finally {server.close();site.close();await rm(root,{recursive:true,force:true});}
+});
+
+test("Compact builder saves, verifies, validates and runs an exact heading in both themes",async({page,browser})=>{
+  const root=await mkdtemp(join(tmpdir(),"builder-header-"));
+  const server=await createReviewServer(root,browser);
+  const site=createServer((_req,res)=>{res.setHeader("Content-Type","text/html");res.end("<h1>Welcome</h1>");});
+  try {
+    await page.setViewportSize({width:1500,height:1050});
+    const app=await listen(server),home=await listen(site)+"/";
+    const {builder,click,prop,operation}=await createDraft(page,app,home,1);
+    const state=builder.locator("#vb-check-state");
+    const bar=builder.locator(".vb-bar"),tools=builder.locator(".vb-toolbar");
+    await expect(state).toHaveText("Not validated");
+    await expect(builder.getByRole("button",{name:/^Validate/})).toHaveCount(1);
+    await expect(builder.locator("#vb-approve")).toBeDisabled();
+    for (const theme of ["dark","light"]) {
+      await page.locator("#appearance").selectOption(theme);
+      await expect(page.locator("html")).toHaveAttribute("data-theme",theme);
+      await click("Library");
+      await expect(builder.locator("#vb-library")).toBeHidden();
+      await click("Library");
+      await expect(builder.locator("#vb-library")).toBeVisible();
+      await button(page,"Add Step").press("Enter");
+      const picker=builder.locator("#vb-insert-menu");
+      await expect(picker.locator("#vb-insert-options button")).toHaveText(["Action","Verification","Reusable flow","Page transition","IF condition"]);
+      await page.keyboard.press("Escape");
+      await expect(picker).toBeHidden();
+      await expect(button(page,"Add Step")).toBeFocused();
+      expect((await bar.boundingBox())!.height+(await tools.boundingBox())!.height).toBeLessThan(135);
+      await click("Zoom in");
+      await expect(builder.locator("#vb-scale")).toHaveText("120%");
+      await click("Fit view");
+      await click("Auto layout");
+    }
+    await click("Add verification");
+    await prop("Expected text").fill("Welcome");
+    await operation("Save draft","save");
+    await expect(state).toHaveText("Not validated");
+    await expect(builder.locator("#vb-counts")).toContainText("0 errors");
+    await click("Verify");
+    await page.locator(".verify-panel").getByLabel("Verification scope").selectOption("entire");
+    await click("Review scope");
+    await click("Confirm and verify");
+    await expect(page.locator(".verify-status")).toContainText("Verification · scope passed",{timeout:15000});
+    await click("Close results");
+    await operation("Validate","validate");
+    await expect(state).toHaveText("Validated");
+    await prop("Expected text").fill("Changed");
+    await expect(state).toHaveText("Not validated");
+    await expect(builder.locator("#vb-approve")).toBeDisabled();
+    await click("Undo");
+    await expect(prop("Expected text")).toHaveValue("Welcome");
+    await operation("Validate","validate");
+    page.once("dialog",d=>d.accept());
+    const {record}=await operation("Approve","approve");
+    expect(record.version).toBe(1);
+    await expect(builder.locator("#vb-approve")).toBeHidden();
+    await click("Run saved revision");
+    await click("Run this revision");
+    await expect(page.locator(".execution-view [role=status]")).toContainText("passed",{timeout:15000});
   } finally {server.close();site.close();await rm(root,{recursive:true,force:true});}
 });
 

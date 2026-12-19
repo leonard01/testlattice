@@ -1,3 +1,4 @@
+import {builderCommand} from "./graphical-controls.js";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdtemp, rm, readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,7 +13,7 @@ test.use({actionTimeout: 7000});
 
 function controls(page:Page) {
   const builder = page.locator("#visual-builder");
-  const click = (name:string) => builder.getByRole("button",{name,exact:true}).click();
+  const click = (name: string) => builderCommand(builder,name);
   const field = (name:string) => builder.getByLabel(name,{exact:true});
   const accept = (value?:string) => page.once("dialog",d=>d.accept(value));
   const result = builder.locator("#vb-result");

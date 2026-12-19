@@ -1,3 +1,4 @@
+import {builderCommand, openAdvanced} from "./graphical-controls.js";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
@@ -20,7 +21,7 @@ test("author a graphical path without saved assets and preserve editing boundari
   const root = await mkdtemp(join(tmpdir(), "visual-authoring-"));
   const site = createMultiPageFixture(), review = await createReviewServer(root, browser);
   const builder = page.locator("#visual-builder");
-  const click = (name: string) => builder.getByRole("button", { name, exact: true }).click();
+  const click = (name: string) => builderCommand(builder,name);
   const nodes = builder.locator(".vb-node");
   const captions = nodes.locator("strong");
   const countEdges = (n: number) => expect(builder.locator("#vb-edges path")).toHaveCount(n);
@@ -60,20 +61,26 @@ test("author a graphical path without saved assets and preserve editing boundari
       await expect(nodes.first()).toContainText(home);
       await nodes.first().press("Delete");
       await nodes.last().press("Control+c");
+      await click("View");
       await expect(builder.getByRole("button", { name: "Paste", exact: true })).toBeDisabled();
+      await page.keyboard.press("Escape");
       await expect(nodes).toHaveCount(2);
       await countEdges(1);
     });
 
     await test.step("Add four types and insert between connected nodes", async () => {
       await click("Add action");
+      await openAdvanced(builder);
       await name.fill("Enter project name");
       await click("Add verification");
+      await openAdvanced(builder);
       await name.fill("Check heading");
       await click("Insert before node 2");
       await click("Add reusable flow");
+      await openAdvanced(builder);
       await name.fill("Choose environment");
       await click("Add page transition");
+      await openAdvanced(builder);
       await name.fill("Open catalog");
       await expect(captions).toHaveText(["Begin test", "Enter project name", "Choose environment", "Check heading", "Open catalog", "Complete test"]);
       await countEdges(5);
@@ -81,6 +88,7 @@ test("author a graphical path without saved assets and preserve editing boundari
       await expect(captions.nth(3)).toHaveText("Open catalog");
       await click("Duplicate");
       await expect(captions.nth(4)).toHaveText("Open catalog");
+      await openAdvanced(builder);
       await name.fill("Second transition");
       await expect(captions.nth(3)).toHaveText("Open catalog");
       await click("Undo");
@@ -96,6 +104,7 @@ test("author a graphical path without saved assets and preserve editing boundari
 
     await test.step("Shortcuts do not intercept text editing or share mutable copies", async () => {
       await nodes.nth(1).click();
+      await openAdvanced(builder);
       await name.selectText();
       await name.press("Delete");
       await expect(name).toHaveValue("");

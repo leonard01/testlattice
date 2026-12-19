@@ -170,13 +170,17 @@ function branchProperties(b,panel) {
     return;
   }
   const advanced=conditionEditor(b,panel);
+  advanced.className="vb-advanced";
+  advanced.open=panel.dataset.advanced===b.key;
   const closed = closedVisits.has(b.key);
   panel.append(make("h4","IF "+b.key+" → Join "+b.join),button(closed?"Expand branches":"Collapse branches",()=>{
     remember();
     if (closed) closedVisits.delete(b.key); else closedVisits.add(b.key);
     draw(true);
   }));
-  for (const edge of graph.outgoing.get(b.key)) panel.append(insertionButton("Insert on "+edge.arm,edge));
+  const insertions = make("div",null,"vb-arms");
+  for (const edge of graph.outgoing.get(b.key)) insertions.append(insertionButton("Insert on "+edge.arm,edge));
+  panel.append(insertions);
   panel.append(advanced);
   panel.append(button("Delete IF and branches",()=>deleteConditional(b)));
 }

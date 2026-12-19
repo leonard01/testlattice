@@ -1,3 +1,4 @@
+import {builderCommand, openAdvanced} from "./graphical-controls.js";
 import {test,expect} from "@playwright/test";
 import {mkdtemp,readFile,writeFile,rm} from "node:fs/promises";
 import {join} from "node:path";
@@ -17,7 +18,7 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
   const app=await listen(server), home=await listen(site)+"/";
   const b=(name:string)=>button(page,name), f=(name:string)=>page.getByLabel(name,{exact:true});
   const builder=page.locator("#visual-builder");
-  const click=(name:string)=>builder.getByRole("button",{name,exact:true}).click();
+  const click = (name: string) => builderCommand(builder,name);
   const prop=(name:string)=>builder.getByLabel(name,{exact:true});
   const select=(name:string,value:string|{label:string})=>prop(name).selectOption(value);
   const get=async(path:string)=>(await request.get(app+"/api/"+path)).json();
@@ -111,6 +112,7 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
     await card(1).click();
     await leaf("","checked","In stock");
     await arm(1,"TRUE"); await action("Reserve item");
+    await openAdvanced(builder);
     await prop("Node name").fill("Stock branch");
     await click("Delete node");
     await expect(card(3)).toHaveCount(0);

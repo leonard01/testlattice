@@ -19,7 +19,7 @@ function updateTools() {
   vb("undo").disabled = !history.canUndo;
   vb("redo").disabled = !history.canRedo;
   vb("paste").disabled = !clipboard || hasBranches();
-  vb("insertion").textContent = placement() ? "Add at end" : "Add unconnected";
+  vb("add").title = placement() ? "Add at end" : "Add unconnected";
 }
 
 function remember(before = snapshot()) {
@@ -171,10 +171,27 @@ function addNode(kind,edge) {
 
 const nodeTypes = [...palette,"IF"];
 const addLabel = kind => "Add " + (kind === "IF" ? kind : kind.toLowerCase());
-for (const kind of nodeTypes) {
-  const add = button("+ " + kind, () => addNode(kind));
-  add.setAttribute("aria-label",addLabel(kind));
-  vb("palette").append(add);
+vb("add").onclick = () => showInsertion(vb("add"));
+
+// Native popovers provide light dismissal, focus return and Escape.
+for (const trigger of [vb("more"),vb("view")]) {
+  const panel = trigger.popoverTargetElement;
+  panel.addEventListener("toggle", () => {
+    if (!panel.matches(":popover-open")) return;
+    placeMenu(trigger,panel,true);
+    panel.querySelector("button:not([hidden]):enabled, input:enabled")?.focus({preventScroll:true});
+  });
+  panel.addEventListener("click", event => {
+    if (event.target.closest("button")) panel.hidePopover();
+  },true);
+  panel.addEventListener("change", () => panel.hidePopover());
+}
+function placeMenu(trigger,panel,right=false) {
+  const rect = trigger.getBoundingClientRect();
+  const x = Math.min(right ? rect.right-panel.offsetWidth : rect.left,innerWidth-panel.offsetWidth-8);
+  const y = rect.bottom+6+panel.offsetHeight<=innerHeight-8 ? rect.bottom+6 : rect.top-panel.offsetHeight-6;
+  panel.style.left = Math.max(8,x)+"px";
+  panel.style.top = Math.max(8,y)+"px";
 }
 
 // Keep the exact edge local to the open dialog. Two empty arms share a
@@ -204,19 +221,19 @@ insertionMenu.onkeydown = event => {
 };
 
 function showInsertion(trigger,connection) {
-  const edge = links.find(e=>e.from===connection.from && e.to===connection.to && e.arm===connection.arm);
-  if (!draft || !edge || grouping) return status("Choose a current connection in the ungrouped graph.",true);
-  const scope = [...(graph.ancestors?.get(edge.from) ?? [])];
-  if (edge.arm) scope.push({id:edge.from,arm:edge.arm});
+  const edge = connection && links.find(e=>e.from===connection.from && e.to===connection.to && e.arm===connection.arm);
+  if (!draft || (connection && (!edge || grouping))) return status("Choose a current connection in the ungrouped graph.",true);
+  const scope = [...(graph.ancestors?.get(edge?.from) ?? [])];
+  if (edge?.arm) scope.push({id:edge.from,arm:edge.arm});
   const branch = scope.map(s=>s.id+" "+s.arm).join(" / ");
-  vb("insert-label").textContent = branch ? "Insert on "+branch : "Insert node";
-  vb("insert-position").textContent = edgeName(edge);
+  vb("insert-label").textContent = branch ? "Insert on "+branch : edge ? "Insert node" : "Add Step";
+  vb("insert-position").textContent = edge ? edgeName(edge) : placement() ? "At the end of this test" : "Add unconnected";
   const options = vb("insert-options");
   options.replaceChildren();
   const graphAtOpen = links;
   function choose(add) {
     insertionMenu.close();
-    if (links !== graphAtOpen || !links.includes(edge)) return status("Connection changed. Choose it again.",true);
+    if (links !== graphAtOpen || (edge && !links.includes(edge))) return status("Connection changed. Choose it again.",true);
     add();
     if (links !== graphAtOpen) {
       vb("properties").scrollTop = 0;
@@ -224,23 +241,18 @@ function showInsertion(trigger,connection) {
     }
   }
   for (const kind of nodeTypes) {
-    if (kind === "IF" && (!graph.complete || scope.length>=3 || blocks.length>=499)) continue;
+    if (kind === "IF" && (grouping || !graph.complete || (!edge && !placement()) || scope.length>=3 || blocks.length>=499)) continue;
     const option = button(kind==="IF" ? "IF condition" : kind,()=>choose(()=>addNode(kind,edge)));
     option.setAttribute("aria-label",addLabel(kind));
     option.disabled = blocks.length>=500;
     options.append(option);
   }
-  if (clipboard && !hasBranches() && blocks.length<500)
+  if (edge && clipboard && !hasBranches() && blocks.length<500)
     options.append(button("Paste node",()=>choose(()=>insertBlock({...clipboard,key:newKey()},edge.to))));
   trigger.setAttribute("aria-expanded","true");
   insertionMenu.onclose = () => trigger.setAttribute("aria-expanded","false");
   insertionMenu.showModal();
-  const rect = trigger.getBoundingClientRect();
-  const x = Math.min(rect.left,innerWidth-insertionMenu.offsetWidth-8);
-  const y = rect.bottom+6+insertionMenu.offsetHeight<=innerHeight-8 ? rect.bottom+6 :
-    rect.top-insertionMenu.offsetHeight-6;
-  insertionMenu.style.left = Math.max(8,x)+"px";
-  insertionMenu.style.top = Math.max(8,y)+"px";
+  placeMenu(trigger,insertionMenu);
 }
 
 function editBlock(key, changes) {
@@ -547,8 +559,9 @@ function editingControls(node, panel) {
 function properties(node) {
   const panel = vb("properties");
   // Changing an assertion can redraw Properties before the browser dispatches toggle.
-  const advanced = panel.querySelector(".vb-verification-options");
-  if (advanced) panel.dataset.advanced = advanced.open ? panel.dataset.selected : "";
+  const advanced = panel.querySelector(".vb-advanced");
+  if (panel.dataset.selected !== node?.id) delete panel.dataset.advanced;
+  else if (advanced) panel.dataset.advanced = advanced.open ? panel.dataset.selected : "";
   if (panel.dataset.selected !== node?.id) panel.scrollTop = 0;
   panel.dataset.selected = node?.id ?? "";
   panel.replaceChildren(make("h3", "Properties"));
@@ -742,6 +755,11 @@ function draw(layout = false) {
     vb("candidates").replaceChildren();
   }
   vb("connect").hidden = !draft || hasBranches();
+  vb("view").hidden = !draft;
+  vb("draft-actions").hidden = vb("validate").hidden = vb("dirty").hidden = !draft;
+  const newButton = vb("new");
+  if (draft && newButton.parentNode !== vb("actions")) vb("actions").prepend(newButton);
+  if (!draft && newButton.parentNode === vb("actions")) vb("identity").after(newButton);
   vb("verify").hidden = !draft && !(standardCanvas && standardCanvas.data===definition);
   vb("standard").hidden = !!standardCanvas || (!draft && !blocks[0]?.fileId);
   vb("empty").hidden = !!nodes.length;

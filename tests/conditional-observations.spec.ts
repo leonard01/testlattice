@@ -1,3 +1,4 @@
+import {builderCommand} from "./graphical-controls.js";
 import {test,expect} from "@playwright/test";
 import {mkdtemp,rm} from "node:fs/promises";
 import {join} from "node:path";
@@ -70,7 +71,7 @@ test("G5-T17–18 reviewed reusable journey and return transition inside one arm
     await authorJourney(page,home);
     await button(page,"Visual Test Builder (Experimental)").click();
     const builder=page.locator("#visual-builder");
-    const click=(name:string)=>builder.getByRole("button",{name,exact:true}).click();
+    const click = (name: string) => builderCommand(builder,name);
     const field=(name:string)=>builder.getByLabel(name,{exact:true});
     await expect(builder.locator("#vb-options")).toContainText("Browse packages");
     await click("New Test");await field("Test name").fill("Branch journey");

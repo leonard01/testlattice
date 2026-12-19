@@ -132,9 +132,15 @@ function configuration(node, panel) {
     return field;
   }
 
+  const propertiesPanel = panel;
+  const advanced = make("details",null,"vb-advanced");
+  advanced.append(make("summary","Advanced options"));
+  advanced.open = panel.dataset.advanced === id;
+  panel = advanced;
   const name = input("Node name", "description");
   name.maxLength = 200;
   name.placeholder = draftTitle({ ...block, description: "" });
+  panel = propertiesPanel;
   if (node.kind === "Reusable flow") {
     const picker = append(block.view ? "Replace saved flow" : "Saved flow", make("select"));
     picker.id = "vb-source";
@@ -144,19 +150,15 @@ function configuration(node, panel) {
     panel.append(warning);
     populateFlowPicker(picker);
     note("Credential-backed flows are excluded.");
+    panel.append(advanced);
     return;
   }
-  const propertiesPanel=panel;
   if (node.kind==="Verification") {
-    const advanced=make("details");
-    advanced.append(make("summary","Advanced options"));
-    advanced.open=panel.dataset.advanced===id;
-    advanced.className="vb-verification-options";
     if (block.assertion==="find-text") {
+      input("Expected text","expected",true);
       note("Text · Exact · "+(block.region ? "Area "+block.region.alias :
         block.scope==="heading" ? "Visible heading" : block.scope==="page" ? "Visible page text" : "Choose scope")+
         " · "+(block.page || "Choose a page"));
-      input("Expected text","expected",true);
       if (block.scope==="page") panel.append(button("Find text location",()=>openVerification(true,id)));
     } else {
       note([checks[block.assertion] || "Choose an assertion",block.match,block.scope,
@@ -165,6 +167,7 @@ function configuration(node, panel) {
     panel.append(advanced);
     panel=advanced;
   }
+  if (block.page && draftPages().has(block.page)) panel = advanced;
   const resetTarget = { target: undefined, action: undefined, value: undefined, timeoutMs: undefined, waitForNextMs: undefined };
   const page = append(node.kind === "Page transition" ? "Source page" : "Associated page", make("select"));
   pageOptions(page, draft.suiteId, block.page);
@@ -178,6 +181,8 @@ function configuration(node, panel) {
     editBlock(id, { page: page.value || undefined, ...resetTarget, afterKey: undefined,
       ...(current.region && {scope:undefined,region:undefined}) });
   };
+
+  if (node.kind !== "Verification") panel = propertiesPanel;
 
   function savedTarget() {
     const picker = append("Saved element", make("select"));
@@ -210,7 +215,7 @@ function configuration(node, panel) {
       const details = make("details");
       details.append(make("summary", block.target.name + " · rev " + block.target.revision),
         make("p", "Element ID · " + block.target.id), make("p", block.target.page));
-      panel.append(details);
+      advanced.append(details);
       showBuilderCrop(block,panel,catalogues.get(block.page));
       if (block.target.availabilityNote) note(block.target.availabilityNote);
     }
@@ -220,7 +225,9 @@ function configuration(node, panel) {
     savedTarget();
     if (block.target) {
       const actions = Object.fromEntries(block.target.actions.map(item => [item.id, item.label]));
-      choose("Interaction", "action", { "": "Choose interaction", ...actions }, { value: undefined }).disabled = !block.target.actions.length;
+      const interactionField = choose("Interaction", "action", { "": "Choose interaction", ...actions }, { value: undefined });
+      interactionField.disabled = !block.target.actions.length;
+      vb("target")?.parentElement?.after(interactionField.parentElement);
       const option = interaction(block);
       if (option?.needsValue) {
         const field = input("Input value", "value", block.action === "fill");
@@ -246,6 +253,7 @@ function configuration(node, panel) {
           },
           mount(editor, open) { mount.replaceChildren(...(open ? [editor] : [])); },
         });
+        panel = advanced;
         panel.append(timing.wrapper, mount);
         note("Waits are maximums. Discovery observation windows apply only during review. There is no fixed delay.");
       }
@@ -337,8 +345,10 @@ function configuration(node, panel) {
     } else if (block.mode === "navigate") {
       note("Open the selected same-origin page directly. This draft does not visit the page.");
     }
+    propertiesPanel.append(advanced);
     return;
   }
+  if (node.kind === "Action") propertiesPanel.append(advanced);
   const problem = make("p", localProblem(block), "vb-warning");
   problem.id = "vb-problem";
   problem.setAttribute("role", "status");

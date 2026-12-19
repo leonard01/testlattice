@@ -1,3 +1,4 @@
+import {builderCommand, openAdvanced} from "./graphical-controls.js";
 import { expect, test } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
@@ -20,7 +21,7 @@ test("configure local draft nodes without writing sources or contacting the appl
   const builder = page.locator("#visual-builder"), panel = builder.locator("#vb-properties");
   const cards = builder.locator(".vb-node"), warning = panel.locator("#vb-problem");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  const press = (name: string) => builder.getByRole("button", { name, exact: true }).click();
+  const press = (name: string) => builderCommand(builder,name);
   const field = (name: string) => panel.getByLabel(name, { exact: true });
   const choose = (name: string, value: string) => field(name).selectOption(value);
   const accept = () => page.once("dialog", dialog => dialog.accept());
@@ -94,6 +95,7 @@ test("configure local draft nodes without writing sources or contacting the appl
       await choose("Interaction", "fill");
       await expect(warning).toContainText("nonblank");
       await field("Input value").fill("  local input  ");
+      await openAdvanced(builder);
       await field("Node name").fill("Type name");
       accept();
       await choose("Interaction", "clear");
@@ -156,6 +158,7 @@ test("configure local draft nodes without writing sources or contacting the appl
     });
     await test.step("Timing boundaries, undo and independent copies", async () => {
       await cards.nth(1).click();
+      await openAdvanced(builder);
       await press("Wait for next step after step 1");
       await expect(field("Step 1 timeout")).toHaveValue("");
       await expect(field("Maximum wait after step 1").locator("option")).toHaveText(

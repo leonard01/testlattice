@@ -1,3 +1,4 @@
+import {builderCommand} from "./graphical-controls.js";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ test.use({actionTimeout: 7000});
 
 function controls(page:Page) {
   const builder = page.locator("#visual-builder");
-  const click = (name:string) => builder.getByRole("button",{name,exact:true}).click();
+  const click = (name: string) => builderCommand(builder,name);
   const field = (name:string) => builder.getByLabel(name,{exact:true});
   const accept = (value?:string) => page.once("dialog",d=>d.accept(value));
   const result = builder.locator("#vb-result");
@@ -63,6 +64,7 @@ test("3D-T01–06/T09–11/T14 recover, validate, approve and preserve a real gr
     await builder.getByText("Advanced options",{exact:true}).click();
     await field("Assertion").selectOption("assert-url");
     await click("Disconnect incoming arrow");
+    await click("View");
     await field("Group by page").check();
     const {record:d} = await operation("Save draft","save");
     expect(d.status).toBe("Incomplete");
@@ -72,12 +74,14 @@ test("3D-T01–06/T09–11/T14 recover, validate, approve and preserve a real gr
     expect(original.graph.expanded).toHaveLength(1);
     expect(original.graph.links).toHaveLength(2);
     await expect(field("Group by page")).toBeChecked();
+    await click("View");
     await field("Group by page").uncheck();
     await click("Validate");
     await expect(result).toContainText("Connect Start");
     await expect(button(page,"Approve")).toBeDisabled();
     await click("Undo");
     await expect(builder.locator("#vb-dirty")).toHaveText("Incomplete");
+    await click("View");
     await field("Group by page").uncheck();
     await click("Output from Browse packages");
     await click("Input to URL");

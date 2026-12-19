@@ -1,3 +1,4 @@
+import {builderCommand, openAdvanced} from "./graphical-controls.js";
 import {test,expect} from "@playwright/test";
 import {mkdtemp,readFile,rename,rm} from "node:fs/promises";
 import {join} from "node:path";
@@ -99,7 +100,7 @@ test("G6-T01,03–05,15–17,21,23,26 standard unsaved diagnosis, correction and
 async function stockDraft(page:Page,site:ReturnType<typeof createConditionalFixture>,app:string,home:string,capture?:(name:string)=>Promise<void>) {
   const b=(name:string)=>button(page,name), f=(name:string)=>page.getByLabel(name,{exact:true});
   const builder=page.locator("#visual-builder");
-  const click=(name:string)=>builder.getByRole("button",{name,exact:true}).click();
+  const click = (name: string) => builderCommand(builder,name);
   const prop=(name:string)=>builder.getByLabel(name,{exact:true});
   const select=(name:string,value:string|{label:string})=>prop(name).selectOption(value);
   const card=(id:number)=>page.locator('.vb-node[data-id="item-'+id+'"]');
@@ -458,7 +459,8 @@ test("G7 cancelled after a decision, failed batch survives revision, removal, re
       expect(await readFile(file,"utf8")).toBe(original);
     };
     await check(2);
-    await card(3).click();await prop("Node name").fill("Renamed only");
+    await card(3).click();await openAdvanced(builder);
+    await prop("Node name").fill("Renamed only");
     expect(await approve()).not.toBe(negative);
     await check(1);
     await b("Test Execution History").click();
@@ -500,7 +502,7 @@ test("G6-T08–09,20,26 selected repeated flow, reviewed prefixes and source los
   const root=await mkdtemp(join(tmpdir(),"g6-"));
   const site=createMultiPageFixture(),server=await createReviewServer(root,browser);
   const builder=page.locator("#visual-builder");
-  const click=(name:string)=>builder.getByRole("button",{name,exact:true}).click();
+  const click = (name: string) => builderCommand(builder,name);
   const field=(name:string)=>builder.getByLabel(name,{exact:true});
   try {
     const home=await listen(site)+"/",app=await listen(server);

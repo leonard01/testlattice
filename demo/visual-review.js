@@ -12,13 +12,18 @@ function invalidateCheck() {
   vb("ack").checked = false;
   vb("consent").hidden = true;
   vb("approve").disabled = true;
-  vb("check").disabled = vb("validate").disabled = false;
+  vb("validate").disabled = false;
 }
 
 function renderIssues() {
   const issues = checkedIssues || liveIssues;
   const total = severity => issues.filter(i => i.severity === severity).length;
   const errors = total("error"), warnings = total("warning");
+  const state = validating ? "checking" : errors ? "error" : !validation ? "unchecked" :
+    warnings ? "warning" : "validated";
+  vb("validation").dataset.state = state;
+  vb("check-state").textContent = {checking:"Validating",error:checkedIssues ? "Validation failed" : "Not validated",
+    unchecked:"Not validated",warning:"Validated with warnings",validated:"Validated"}[state];
   vb("counts").textContent = errors + (errors === 1 ? " error · " : " errors · ") +
     warnings + (warnings === 1 ? " warning · " : " warnings · ") + total("info") + " info";
   const needsReview = !!validation?.review && !vb("ack").checked;
@@ -88,7 +93,7 @@ async function validateTest() {
   const obsolete = () => epoch !== checkEpoch || current !== lastGraph || activeSuiteId !== data.suiteId;
   if (binding) Object.assign(data,{testId:binding.testId,base:binding.fileId || binding.base,stamp:binding.stamp});
   validating = true;
-  vb("validate").disabled = vb("check").disabled = true;
+  vb("validate").disabled = true;
   level = "all";
   resultText("Validating…");
   renderIssues();
@@ -121,7 +126,7 @@ async function validateTest() {
   } finally {
     if (!obsolete()) {
       validating = false;
-      vb("validate").disabled = vb("check").disabled = false;
+      vb("validate").disabled = false;
       refreshReview();
     }
   }
@@ -178,7 +183,7 @@ function initReview() {
   vb("validation").ontoggle = renderIssues;
   vb("ack").onchange = renderIssues;
   vb("advice").onchange = refreshReview;
-  vb("check").onclick = vb("validate").onclick = validateTest;
+  vb("validate").onclick = validateTest;
   for (const control of vb("filters").querySelectorAll("[data-level]"))
     control.onclick = () => { level = control.dataset.level; renderIssues(); };
 }
