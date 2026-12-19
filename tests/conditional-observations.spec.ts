@@ -1,3 +1,4 @@
+import {walkthrough} from "./gui-recording.js";
 import {builderCommand} from "./graphical-controls.js";
 import {test,expect} from "@playwright/test";
 import {mkdtemp,rm} from "node:fs/promises";
@@ -61,51 +62,85 @@ test("G5-T05,10–12,24–25 native read-only observations, missing and invalid 
   } finally {site.close();}
 });
 
-test("G5-T17–18 reviewed reusable journey and return transition inside one arm",async({page,browser})=>{
+test("G5-T17–18 reviewed reusable journey and return transition inside one arm",async({page: fixture,browser})=>{
   test.setTimeout(90000);
+  const {page,pause,finish}=await walkthrough(fixture);
   const root=await mkdtemp(join(tmpdir(),"g5-flow-"));
   const server=await createReviewServer(root,browser),site=createMultiPageFixture();
   try {
     const home=await listen(site)+"/",app=await listen(server);
     await page.goto(app);await button(page,"Discovery").click();
-    await authorJourney(page,home);
+    await authorJourney(page,home,pause);
     await button(page,"Visual Test Builder (Experimental)").click();
     const builder=page.locator("#visual-builder");
     const click = (name: string) => builderCommand(builder,name);
     const field=(name:string)=>builder.getByLabel(name,{exact:true});
     await expect(builder.locator("#vb-options")).toContainText("Browse packages");
+    await pause("Visual Test Builder • Start with + New Test in the header.");
     await click("New Test");await field("Test name").fill("Branch journey");
+    await pause("Branch journey • Keep the selected Package selection suite.");
     await click("Create test");
     await expect(builder.getByLabel("Starting page",{exact:true})).toHaveValue(home);
     await click("Add IF");await field("Observation").selectOption("URL matches");await field("Expected").fill("/");
+    await pause("Test the current URL to choose the next path.");
     await click("Insert on TRUE");await click("Add reusable flow");await field("Saved flow").selectOption({index:1});
+    await pause("TRUE • Reuse Browse packages without copying its steps.");
     await click("Insert after item-3");await click("Add page transition");
     await field("Transition type").selectOption("navigate");await field("Expected destination").selectOption(home);
     await click("Add verification");
     const traffic:string[]=[];
     site.on("request",req=>traffic.push(req.url!));
     await field("Expected text").fill("Project set");
+    await pause("Return to setup and check the heading after the join.");
     await click("Standard editor");
     await expect(builder.locator("#vb-standard-view")).toContainText("Project set");
+    await pause("The standard editor shows the same conditional structure.");
     await click("Graphical builder");
     for (const verdict of ["assertion failed","scope passed"]) {
       if (verdict==="scope passed") await field("Expected text").fill("Project setup");
+      if (verdict==="scope passed") await pause("Correct the draft to match the full heading, Project setup.");
       await click("Verify");
       const panel=page.locator(".verify-panel");
       await panel.getByRole("button",{name:"Review scope"}).click();
+      await pause("Verify • Review the scope before opening the test site.");
       expect(traffic).toEqual([]);
       await panel.getByRole("button",{name:"Confirm and verify"}).click();
       await expect(panel.locator(".verify-status")).toContainText("Verification · "+verdict,{timeout:20000});
       expect(traffic).toEqual(["/","/catalog","/"]);
+      await pause(verdict==="scope passed"
+        ? "The selected path passed. Verify leaves no permanent run."
+        : "The exact heading check failed. Project set is incomplete.");
       traffic.length=0;
       await panel.getByRole("button",{name:"Close results"}).click();
     }
     expect((await (await page.request.get(app+"/api/history")).json()).total).toBe(0);
     page.once("dialog",d=>d.accept());
-    await click("Validate");await click("Approve");
-    await click("Run approved v1");await button(page,"Run this revision").click();
+    await click("Validate");
+    await pause("Validate the working draft before approving revision 1.");
+    await click("Approve");
+    await click("Run approved v1");
+    await pause("Approval confirmed • Run the saved revision.");
+    await button(page,"Run this revision").click();
     await expect(page.locator(".execution-view [role=status]")).toContainText("passed",{timeout:30000});
     expect(traffic).toEqual(["/","/catalog","/"]);
+    await pause("Revision 1 passed on the selected path.");
+    await button(page,"Inspect history").click();
+    const history=page.getByRole("dialog",{name:"Execution history"});
+    await expect(history.getByLabel("Historical execution").locator("option")).toHaveCount(1);
+    await pause("Inspect history • Only the approved execution was recorded.");
+    const runId=await history.getByLabel("Historical execution").inputValue();
+    expect(runId).toBeTruthy();
+    await history.getByRole("button",{name:"Close results"}).click();
+    await page.getByRole("dialog",{name:"Run approved revision"}).getByRole("button",{name:"Close results"}).click();
+    await button(page,"Test Execution History").click();
+    const entry=page.locator(".history-entry").filter({hasText:"Branch journey"});
+    await expect(entry).toContainText("PASSED");
+    await pause("Open Branch journey again from Test Execution History.");
+    await entry.getByRole("button",{name:"Open results"}).click();
+    await expect(page.locator("#graph-result")).toBeVisible();
+    await expect(page.locator("#graph-result")).toHaveAttribute("data-run",runId);
+    await pause("The original result stays linked to the execution.");
+    await finish();
   } finally {
     server.close();site.close();
     await rm(root,{recursive:true,force:true});

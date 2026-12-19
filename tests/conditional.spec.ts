@@ -1,4 +1,4 @@
-import {diagnoseSuiteTraces, builderCommand, openAdvanced} from "./graphical-controls.js";
+import {mixedSuiteTest, builderCommand, openAdvanced} from "./graphical-controls.js";
 import {test,expect} from "@playwright/test";
 import {mkdtemp,readFile,writeFile,rm} from "node:fs/promises";
 import {join} from "node:path";
@@ -11,7 +11,7 @@ import {parseTestDefinition} from "../src/schema.js";
 
 test.use({actionTimeout:7000});
 
-test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exact revision evidence",async({page,browser,request})=>{
+mixedSuiteTest("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exact revision evidence",async({page,browser,request})=>{
   test.setTimeout(180_000);
   const root=await mkdtemp(join(tmpdir(),"g5-"));
   const server=await createReviewServer(root,browser), site=createConditionalFixture();
@@ -199,7 +199,6 @@ test("G5-T01–04,12–16,22–32 six UI journeys, real fixture effects and exac
     await tab.goto(app);await tab.locator("#nav-run").click();await tab.locator("#suite-site").selectOption(suiteId);
     await expect(tab.locator("#suite-test-list input")).toHaveCount(2);
     await button(tab,"Select first 10").click();
-    diagnoseSuiteTraces(browser);
     const launch=tab.waitForResponse(r=>r.url().endsWith("/api/suites"));
     await button(tab,"Run selected suite").click();
     const batch=await (await launch).json();

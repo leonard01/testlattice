@@ -1,4 +1,4 @@
-import {diagnoseSuiteTraces, builderCommand} from "./graphical-controls.js";
+import {mixedSuiteTest, builderCommand} from "./graphical-controls.js";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdtemp, rm, readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
@@ -37,7 +37,7 @@ function controls(page:Page) {
   return {click,field,accept,result,records,enter,operation,builder};
 }
 
-test("approved repeated visits, shared suite execution, equivalent effects and immutable evidence",async({page,browser,request})=>{
+mixedSuiteTest("approved repeated visits, shared suite execution, equivalent effects and immutable evidence",async({page,browser,request})=>{
   test.setTimeout(90_000);
   const root=await mkdtemp(join(tmpdir(),"g4-"));
   const site=createMultiPageFixture(),server=await createReviewServer(root,browser);
@@ -105,7 +105,6 @@ test("approved repeated visits, shared suite execution, equivalent effects and i
       suiteChoice:{id:suiteId,expectedRevision:catalogue.revision}});
     expect(response.ok(),await response.text()).toBe(true);
     const other=(await response.json()).id;
-    diagnoseSuiteTraces(browser);
     const batch=await post("suites",{ids:[other,id],testSuiteId:suiteId});
     expect(batch.status(),await batch.text()).toBe(202);
     const path="suites/"+(await batch.json()).id;

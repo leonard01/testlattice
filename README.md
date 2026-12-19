@@ -20,7 +20,7 @@ The core provides the testing infrastructure; contributors bring domain expertis
 
 ## GUI preview and API roadmap
 
-The v0.4.0 development candidate focuses on the graphical builder, reusable multi-page journeys, conditional paths, transient Verify and execution history. Independent retesting and human acceptance are pending. [Rehearse the GUI demo](docs/manual-testing/v0.4-gui-demo.md) or [check the candidate](docs/manual-testing/v0.4-retest.md).
+The v0.4.0 development candidate focuses on the graphical builder, reusable multi-page journeys, conditional paths, transient Verify and execution history. [Candidate release notes](docs/releases/v0.4.0.md) cover the scope and remaining limitations. Release approval is pending. [Rehearse the GUI demo](docs/manual-testing/v0.4-gui-demo.md) or [check the candidate](docs/manual-testing/v0.4-retest.md).
 
 The separate v0.5.0 API proof of concept will focus on OpenAPI/Swagger ingestion, configurable deterministic test generation and execution. Later v0.5.x work will explore domain-aware profile recommendations and configurable generation profiles.
 
@@ -364,7 +364,7 @@ The model setting is optional. Restart the server, choose **GroqCloud** in New T
 - **Experimental suggestions.** Both Flow editors exclude unsupported fragment and placeholder Clicks from fresh scans. The ordinary Find text editor offers prominent text from a recent Discovery scan in the current tab. Select **Scan for updated suggestions** to review evidence at the authored position. Earlier actions can repeat during confirmed replay. Choose **Use suggestion** or enter the exact expected text manually.
 - **Human-controlled expectations:** AI-generated drafts require review. No guarantee of live-model quality. A passing test does not establish requirement completeness or backend correctness. Screenshots/traces are available on some execution paths, not all.
 - **Local Chromium POC:** no API, mobile or load testing, or manual interaction recorder yet. Suite execution is serial; History is not an immutable audit log. Protected sites may refuse automation; no CAPTCHA or access-control bypass.
-- **History retention.** Replacing an approved ordinary test can remove its previous runs from History. Use **Save as new test** to keep the original and its run history.
+- **History retention.** Correcting an approved ordinary test replaces its runnable version. Previous run reports keep their original URLs and contents. Use **Save as new test** to keep both tests runnable.
 
 See the [v0.3.10 candidate notes](CHANGELOG.md) and the [v0.3.0 feature overview](CHANGELOG.md#030--testlattice-discovery-and-reporting).
 

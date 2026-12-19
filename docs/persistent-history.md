@@ -41,7 +41,7 @@ The default review server stores approved scripts in `generated/` and execution 
 
 The server recovers completed historical reports on startup, including prehistory reports without metadata and legacy URLs where possible. For bounded local memory use it loads the **latest 1,000 individual reports and 1,000 batch reports**; pagination displays 10 per website at a time. Files older than the loaded window stay on disk until explicitly deleted or manually cleaned.
 
-An interrupted test is not treated as passed. Corrupted or invalid report JSON is skipped. Previously approved corrections can remove superseded run evidence as part of their existing replacement workflow, so this operational history is not a tamper-proof audit log.
+An interrupted test is not treated as passed. Corrupted or invalid report JSON is skipped. Approving a correction replaces the runnable script and retains the original run report unchanged at its original URL. The new run has its own report. Explicit history deletion still removes both. This operational history is not a tamper-proof audit log.
 
 ## Verification
 

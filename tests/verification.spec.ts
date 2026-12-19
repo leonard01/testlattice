@@ -1,4 +1,4 @@
-import {diagnoseSuiteTraces, builderCommand, openAdvanced} from "./graphical-controls.js";
+import {mixedSuiteTest, builderCommand, openAdvanced} from "./graphical-controls.js";
 import {test,expect} from "@playwright/test";
 import {mkdtemp,readFile,rename,rm} from "node:fs/promises";
 import {join} from "node:path";
@@ -390,7 +390,7 @@ test("Graphical library reopens a conditional draft and runs both branches of th
   }
 });
 
-test("G7 cancelled after a decision, failed batch survives revision, removal, reassignment and restart",async({page,browser,request})=>{
+mixedSuiteTest("G7 cancelled after a decision, failed batch survives revision, removal, reassignment and restart",async({page,browser,request})=>{
   test.setTimeout(180_000);
   const root=await mkdtemp(join(tmpdir(),"g7-history-"));
   let server=await createReviewServer(root,browser),app=await listen(server);
@@ -436,7 +436,6 @@ test("G7 cancelled after a decision, failed batch survives revision, removal, re
       {id:"check",description:"Verify",action:{kind:"assert-url",expected:home,provenance:"human-confirmed"}}]};
     const revision=async()=>(await get("test-suites")).revision;
     const pass=await post("save",{baseURL:home,definition,testName:title,suiteChoice:{id:suiteId,expectedRevision:await revision()}});
-    diagnoseSuiteTraces(browser);
     const batch=await post("suites",{ids:[pass.id,negative],testSuiteId:suiteId});
     const detail="suites/"+batch.id+"/report.json";
     await expect.poll(async()=>(await get("suites/"+batch.id)).state,{timeout:30000}).toBe("finished");

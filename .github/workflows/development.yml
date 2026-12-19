@@ -27,16 +27,13 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run build
+      - name: Identify the release candidate and mandatory inventory
+        if: contains(github.event.head_commit.message, '[test:graphical]')
+        run: QA_PROFILE=performance node scripts/qa-readiness.mjs --pin-only
       - run: npm run test:unit
       - run: npx --no-install playwright install --with-deps chromium
       - name: Six core smoke cases
         run: node scripts/qa-smoke.mjs
-      - name: Diagnose mixed suites under release trace settings
-        if: contains(github.event.head_commit.message, '[test:trace-audit]')
-        run: |
-          node scripts/run-regression.mjs --profile=ci \
-            tests/conditional.spec.ts tests/visual-execution.spec.ts tests/verification.spec.ts \
-            --grep 'six UI journeys|approved repeated visits|G7 cancelled after a decision'
       - name: Graphical authoring and suite acceptance
         if: contains(github.event.head_commit.message, '[test:graphical]')
         env:
@@ -50,17 +47,20 @@ jobs:
             tests/conditional-observations.spec.ts tests/editor-switch.spec.ts \
             tests/test-suite-management.spec.ts tests/named-suite-execution.spec.ts \
             tests/verification.spec.ts --grep-invert 'G7 cancelled after a decision|approved repeated visits'
-      - name: Mixed execution with runner-owned traces
+      - name: Mixed execution and repaired test history
         if: always() && contains(github.event.head_commit.message, '[test:graphical]')
         run: |
-          node scripts/run-regression.mjs --profile=ci --trace off \
+          node scripts/run-regression.mjs --profile=ci tests/review.spec.ts \
             tests/conditional.spec.ts tests/visual-execution.spec.ts tests/verification.spec.ts \
-            --grep 'six UI journeys|approved repeated visits|G7 cancelled after a decision'
+            --grep 'six UI journeys|approved repeated visits|G7 cancelled after a decision|tester reviews dynamic final text|wrong existing button text assertion|live DOM Products text|missing Add label|human chooses among live checkbox'
       - name: Preserve synthetic graphical walkthrough
         if: always() && contains(github.event.head_commit.message, '[test:graphical]')
         uses: actions/upload-artifact@v4
         with:
           name: graphical-${{ github.sha }}
-          path: qa-audit/graphical/*.png
+          path: |
+            qa-audit/graphical/*.png
+            qa-audit/graphical/*.webm
+            qa-audit/graphical/*.vtt
           if-no-files-found: error
           retention-days: 14

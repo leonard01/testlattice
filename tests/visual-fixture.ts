@@ -11,7 +11,7 @@ export async function listen(server: Server) {
 export const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 
-export async function authorJourney(page: Page, home: string) {
+export async function authorJourney(page: Page, home: string, pause?: (text: string) => Promise<void>) {
   const click = (name: string) => button(page, name).click();
   const field = (name: string) => page.getByLabel(name, { exact: true });
   const save = async () => {
@@ -27,6 +27,7 @@ export async function authorJourney(page: Page, home: string) {
   await click("Add page");
   await field("Page 1 URL").fill(home + "catalog");
   await click("Add to suite");
+  await pause?.("Discovery • Add the setup and catalog pages to one suite.");
   await click("Scan a single page");
   await field("Page URL").fill(home);
   await click("Scan page");
@@ -35,6 +36,7 @@ export async function authorJourney(page: Page, home: string) {
     await row.getByRole("button", { name: "Use suggested name" }).click();
     await row.getByRole("checkbox").check();
   }
+  await pause?.("Keep the project name field and the link to the catalog.");
   const saved = page.waitForResponse(r => r.url().endsWith("/discovery-elements/save"));
   await click("Save selected elements");
   expect((await saved).ok()).toBeTruthy();
@@ -49,6 +51,7 @@ export async function authorJourney(page: Page, home: string) {
   await click("Add step");
   await field("Step 2 element").selectOption({ label: "Open catalog (Link)" });
   await field("Step 2 interaction").selectOption("click");
+  await pause?.("Browse packages • Enter a project name and open the catalog.");
   await click("Expand step 1");
   await click("Wait for next step after step 1");
   await field("Step 1 timeout").selectOption("5000");
@@ -57,6 +60,7 @@ export async function authorJourney(page: Page, home: string) {
   await field("Expected destination URL").fill(home + "catalog");
   await field("Destination observation window").selectOption("3000");
   await save();
+  await pause?.("Review the destination before reusing this flow.");
   await click("Review destination");
   const captured = page.waitForResponse(r => r.url().endsWith("/discovery-two-page/capture"));
   await click("Run and review");
@@ -65,6 +69,7 @@ export async function authorJourney(page: Page, home: string) {
   await click("Add step");
   await field("Step 3 element").selectOption({ label: "Visible heading" });
   await field("Step 3 expected text").fill("Package catalog");
+  await pause?.("Check the destination heading and save the flow.");
   await save();
 }
 

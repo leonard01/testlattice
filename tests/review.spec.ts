@@ -25,6 +25,20 @@ import type { AddressInfo } from "node:net";
 
 let server: Server;
 let url: string;
+
+// Replacing the runnable script leaves the original failure evidence intact.
+async function retainedReport(link: string) {
+  const read = async () => {
+    const response = await fetch(url + link, {redirect:"error"});
+    expect(response.status).toBe(200);
+    return response.text();
+  };
+  const original = await read();
+  return {
+    report: JSON.parse(original),
+    check: async () => expect(await read()).toBe(original),
+  };
+}
 let outputDir: string;
 test.beforeAll(async ({ browser }) => {
   outputDir = await mkdtemp(join(tmpdir(), "ui-review-"));
@@ -587,6 +601,8 @@ test("tester reviews dynamic final text assertion, explicitly approves correctio
 
   const originalReportLink = await page.getByRole("link", { name: "View full JSON report" }).getAttribute("href");
   if (!originalReportLink) throw new Error("Missing run report link");
+  const before = await retainedReport(originalReportLink);
+  expect(before.report.status).toBe("assertion-failed");
   const runId = originalReportLink.split("/")[3];
   // No arbitrary changes to a run's expectations without human confirmation.
   const unconfirmed = await page.request.post(url + "/api/repair-assertion", {
@@ -614,7 +630,7 @@ test("tester reviews dynamic final text assertion, explicitly approves correctio
   expect(revisedId).not.toBe(saved.id);
   expect((await listApprovedIds(outputDir)).includes(saved.id)).toBe(false);
   await expect(page.locator("#approved-tests option[value='" + saved.id + "']")).toHaveCount(0);
-  expect((await page.request.get(url + originalReportLink)).status()).toBe(404);
+  await before.check();
   const revised = JSON.parse(await readFile(await approvedPath(outputDir, revisedId), "utf8"));
   expect(original.steps[8].action).toMatchObject({
     expected: "1 tasks, 1 completed", provenance: "requirements",
@@ -793,7 +809,7 @@ test("wrong existing button text assertion searches product div and repairs sele
     await expect(button).toBeDisabled();
     const link = await page.getByRole("link", { name: "View full JSON report" }).getAttribute("href");
     if (!link) throw new Error("Missing failed report");
-    const report = await (await fetch(url + link)).json();
+    const {report,check} = await retainedReport(link);
     expect(report.steps[1]).toMatchObject({
       status: "assertion-failed",
       expected: "Sauce Labs Backpack",
@@ -864,7 +880,7 @@ test("wrong existing button text assertion searches product div and repairs sele
       expected: "Sauce Labs Backpack",
       provenance: "requirements",
     });
-    expect((await page.request.get(url + link)).status()).toBe(404);
+    await check();
     const reportLink = await page.getByRole("link", { name: "View full JSON report" }).getAttribute("href");
     const finalReport = await (await fetch(url + reportLink)).json();
     expect(finalReport.status).toBe("passed");
@@ -930,7 +946,7 @@ test("live DOM Products text repairs missing heading assertion through UI, then 
 
     const reportLink = await page.getByRole("link", { name: "View full JSON report" }).getAttribute("href");
     if (!reportLink) throw new Error("Missing report link");
-    const report = await (await fetch(url + reportLink)).json();
+    const {report,check} = await retainedReport(reportLink);
     expect(report.steps[1].assertionAlternatives).toMatchObject({
       attempted: { by: "role", role: "heading", name: "Products" },
       query: "Products", total: 1,
@@ -967,7 +983,7 @@ test("live DOM Products text repairs missing heading assertion through UI, then 
     expect(amended.steps[0]).toEqual(original.steps[0]);
     expect((await listApprovedIds(outputDir)).includes(saved.id)).toBe(false);
     await expect(page.locator("#approved-tests option[value='" + saved.id + "']")).toHaveCount(0);
-    expect((await page.request.get(url + reportLink)).status()).toBe(404);
+    await check();
     const latest = await page.getByRole("link", { name: "View full JSON report" }).getAttribute("href");
     const passed = await (await fetch(url + latest)).json();
     expect(passed.steps.map((step: { status: string }) => step.status)).toEqual(["passed", "passed"]);
@@ -1013,7 +1029,7 @@ test("missing Add label exposes live Add button for UI-only repair and complete 
   await expect(save).toBeDisabled();
   const reportLink = await page.getByRole("link", { name: "View full JSON report" }).getAttribute("href");
   if (!reportLink) throw new Error("Missing report link");
-  const report = await (await fetch(url + reportLink)).json();
+  const {report,check} = await retainedReport(reportLink);
   expect(report.steps[3].locatorAlternatives).toMatchObject({
     attempted: { by: "label", value: "Add" },
     total: 1,
@@ -1038,8 +1054,7 @@ test("missing Add label exposes live Add button for UI-only repair and complete 
   expect(correctedId).not.toBe(saved.id);
   expect((await listApprovedIds(outputDir)).includes(saved.id)).toBe(false);
   await expect(page.locator("#approved-tests option[value='" + saved.id + "']")).toHaveCount(0);
-  const discarded = await page.request.get(url + reportLink);
-  expect(discarded.status()).toBe(404);
+  await check();
   const corrected = JSON.parse(await readFile(await approvedPath(outputDir, correctedId), "utf8"));
   expect(original.steps[3].action.target).toEqual({ by: "label", value: "Add" });
   expect(corrected.steps[3].action.target).toEqual({
@@ -1149,7 +1164,7 @@ test("human chooses among live checkbox candidates; repaired copy reruns success
   const firstRun = await page.getByRole("link", { name: "View full JSON report" }).getAttribute("href");
   if (!firstRun) throw new Error("Missing report link");
   const original = JSON.parse(await readFile(await approvedPath(outputDir, saved.id), "utf8"));
-  const originalReport = await (await fetch(url + firstRun)).json();
+  const {report:originalReport,check} = await retainedReport(firstRun);
   const failingStep = originalReport.steps.find((step: { id: string }) => step.id === "finish");
   expect(failingStep.status).toBe("execution-error");
   expect(failingStep.ambiguity.candidates).toHaveLength(2);
@@ -1177,7 +1192,7 @@ test("human chooses among live checkbox candidates; repaired copy reruns success
   expect(files).toContain(newFile);
   expect(files).not.toContain(saved.id);
   await expect(page.locator("#approved-tests option[value='" + saved.id + "']")).toHaveCount(0);
-  expect((await page.request.get(url + firstRun)).status()).toBe(404);
+  await check();
   const finalReportURL = await page.getByRole("link", { name: "View full JSON report" }).getAttribute("href");
   const finalReport = await (await fetch(url + finalReportURL)).json();
   expect(finalReport.status).toBe("passed");
