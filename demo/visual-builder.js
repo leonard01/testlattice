@@ -546,6 +546,9 @@ function editingControls(node, panel) {
 
 function properties(node) {
   const panel = vb("properties");
+  // Changing an assertion can redraw Properties before the browser dispatches toggle.
+  const advanced = panel.querySelector(".vb-verification-options");
+  if (advanced) panel.dataset.advanced = advanced.open ? panel.dataset.selected : "";
   if (panel.dataset.selected !== node?.id) panel.scrollTop = 0;
   panel.dataset.selected = node?.id ?? "";
   panel.replaceChildren(make("h3", "Properties"));

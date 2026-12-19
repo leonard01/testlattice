@@ -151,9 +151,7 @@ function configuration(node, panel) {
     const advanced=make("details");
     advanced.append(make("summary","Advanced options"));
     advanced.open=panel.dataset.advanced===id;
-    advanced.ontoggle=()=>{
-      if (advanced.isConnected) propertiesPanel.dataset.advanced=advanced.open ? id : "";
-    };
+    advanced.className="vb-verification-options";
     if (block.assertion==="find-text") {
       note("Text · Exact · "+(block.region ? "Area "+block.region.alias :
         block.scope==="heading" ? "Visible heading" : block.scope==="page" ? "Visible page text" : "Choose scope")+

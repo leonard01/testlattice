@@ -79,6 +79,42 @@ for(const eligible of [0,2]) test("Begin test with "+eligible+" eligible pages s
   } finally {server.close();site.close();await rm(root,{recursive:true,force:true});}
 });
 
+test("Saved graphical draft moves between compatible suites and stays discoverable under the right filter", async({page,browser})=>{
+  const root=await mkdtemp(join(tmpdir(),"visual-suites-"));
+  const server=await createReviewServer(root,browser),site=createServer((req,res)=>res.end("<h1>Welcome</h1>"));
+  try {
+    const app=await listen(server),home=await listen(site)+"/";
+    const catalogue=await (await page.request.get(app+"/api/test-suites")).json();
+    const created=await page.request.post(app+"/api/test-suites",{headers:{Origin:app},data:{
+      action:"create",expectedRevision:catalogue.revision,name:"Other suite",origin:new URL(home).origin}});
+    expect(created.ok(),await created.text()).toBe(true);
+    const other=(await created.json()).suites.find((s:{name:string})=>s.name==="Other suite").id;
+    const {builder,click,operation}=await createDraft(page,app,home,0);
+    const {record}=await operation("Save draft","save");
+    const picker=builder.locator("#vb-suite");
+    await click("Test details");
+    await expect(picker).toHaveValue(record.suiteId);
+    await picker.selectOption(other);
+    page.once("dialog",d=>d.accept());
+    const result=await operation("Move draft","move");
+    expect(result.record).toMatchObject({suiteId:other,testId:record.testId});
+    expect(result.record.stamp).not.toEqual(record.stamp);
+    await expect(builder.locator("#vb-context")).toContainText("Other suite");
+    await click("Test Management");
+    const row=page.locator("#catalog-rows tr").filter({hasText:"Quick check"});
+    await expect(row).toContainText("Other suite");
+    const filter=page.locator("#edit-suite");
+    await filter.selectOption(record.suiteId);
+    await expect(row).toHaveCount(0);
+    await filter.selectOption("");
+    await expect(row).toHaveCount(1);
+    await row.getByRole("button",{name:"Open draft Quick check"}).click();
+    await expect(builder.locator("#vb-dirty")).toHaveText("Incomplete");
+    await expect(page.locator("#workspace-suite")).toHaveValue(other);
+    await expect(builder.locator("#vb-title")).toHaveText("Quick check");
+  } finally {server.close();site.close();await rm(root,{recursive:true,force:true});}
+});
+
 test("Find text location reviews an exact prefix and only offers a unique observed area",async({page,browser})=>{
   test.setTimeout(90000);
   const root=await mkdtemp(join(tmpdir(),"g7-area-"));

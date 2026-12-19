@@ -269,6 +269,14 @@ test("Graphical library reopens a conditional draft and runs both branches of th
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
     await expect(insert).toBeFocused();
+    await page.locator("#appearance").selectOption("light");
+    await expect(page.locator("html")).toHaveAttribute("data-theme","light");
+    await click("Insert after item-4");
+    await expect(menu).toContainText("item-1 FALSE");
+    await capture("01-light");
+    await page.mouse.click(5,5);
+    await expect(menu).toBeHidden();
+    await page.locator("#appearance").selectOption("dark");
     await expect(card(7)).toHaveCount(0);
     await click("Insert after item-3");
     await menu.getByRole("button",{name:"Cancel"}).click();
@@ -327,6 +335,9 @@ test("Graphical library reopens a conditional draft and runs both branches of th
     await expect(page.locator("#approved-tests")).toHaveValue(approved.fileId);
     await expect(page.locator("#suite-test-list input")).toHaveCount(1);
     for (const stock of [true,false]) {
+      if (!stock) await b("Run Tests").click();
+      await expect(page.locator("#suite-site")).toHaveValue(suiteId);
+      await expect(page.locator("#suite-test-list input")).toHaveCount(1);
       site.configure({stock});
       await b("Select first 10").click();
       const start=page.waitForResponse(r=>r.url().endsWith("/api/suites"));

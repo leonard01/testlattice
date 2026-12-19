@@ -1907,7 +1907,8 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         </div>
         <div id="saved-flow-method">
           <label for="new-test-saved-flow">Saved flow to reuse</label>
-          <select id="new-test-saved-flow" disabled><option value="">Select a saved flow</option></select>
+          <select id="new-test-saved-flow" aria-describedby="new-test-flow-help" disabled><option value="">Select a saved flow</option></select>
+          <small class="muted" id="new-test-flow-help">This list accepts saved flows. Open graphical tests, including conditional journeys, in Test Management.</small>
           <button type="button" id="refresh-new-test-flows" class="secondary">Refresh saved flows</button>
           <p id="new-test-flow-status" class="muted" role="status">Choose a test suite or enter the flow’s starting URL.</p>
         </div>
