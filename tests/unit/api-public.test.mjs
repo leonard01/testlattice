@@ -100,7 +100,9 @@ test("API public controlled wires, all-or-nothing selection, shared observation 
   assert.equal(result.results.length,2);
   assert.equal(calls.length,3);
   assert.equal(peak,1);
-  const dispatched=(await f.audits()).flatMap(a=>a.events).filter(e=>e.type==="dispatched").map(e=>e.monotonicMs).sort((a,b)=>a-b);
+  const history=await f.store.history(result.id);
+  assert.equal(history.audits.length,2);
+  const dispatched=[...history.audits,await f.store.audit(seen.auditId)].flatMap(a=>a.events).filter(e=>e.type==="dispatched").map(e=>e.monotonicMs).sort((a,b)=>a-b);
   assert.equal(dispatched.length,3);
   for(let i=1;i<3;i++) assert.ok(dispatched[i]-dispatched[i-1]>=1000);
   for(const {opts,body} of calls) {
