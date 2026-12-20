@@ -77,6 +77,8 @@ const check = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("response-time"), maximumMs:revision}).strict(),
 ]);
 const assertion = z.object({
+  decision:z.object({kind:z.enum(["bulk","individual"]),revision,
+    rules:z.array(apiId).min(1).max(64).optional()}).strict().optional(),
   suggestedFrom:z.enum(["observed","inferred","documented"]).optional(),
   id: apiId, origin: z.enum(["documented","human-confirmed","inferred","observed"]), check,
 }).strict();
@@ -113,6 +115,8 @@ const provenance = z.object({
 export type GenerationProvenance = z.infer<typeof provenance>;
 const test = z.object({
   id:apiId, name, chain:z.array(step).min(1).max(2), generated:provenance.optional(),
+  manuallyEdited:z.boolean().optional(),
+  isolation:z.object({resource:name.optional(),uniqueBodyField:field.optional()}).strict().optional(),
   reviewRequired:z.boolean(),
 }).strict();
 export type ApiTest = z.infer<typeof test>;
@@ -124,8 +128,22 @@ const generation = z.object({
   considered:count, duplicates:count, review:count, truncated:z.boolean(),
   distribution:z.record(technique,count), gaps:z.array(z.string().max(512)).max(512),
 }).strict();
-const suite = z.object({id:apiId, name, tests:z.array(test).max(5000), generation:generation.optional()}).strict();
+export const suiteScope = z.object({
+  method:method.optional(),endpoint:path.optional(),technique:technique.optional(),field:field.optional(),
+  violation:name.optional(),search:name.optional(),state:z.enum(["approved","eligible","unresolved"]).optional(),
+  ids:z.array(apiId).min(1).max(5000).optional(),exclude:z.array(apiId).max(5000).optional(),
+}).strict();
+export type SuiteScope = z.infer<typeof suiteScope>;
+export const expectationRule = z.object({scope:suiteScope,status}).strict();
+export type ExpectationRule = z.infer<typeof expectationRule>;
+const suite = z.object({id:apiId, name, tests:z.array(test).max(5000), generation:generation.optional(),
+  rules:z.array(expectationRule.extend({id:apiId,revision})).max(256).optional()}).strict();
 export type ApiSuite = z.infer<typeof suite>;
+
+export function needsReview(t:ApiTest) {
+  return t.reviewRequired || t.chain.some(s => !s.assertions.length ||
+    s.assertions.some(a => a.origin !== "documented" && a.origin !== "human-confirmed"));
+}
 
 export function unique(ids: string[]) {
   return new Set(ids).size === ids.length;
@@ -169,7 +187,11 @@ function validReferences(w: ApiWorkspace) {
         if (captures.has(c.id)) return false;
         captures.add(c.id);
       }
-      for (const {check} of s.assertions) {
+      for (const {check,decision,origin} of s.assertions) {
+        if (decision && origin !== "human-confirmed") return false;
+        if (decision?.kind === "bulk" && (check.kind !== "status" || check.op !== "eq" ||
+            !decision.rules?.length || !decision.rules.every(id => suite.rules?.some(r =>
+              r.id === id && r.revision === decision.revision && r.status === check.expected)))) return false;
         if ((check.kind === "schema" || check.kind === "documented-status") && !specs.has(check.specificationId)) return false;
         if ((check.kind === "status-range" || check.kind === "number-range") && check.min > check.max) return false;
       }

@@ -7,7 +7,7 @@ import {auditRecord,profileRecord,profile,type Audit,type Configuration} from ".
 import {safeEvidence} from "./redaction.js";
 import {replaceDiscoveryJSON} from "../discovery-local-json.js";
 import {
-  apiId, approvalRecord, revision, runRecord, unique, workspaceRecord,
+  apiId, approvalRecord, revision, runRecord, unique, workspaceRecord, needsReview,
   type ApiApproval, type ApiCoverageRecord, type ApiRequest, type ApiRun, type ApiSuite,
   type ApiTest, type ApiWorkspace, type WorkspaceRecord,
 } from "./contracts.js";
@@ -36,8 +36,7 @@ function selection(record: WorkspaceRecord, approval: ApiApproval) {
   const byId = new Map(suite.tests.map(t => [t.id,t]));
   return approval.testIds.map(id => {
     const t = byId.get(id);
-    if (!t || t.reviewRequired || t.chain.some(s => !s.assertions.length ||
-        s.assertions.some(a => a.origin !== "documented" && a.origin !== "human-confirmed"))) {
+    if (!t || needsReview(t)) {
       throw new Error("Review every selected API test and its expectations before approval.");
     }
     return t;
@@ -220,6 +219,11 @@ export function createApiStore(root: string) {
     return approval;
   }
 
+  async function approval(id:string) {
+    const record = await read(approvalFile(id),approvalRecord);
+    if (record.id !== id) throw invalid();
+    return record;
+  }
   async function approved(id:string) {
     const approval = await read(approvalFile(id),approvalRecord);
     if (approval.id !== id) throw invalid();
@@ -277,7 +281,7 @@ export function createApiStore(root: string) {
     return (await files()).filter(f => f.startsWith(prefix) && f.endsWith(".json"))
       .map(f => key(f.slice(prefix.length,-5)));
   }
-  return {list,open,original,save,appendGeneration,approve,approved,recordRun,history,
+  return {list,open,original,save,appendGeneration,approve,approval,approved,recordRun,history,
     saveProfile,openProfile,recordAudit,audit,listAudits:() => identifiers("audit"),listProfiles:() => identifiers("profile"),
     listApprovals:() => identifiers("approval"), listRuns:() => identifiers("run")};
 }

@@ -3,6 +3,7 @@ import {requestSchema,type ApiRequest,type ApiSuite,type ApiTest,type ApiAsserti
 import type {Operation,Shape} from "../spec-model.js";
 import type {createApiStore} from "../store.js";
 import {canonical,digest,generatorVersion,selection,stableId,type Technique} from "./config.js";
+import {generationCoverage} from "./coverage.js";
 import {applyEdits,strategies,type Edit} from "./strategies.js";
 import {describe,variations,type Problem} from "./values.js";
 
@@ -167,7 +168,7 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
     if (missing.length) gap(op.key+" · not represented or inapplicable: "+missing.join(", "));
   }
   summary.gaps = [...issues];
-  const report = {...summary,generated:requests.length,covered:coverage.size,
+  const report = {...summary,coverage:generationCoverage(spec,suite,requests),generated:requests.length,covered:coverage.size,
     uncovered:summary.selected.filter(key => !coverage.has(key)),
     catalogueWarnings:[...spec.catalogue.warnings],
     elapsedMs:Math.ceil(performance.now()-start)};
