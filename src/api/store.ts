@@ -17,7 +17,13 @@ import {
 const storedRun = runRecord.extend({audits:z.array(auditRecord).min(1).max(5000).optional()});
 const storedWorkspace = workspaceRecord.extend({originalBytes:z.string().max(1398104).optional()});
 const sourceDigest = (bytes:Buffer) => createHash("sha256").update(bytes).digest("hex");
-const maxBytes = 32 * 1024 * 1024;
+export const maxBytes = 32 * 1024 * 1024;
+export class ExecutionEvidenceLimitError extends Error {
+  readonly persisted = false;
+  constructor(readonly bytes:number,readonly run:ApiRun,readonly audits:Audit[]) {
+    super("Execution evidence exceeds 32 MiB. Results and audits remain in memory only. Check effects before any rerun.");
+  }
+}
 const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const invalid = () => new Error("Invalid or sensitive API record. No changes were made.");
 const conflict = () => new Error("API revision already exists. Reopen the saved record.");
@@ -267,6 +273,8 @@ export function createApiStore(root: string) {
     const snapshot = await approved(run.approvalId);
     checkEvidence(run,snapshot.tests,snapshot.workspace);
     checkAudits(run,audits,snapshot);
+    const bytes = Buffer.byteLength(JSON.stringify({...run,audits}));
+    if (bytes > maxBytes) throw new ExecutionEvidenceLimitError(bytes,run,audits);
     await publish(runFile(run.id),{...run,audits});
     return run;
   }

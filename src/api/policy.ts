@@ -52,7 +52,7 @@ export const auditRecord = z.object({
     parameterCount:z.number().int().nonnegative(),authenticated:z.boolean(),bodyBytes:z.number().int().nonnegative()}).strict()).max(2),
   count:z.number().int().min(0).max(2),
   events:z.array(event).max(64),
-  outcome:z.enum(["observed","passed","assertion-failed","execution-error","unverified","safety-blocked","blocked","cancelled"]),
+  outcome:z.enum(["observed","passed","assertion-failed","execution-error","unverified","safety-blocked","blocked","cancelled","skipped"]),
 }).strict().refine(a => a.count === a.events.filter(e => e.type === "dispatched").length && a.count <= a.requests.length);
 export type Audit = z.infer<typeof auditRecord>;
 type Event = z.infer<typeof event>;

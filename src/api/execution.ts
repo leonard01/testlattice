@@ -2,14 +2,22 @@ import {randomUUID} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import {stableId} from "./generation/config.js";
 import type {ApiTest,ApiExecutionEvidence, ApiRequest, ApiRun, ApiWorkspace, JsonValue} from "./contracts.js";
-import type {createApiStore} from "./store.js";
+import {maxBytes,ExecutionEvidenceLimitError,type createApiStore} from "./store.js";
 import {safetyFault,type Audit,type Fault,type Note} from "./policy.js";
 import {authorisePlan, settingsFor, DispatchError, type Fixture, type Permit, type ResolveBasic} from "./transport.js";
 import {checkShape,decode, evaluate, fieldAt, safeResponse, suggestions, valueType} from "./assertions.js";
 import {protect,privateField} from "./redaction.js";
 
 type Store = ReturnType<typeof createApiStore>;
-type Options = {signal?:AbortSignal; basic?:ResolveBasic};
+type Options = {signal?:AbortSignal; basic?:ResolveBasic; stopOnFailure?:boolean};
+type Verdict = ApiRun["results"][number]["outcome"];
+export interface Progress {
+  phase:"preflight"|"running"|"saving"|"saved"|"evidence-limit"|"error";
+  runId?:string;
+  total:number; pending:number; active:number; plannedRequests:number;
+  outcomes:Record<Verdict,number>;
+  networkMs:number; persistenceMs:number;
+}
 
 function requestFor(workspace:ApiWorkspace,id:string) {
   const request = workspace.requests.find(r => r.id === id);
@@ -173,12 +181,33 @@ async function exclusive<T>(key:string|undefined,work:()=>Promise<T>) {
   }
 }
 
-export async function executeApproved(store:Store, fixture:Fixture, approvalId:string,
-  permit:Permit, options:Options={}) {
+// The controller owns its mutable state. Polling cannot mutate policy or
+// affect verdicts. A terminal phase is published only after storage settles.
+export function startExecution(store:Store,fixture:Fixture,approvalId:string,permit:Permit,options:Options={}) {
+  const controller = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal,controller.signal]) : controller.signal;
+  const state:Progress = {phase:"preflight",total:0,pending:0,active:0,plannedRequests:0,
+    outcomes:{passed:0,"assertion-failed":0,unverified:0,"execution-error":0,"safety-blocked":0,
+      blocked:0,cancelled:0,skipped:0},networkMs:0,persistenceMs:0};
+  const completion = runSelection(store,fixture,approvalId,permit,{...options,signal},state)
+    .then(run => { state.phase = "saved"; return run; },error => {
+      state.phase = error instanceof ExecutionEvidenceLimitError ? "evidence-limit" : "error";
+      throw error;
+    });
+  return {completion,progress:() => structuredClone(state),cancel:() => controller.abort()};
+}
+
+export function executeApproved(store:Store,fixture:Fixture,approvalId:string,permit:Permit,options:Options={}) {
+  return startExecution(store,fixture,approvalId,permit,options).completion;
+}
+
+async function runSelection(store:Store,fixture:Fixture,approvalId:string,
+  permit:Permit,options:Options,state:Progress) {
   const permission = {...permit};
   const {workspace,tests,approval} = await store.approved(approvalId);
   const total = tests.reduce((n,t) => n+t.chain.length,0);
   const runId = randomUUID(),start = performance.now(),startedAt = new Date().toISOString();
+  Object.assign(state,{runId,total:tests.length,pending:tests.length,plannedRequests:total});
   const plans:Awaited<ReturnType<typeof prepare>>[] = [];
   // Freeze and check the entire selection before even the first dispatch.
   for (const test of tests) {
@@ -186,16 +215,38 @@ export async function executeApproved(store:Store, fixture:Fixture, approvalId:s
       permission,approvalId,{test,total,runId,bulk:tests.length > 1}));
   }
   const results:ApiRun["results"] = new Array(tests.length);
-  let cursor = 0;
+  const dispatchStart = performance.now();
+  state.phase = "running";
+  let cursor = 0,retained = 0,stopped = false;
   async function worker() {
     while (cursor < tests.length) {
       const index = cursor++,test = tests[index];
       const resource = test.isolation?.resource;
-      results[index] = await exclusive(resource && workspace.baseUrl+" "+resource,
-        () => executeTest(workspace,test,plans[index],options));
+      const plan = plans[index];
+      const result = await exclusive(resource && workspace.baseUrl+" "+resource,async () => {
+        state.pending--;
+        state.active++;
+        if (stopped) {
+          await plan.finish("skipped");
+          return {testId:test.id,outcome:"skipped" as const,steps:[]};
+        }
+        return executeTest(workspace,test,plan,options);
+      });
+      results[index] = result;
+      state.active--;
+      state.outcomes[result.outcome]++;
+      // Stop starting new work once a combined publication is impossible.
+      // The store checks the exact serialized size including envelope bytes.
+      retained += Buffer.byteLength(JSON.stringify(result))+Buffer.byteLength(JSON.stringify(plan.audit));
+      if (retained > maxBytes || (options.stopOnFailure && result.outcome !== "passed")) stopped = true;
     }
   }
   await Promise.all(Array.from({length:Math.min(tests.length,settingsFor(fixture).concurrency)},worker));
-  return store.recordExecution({schemaVersion:1,kind:"api-run",id:runId,approvalId,startedAt,
-    durationMs:Math.ceil(performance.now()-start),results},plans.map(p => p.audit));
+  state.networkMs = Math.ceil(performance.now()-dispatchStart);
+  state.phase = "saving";
+  const saving = performance.now();
+  try {
+    return await store.recordExecution({schemaVersion:1,kind:"api-run",id:runId,approvalId,startedAt,
+      durationMs:Math.ceil(saving-start),results},plans.map(p => p.audit));
+  } finally { state.persistenceMs = Math.ceil(performance.now()-saving); }
 }

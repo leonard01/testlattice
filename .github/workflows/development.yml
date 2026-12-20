@@ -31,6 +31,16 @@ jobs:
         if: contains(github.event.head_commit.message, '[test:graphical]')
         run: QA_PROFILE=performance node scripts/qa-readiness.mjs --pin-only
       - run: npm run test:unit
+        env:
+          API_FIXTURE_EVIDENCE: ${{ github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]') && 'true' || 'false' }}
+      - name: Preserve synthetic API execution evidence
+        if: always() && github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: warehouse-${{ github.sha }}
+          path: qa-audit/warehouse/*.json
+          if-no-files-found: error
+          retention-days: 14
       - run: npx --no-install playwright install --with-deps chromium
       - name: Six core smoke cases
         run: node scripts/qa-smoke.mjs
