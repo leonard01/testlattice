@@ -1,10 +1,11 @@
 import {randomUUID} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
-import type {ApiExecutionEvidence, ApiRequest, ApiRun, ApiWorkspace, JsonValue} from "./contracts.js";
+import {stableId} from "./generation/config.js";
+import type {ApiTest,ApiExecutionEvidence, ApiRequest, ApiRun, ApiWorkspace, JsonValue} from "./contracts.js";
 import type {createApiStore} from "./store.js";
 import {safetyFault,type Audit,type Fault,type Note} from "./policy.js";
 import {authorisePlan, settingsFor, DispatchError, type Fixture, type Permit, type ResolveBasic} from "./transport.js";
-import {decode, evaluate, fieldAt, safeResponse, suggestions, valueType} from "./assertions.js";
+import {checkShape,decode, evaluate, fieldAt, safeResponse, suggestions, valueType} from "./assertions.js";
 import {protect,privateField} from "./redaction.js";
 
 type Store = ReturnType<typeof createApiStore>;
@@ -22,9 +23,27 @@ function specFor(w:ApiWorkspace,r:ApiRequest) {
   return w.specifications.find(s => s.id === r.operation?.specificationId);
 }
 
+type Plan = {runId:string;test:ApiTest;total:number;bulk:boolean};
+
+// A literal, explicit opt-in only. Never randomise generated boundary values.
+function isolated(request:ApiRequest,w:ApiWorkspace,plan:Plan,extra:string[]) {
+  const key = plan.test.isolation?.uniqueBodyField;
+  if (!key) return request;
+  const body = request.body;
+  if (request.method !== "POST" || !body || typeof body !== "object" || Array.isArray(body) ||
+      !Object.hasOwn(body,key) || body[key] !== "{{run-test-id}}" || privateField(key,extra))
+    throw new DispatchError("scope");
+  const value = stableId(plan.runId,plan.test.id);
+  const schema = specFor(w,request)?.catalogue?.operations.find(o =>
+    o.key === request.operation?.key)?.body?.schema.properties?.[key];
+  if (request.operation && (!schema || checkShape(value,schema) !== "valid")) throw new DispatchError("scope");
+  return {...request,body:{...body,[key]:value}};
+}
+
 async function prepare(store:Store,fixture:Fixture,workspace:ApiWorkspace,revision:number,
-  ids:string[],permit:Permit,approvalId?:string) {
-  const audit:Audit = {id:randomUUID(),apiId:workspace.id,revision,approvalId,
+  ids:string[],permit:Permit,approvalId?:string,plan?:Plan) {
+  const audit:Audit = {id:plan?.runId ?? randomUUID(),apiId:workspace.id,revision,approvalId,
+    testId:plan?.test.id,bulkAllowed:permit?.allowBulk === true,
     mode:approvalId ? "test" : "observation",startedAt:new Date().toISOString(),completedAt:"",
     permittedCount:Number.isSafeInteger(permit?.count) && permit.count >= 0 ? permit.count : undefined,
     postAllowed:permit?.allowPost === true,requests:[],count:0,events:[],outcome:"safety-blocked"};
@@ -37,7 +56,7 @@ async function prepare(store:Store,fixture:Fixture,workspace:ApiWorkspace,revisi
   async function finish(outcome:Audit["outcome"]) {
     audit.completedAt = new Date().toISOString();
     audit.outcome = outcome;
-    await store.recordAudit(audit);
+    if (!plan) await store.recordAudit(audit);
   }
   function errorOutcome(code:Fault) {
     if (code === "cancelled") { note("cancelled",{code}); return "cancelled" as const; }
@@ -49,17 +68,21 @@ async function prepare(store:Store,fixture:Fixture,workspace:ApiWorkspace,revisi
     const settings = settingsFor(fixture);
     audit.settings = settings;
     audit.scope = fixture.origin;
+    if (plan && (permit?.count !== plan.total || (plan.bulk && permit.allowBulk !== true)))
+      throw new DispatchError("budget");
     const requests = ids.map(id => requestFor(workspace,id));
+    if (plan) requests[0] = isolated(requests[0],workspace,plan,settings.sensitive);
     audit.requests = requests.map(r => ({
       requestId:r.id,method:r.method,timeoutMs:Math.min(r.timeoutMs ?? 15000,settings.timeoutMs),
       parameterCount:r.parameters.length,authenticated:!!r.auth,
       bodyBytes:Buffer.byteLength(r.malformedJson ?? JSON.stringify(r.body) ?? ""),
     }));
-    const send = authorisePlan(fixture,workspace.baseUrl,requests,permit,note);
+    const send = authorisePlan(fixture,workspace.baseUrl,requests,plan ? {...permit,count:requests.length} : permit,note);
     return {audit,requests,send,finish,errorOutcome,extra:settings.sensitive};
   } catch (error) {
     note("denied",{code:error instanceof DispatchError ? error.code : "scope"});
     await finish("safety-blocked");
+    if (plan) await store.recordAudit(audit);
     throw new Error(error instanceof Error && /^(Excluded operation|A live authorised)/.test(error.message)
       ? error.message : "Unauthorised API plan. Check the fixture, scope, count and POST permission.");
   }
@@ -86,15 +109,11 @@ export async function inspectRequest(store:Store, fixture:Fixture,
     suggestions:suggestions(request,specFor(workspace,request),response,extra)};
 }
 
-export async function executeApproved(store:Store, fixture:Fixture, approvalId:string,
-  permit:Permit, options:Options={}) {
-  const {workspace,tests,approval} = await store.approved(approvalId);
-  if (tests.length !== 1) throw new Error("Approve exactly one API test for this preview.");
-  const [test] = tests;
-  const {requests,send,audit,finish,extra,errorOutcome} =
-    await prepare(store,fixture,workspace,approval.revision,test.chain.map(s => s.requestId),permit,approvalId);
+async function executeTest(workspace:ApiWorkspace,test:ApiTest,prepared:Awaited<ReturnType<typeof prepare>>,
+  options:Options):Promise<ApiRun["results"][number]> {
+  const {requests,send,audit,finish,extra,errorOutcome} = prepared;
+  audit.startedAt = new Date().toISOString();
   const variables = new Map<string,JsonValue>();
-  const start = performance.now(), startedAt = new Date().toISOString();
   const steps:ApiExecutionEvidence[] = [];
   let outcome:ApiRun["results"][number]["outcome"] = "passed";
   for (const [i,step] of test.chain.entries()) {
@@ -134,6 +153,49 @@ export async function executeApproved(store:Store, fixture:Fixture, approvalId:s
     if (evidence.error) break;
   }
   await finish(outcome);
-  return store.recordRun({schemaVersion:1,kind:"api-run",id:audit.id,approvalId,startedAt,
-    durationMs:Math.ceil(performance.now()-start),results:[{testId:test.id,outcome,steps,...(steps.length < test.chain.length ? {blockedStepId:test.chain[1].id} : {})}]});
+  return {testId:test.id,outcome,steps,...(steps.length < test.chain.length ? {blockedStepId:test.chain[1].id} : {})};
+}
+
+// Hold the resource across the whole chain, including between the POST
+// and the GET. Concurrent runs on this origin use the same lock queue.
+const tails = new Map<string,Promise<void>>();
+async function exclusive<T>(key:string|undefined,work:()=>Promise<T>) {
+  if (!key) return work();
+  const prior = tails.get(key);
+  let release!:()=>void;
+  const tail = new Promise<void>(resolve => { release = resolve; });
+  tails.set(key,tail);
+  await prior;
+  try { return await work(); }
+  finally {
+    release();
+    if (tails.get(key) === tail) tails.delete(key);
+  }
+}
+
+export async function executeApproved(store:Store, fixture:Fixture, approvalId:string,
+  permit:Permit, options:Options={}) {
+  const permission = {...permit};
+  const {workspace,tests,approval} = await store.approved(approvalId);
+  const total = tests.reduce((n,t) => n+t.chain.length,0);
+  const runId = randomUUID(),start = performance.now(),startedAt = new Date().toISOString();
+  const plans:Awaited<ReturnType<typeof prepare>>[] = [];
+  // Freeze and check the entire selection before even the first dispatch.
+  for (const test of tests) {
+    plans.push(await prepare(store,fixture,workspace,approval.revision,test.chain.map(s => s.requestId),
+      permission,approvalId,{test,total,runId,bulk:tests.length > 1}));
+  }
+  const results:ApiRun["results"] = new Array(tests.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < tests.length) {
+      const index = cursor++,test = tests[index];
+      const resource = test.isolation?.resource;
+      results[index] = await exclusive(resource && workspace.baseUrl+" "+resource,
+        () => executeTest(workspace,test,plans[index],options));
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(tests.length,settingsFor(fixture).concurrency)},worker));
+  return store.recordExecution({schemaVersion:1,kind:"api-run",id:runId,approvalId,startedAt,
+    durationMs:Math.ceil(performance.now()-start),results},plans.map(p => p.audit));
 }

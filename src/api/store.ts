@@ -14,6 +14,7 @@ import {
 
 // Only the immutable import record carries the private original. It is not
 // copied through ordinary open/save, approvals, execution or history.
+const storedRun = runRecord.extend({audits:z.array(auditRecord).min(1).max(5000).optional()});
 const storedWorkspace = workspaceRecord.extend({originalBytes:z.string().max(1398104).optional()});
 const sourceDigest = (bytes:Buffer) => createHash("sha256").update(bytes).digest("hex");
 const maxBytes = 32 * 1024 * 1024;
@@ -239,11 +240,43 @@ export function createApiStore(root: string) {
     return run;
   }
 
+  function checkAudits(run:ApiRun,audits:Audit[],snapshot:Awaited<ReturnType<typeof approved>>) {
+    const {tests,approval,workspace} = snapshot;
+    const total = tests.reduce((n,t) => n+t.chain.length,0);
+    const requests = new Map(workspace.requests.map(r => [r.id,r]));
+    if (audits.length !== tests.length) throw invalid();
+    for (const [index,test] of tests.entries()) {
+      const a = audits[index],result = run.results[index];
+      if (a.mode !== "test" || a.id !== run.id || a.apiId !== approval.apiId ||
+          a.approvalId !== approval.id || a.revision !== approval.revision ||
+          a.testId !== test.id || result.testId !== test.id || a.outcome !== result.outcome ||
+          a.permittedCount !== total || (tests.length > 1 && !a.bulkAllowed) ||
+          !a.settings || a.scope !== workspace.baseUrl || a.requests.length !== test.chain.length ||
+          a.requests.some((r,i) => r.requestId !== test.chain[i].requestId ||
+            r.method !== requests.get(r.requestId)?.method || (r.method === "POST" && !a.postAllowed)) ||
+          a.count > result.steps.length || a.count < result.steps.filter(s => s.statusCode !== undefined).length)
+        throw invalid();
+    }
+  }
+
+  // One publication point for terminal evidence, including cancellations.
+  // Keep the original standalone run reader for earlier revisions.
+  async function recordExecution(input:ApiRun,records:Audit[]) {
+    const {audits,...run} = parse(storedRun,{...input,audits:records});
+    if (!audits) throw invalid();
+    const snapshot = await approved(run.approvalId);
+    checkEvidence(run,snapshot.tests,snapshot.workspace);
+    checkAudits(run,audits,snapshot);
+    await publish(runFile(run.id),{...run,audits});
+    return run;
+  }
+
   async function history(id:string) {
-    const run = await read(runFile(id),runRecord);
+    const {audits,...run} = await read(runFile(id),storedRun);
     if (run.id !== id) throw invalid();
     const snapshot = await approved(run.approvalId);
     checkEvidence(run,snapshot.tests,snapshot.workspace);
+    if (audits) checkAudits(run,audits,snapshot);
     const requests = new Map(snapshot.workspace.requests.map(r => [r.id,r]));
     const results = new Map(run.results.map(r => [r.testId,r]));
     const coverage:ApiCoverageRecord[] = snapshot.tests.flatMap(test => {
@@ -254,7 +287,7 @@ export function createApiStore(root: string) {
           outcome:result.outcome, observedStatus:result.steps[i]?.statusCode};
       });
     });
-    return {...snapshot,run,coverage};
+    return {...snapshot,run,coverage,audits};
   }
 
   async function saveProfile(scope:string,options:Partial<Configuration>) {
@@ -271,7 +304,13 @@ export function createApiStore(root: string) {
     const data = parse(auditRecord,input);
     await publish("audit-"+data.id+".json",data);
   }
-  async function audit(id:string) {
+  async function audit(id:string,testId?:string) {
+    if (!(await files()).includes("audit-"+key(id)+".json")) {
+      const {audits} = await history(id);
+      const match = testId ? audits?.find(a => a.testId === testId) : audits?.length === 1 && audits[0];
+      if (!match) throw new Error("Select a test in this run's audit history.");
+      return match;
+    }
     const record = await read("audit-"+key(id)+".json",auditRecord);
     if (record.id !== id) throw invalid();
     return record;
@@ -281,7 +320,14 @@ export function createApiStore(root: string) {
     return (await files()).filter(f => f.startsWith(prefix) && f.endsWith(".json"))
       .map(f => key(f.slice(prefix.length,-5)));
   }
-  return {list,open,original,save,appendGeneration,approve,approval,approved,recordRun,history,
-    saveProfile,openProfile,recordAudit,audit,listAudits:() => identifiers("audit"),listProfiles:() => identifiers("profile"),
+  async function listAudits() {
+    const ids = new Set(await identifiers("audit"));
+    for (const id of await identifiers("run")) {
+      if (!ids.has(id) && (await read(runFile(id),storedRun)).audits) ids.add(id);
+    }
+    return [...ids];
+  }
+  return {list,open,original,save,appendGeneration,approve,approval,approved,recordRun,recordExecution,history,
+    saveProfile,openProfile,recordAudit,audit,listAudits,listProfiles:() => identifiers("profile"),
     listApprovals:() => identifiers("approval"), listRuns:() => identifiers("run")};
 }

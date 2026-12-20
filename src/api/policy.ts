@@ -44,7 +44,7 @@ const event = z.object({
   active:z.number().int().nonnegative().optional(),pending:z.number().int().nonnegative().optional(),
 }).strict();
 export const auditRecord = z.object({
-  id:uuid,apiId:uuid,revision:z.number().int().positive(),approvalId:uuid.optional(),
+  id:uuid,apiId:uuid,testId:uuid.optional(),bulkAllowed:z.boolean().optional(),revision:z.number().int().positive(),approvalId:uuid.optional(),
   mode:z.enum(["test","observation"]),scope:scope.optional(),settings:validatedProfile.optional(),
   startedAt:z.string().datetime(),completedAt:z.string().datetime(),
   permittedCount:z.number().int().nonnegative().safe().optional(),postAllowed:z.boolean(),

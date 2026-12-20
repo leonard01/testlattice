@@ -13,7 +13,7 @@ export const upload = async name => ({kind:"file",name,bytes:await readFile(new 
 export const expectation = check => ({id:id(),origin:"human-confirmed",check});
 export const status = expected => expectation({kind:"status",op:"eq",expected});
 
-export async function fixture(t) {
+export async function fixture(t,settings) {
   const root = await mkdtemp(join(tmpdir(),"stock-preview-"));
   const items = new Map(), calls = [], spec = await upload("stock.yaml");
   const server = createServer(async (req,res) => {
@@ -65,15 +65,15 @@ export async function fixture(t) {
   }
   t?.after(close);
   const access = authoriseFixture(server,["/stock.yaml","/redirect"],
-    ["POST /items","GET /items/{id}","GET /slow","GET /drop","GET /big","GET /private","GET /protected-fields"]);
+    ["POST /items","GET /items/{id}","GET /slow","GET /drop","GET /big","GET /private","GET /protected-fields"],settings);
   const store = createApiStore(root);
   const source = {kind:"url",url:access.origin+"/stock.yaml",read:access.readSpecification};
   const permit = (count=1,allowPost=false) => ({target:access.origin,count,allowPost});
   return {root,access,store,server,items,calls,close,source,permit};
 }
 
-export async function stock(t) {
-  const f = await fixture(t);
+export async function stock(t,settings) {
+  const f = await fixture(t,settings);
   const {workspace:w} = await importSpecification(f.store,f.source,{baseUrl:f.access.origin});
   const spec = w.specifications[0];
   const post = buildRequest(spec,"POST /items"), get = buildRequest(spec,"GET /items/{id}");

@@ -144,7 +144,7 @@ export function authoriseFixture(server:Server, specPaths:string[], operations:s
 }
 
 export function settingsFor(fixture:Fixture) { return requirePolicy(fixture).gate.settings; }
-export type Permit = {target:string; count:number; allowPost:boolean};
+export type Permit = {target:string; count:number; allowPost:boolean; allowBulk?:boolean};
 export type ResolveBasic = (reference:NonNullable<ApiRequest["auth"]>) => {username:string; password:string};
 function invalid():never { throw new DispatchError("invalid-request"); }
 
@@ -219,9 +219,10 @@ export function authorisePlan(fixture:Fixture, target:string, requests:ApiReques
   if (permit.count !== plan.length || !plan.length || plan.length > 2 ||
       (plan.length === 2 && (plan[0].method !== "POST" || plan[1].method !== "GET"))) throw new DispatchError("budget");
   if (plan.some(r => r.method === "POST") && permit.allowPost !== true) throw new DispatchError("post-permission");
-  const deadline = AbortSignal.timeout(30000);
+  let deadline:AbortSignal|undefined;
   let index = 0;
   return async (variables:ReadonlyMap<string,JsonValue>, signal?:AbortSignal, basic?:ResolveBasic) => {
+    deadline ??= AbortSignal.timeout(30000);
     const request = plan[index++];
     if (!request) throw new DispatchError("budget");
     try {
