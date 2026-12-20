@@ -1,3 +1,4 @@
+import {channel} from "node:diagnostics_channel";
 import {createServer} from "node:http";
 import {once} from "node:events";
 
@@ -36,6 +37,8 @@ export async function startWarehouse(port=0,observe=()=>{}) {
   const meter = {active:0,peak:0};
   const faults = new Set();
   const server = createServer(async (req,res) => {
+    const arrivals=channel("testlattice.warehouse.arrival");
+    if(arrivals.hasSubscribers) arrivals.publish(process.hrtime.bigint().toString());
     const url = new URL(req.url,"http://fixture.invalid");
     const op = req.method+" "+url.pathname;
     meter.peak = Math.max(meter.peak,++meter.active);

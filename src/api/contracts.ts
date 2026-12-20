@@ -140,7 +140,7 @@ export const suiteScope = z.object({
 }).strict();
 export type SuiteScope = z.infer<typeof suiteScope>;
 export const expectationRule = z.object({scope:suiteScope,status,
-  extra:z.array(check).max(8).refine(list=>list.every(c=>c.kind==="exists"||c.kind==="body")).optional()}).strict();
+  extra:z.array(check).max(8).refine((list):boolean=>list.every(c=>c.kind==="exists"||c.kind==="body")).optional()}).strict();
 export type ExpectationRule = z.infer<typeof expectationRule>;
 const suite = z.object({id:apiId, name, tests:z.array(test).max(5000), generation:generation.optional(),
   rules:z.array(expectationRule.extend({id:apiId,revision})).max(256).optional()}).strict();

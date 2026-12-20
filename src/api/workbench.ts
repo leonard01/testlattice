@@ -2,11 +2,12 @@ import {randomUUID} from "node:crypto";
 import {readFile,mkdir,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {z} from "zod";
-import {apiId,check,requestSchema,suiteScope,expectationRule,type ApiRequest} from "./contracts.js";
+import {reviewer} from "./review.js";
+import {apiId,scenario,check,requestSchema,suiteScope,expectationRule,type ApiRequest} from "./contracts.js";
 import {createApiStore,ExecutionEvidenceLimitError} from "./store.js";
 import {openSuite} from "./suite.js";
 import {importSpecification,selectEndpoints} from "./import.js";
-import {saveConfiguration,techniques} from "./generation/config.js";
+import {digest,saveConfiguration,techniques} from "./generation/config.js";
 import {generateSaved} from "./generation/generator.js";
 import {decideSuggestion,type Proposal} from "./assertions.js";
 import {buildRequest,createTest} from "./requests.js";
@@ -30,16 +31,17 @@ const envelope = z.object({action:z.string(),api:apiId.optional(),suite:apiId.op
   offset:z.number().int().nonnegative().default(0),scope:suiteScope.default({})}).passthrough();
 const publicEnabled = () => process.env.TESTLATTICE_PETSTORE_READ === "1";
 
-async function localWarehouse(root:string):Promise<Warehouse> {
+async function localWarehouse(root:string,items=false):Promise<Warehouse> {
   const {startWarehouse} = await import(new URL("../../demo/warehouse.mjs",import.meta.url).href);
   // Rebind the saved loopback port only by holding the actual server.
-  const file = join(root,"warehouse.port");
+  const file = join(root,items?"items.port":"warehouse.port");
   let port = 0;
   try { port = z.number().int().min(1024).max(65535).parse(Number(await readFile(file,"utf8"))); }
   catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Check the saved warehouse port."); }
-  const demo = await startWarehouse(port);
+  const demo = items ? await (await import(new URL("../../demo/api-items.mjs",import.meta.url).href)).startItems(port) :
+    await startWarehouse(port);
   try {
-    const access = authoriseFixture(demo.server,[],demo.operations,{profile:"controlled"});
+    const access = authoriseFixture(demo.server,[],demo.operations,{profile:items?"standard":"controlled"});
     if (!port) {
       await mkdir(root,{recursive:true});
       await writeFile(file,new URL(access.origin).port,{flag:"wx"});
@@ -52,14 +54,18 @@ export function workbench(root:string) {
   const store = createApiStore(root);
   let demo:Promise<Warehouse>|undefined;
   const warehouse = () => demo ??= localWarehouse(root).catch(e => { demo=undefined; throw e; });
+  let itemServer:Promise<Warehouse>|undefined,observation:AbortController|undefined;
+  const items=()=>itemServer??=localWarehouse(root,true).catch(e=>{itemServer=undefined;throw e;});
   let editor:{key:string;model:Suite}|undefined;
   let preview:{token:string;change:Preview;key:string}|undefined;
   const undo:{key:string;restore:()=>Promise<unknown>}[] = [];
   let report:{id:string;value:Report}|undefined;
   let task:ReturnType<typeof startExecution>|undefined;
-  let terminal:{runId?:string;error?:string}|undefined;
+  let currentId:string|undefined;
+  let terminal:{runId?:string;error?:string;dispatched?:number;planned?:number}|undefined;
   let busy = false;
-  let observed:{requestId:string;suggestions:Proposal[]}|undefined;
+  let observed:{requestId:string;suggestions:Proposal[];revision:number;api:string;
+    evidence:NonNullable<import("./contracts.js").ApiTest["chain"][number]["observation"]>}|undefined;
   const basicId = randomUUID();
   const basic = (ref:NonNullable<ApiRequest["auth"]>) => {
     const username = process.env.TESTLATTICE_FIXTURE_USER,password = process.env.TESTLATTICE_FIXTURE_PASSWORD;
@@ -69,6 +75,8 @@ export function workbench(root:string) {
   const publicTarget = (base:string) => base === petstoreBase;
   async function grant(target:string) {
     if (publicTarget(target)) return petstoreReadGrant();
+    const port=await readFile(join(root,"items.port"),"utf8").catch(()=>"");
+    if(port && target==="http://127.0.0.1:"+port) return (await items()).access;
     const {access} = await warehouse();
     if (target !== access.origin) throw new Error("This target is available for design only.");
     return access;
@@ -88,11 +96,12 @@ export function workbench(root:string) {
         reason = "Only one public GET /store/order/1 without headers or credentials is allowed.";
     }
     return {id,revision:approval.revision,name:workspace.name,target,tests:tests.length,count:planned.length,
-      post:planned.some(r => r.method === "POST"),profile,reason,external:publicTarget(target)};
+      deviations:reviewer(workspace).summary(tests),acknowledged:approval.acknowledgedHigh,
+      warehouse:profile?.profile==="controlled",post:planned.some(r => r.method === "POST"),profile,reason,external:publicTarget(target)};
   }
   async function run(raw:unknown):Promise<unknown> {
     const d = envelope.parse(raw),{action,offset,scope} = d;
-    if (action === "progress") return {state:task?.progress(),terminal};
+    if (action === "progress") return {state:task?.progress(),terminal,approvalId:currentId};
     if (action === "cancel") { task?.cancel(); return {}; }
     if (action === "home") {
       const entries = [];
@@ -101,11 +110,11 @@ export function workbench(root:string) {
         entries.push({...item,name:w.name,base:w.baseUrl,suites:w.suites.length,
           operations:w.specifications.at(-1)?.catalogue?.operations.length ?? 0});
       }
-      return {entries,documents,techniques,publicEnabled:publicEnabled(),running:!!task && !terminal};
+      return {entries,documents,techniques,latest:terminal?.runId,unpublished:!!terminal?.error,publicEnabled:publicEnabled(),running:!!task && !terminal};
     }
     if (action === "history") return store.executionHistory(offset,20);
     if (action === "import") {
-      const method = z.enum(["warehouse","file","url","manual"]).parse(d.method);
+      const method = z.enum(["warehouse","items","file","url","manual"]).parse(d.method);
       const base = z.string().parse(d.base ?? "").trim();
       if (method === "manual") {
         const saved = await store.save({id:randomUUID(),name:z.string().parse(d.name),baseUrl:base,
@@ -113,7 +122,11 @@ export function workbench(root:string) {
         return {id:saved.workspace.id};
       }
       let result;
-      if (method === "warehouse") {
+      if(method==="items") {
+        const {specification}=await import(new URL("../../demo/api-items.mjs",import.meta.url).href);
+        result=await importSpecification(store,{kind:"file",name:"items.json",bytes:Buffer.from(JSON.stringify(specification))},
+          {baseUrl:(await items()).access.origin});
+      } else if (method === "warehouse") {
         const bytes = await readFile(new URL("../../tests/fixtures/api/generation.yaml",import.meta.url));
         result = await importSpecification(store,{kind:"file",name:"warehouse.yaml",bytes},{baseUrl:(await warehouse()).access.origin});
       } else if (method === "url") {
@@ -139,7 +152,7 @@ export function workbench(root:string) {
       const selected = d.all === true ? [...failed] : ids.parse(d.ids);
       if (!selected.length || selected.some(key => !failed.has(key))) throw new Error("Select only assertion failures.");
       const {approval} = await store.history(id);
-      const next = await store.approve(approval.apiId,approval.revision,approval.suiteId,selected);
+      const next = await store.approve(approval.apiId,approval.revision,approval.suiteId,selected,d.acknowledge===true);
       return {id:next.id};
     }
     if (action === "plan") return approvedPlan(apiId.parse(d.id));
@@ -151,16 +164,23 @@ export function workbench(root:string) {
           (plan.post && !p.allowPost) || (plan.tests>1 && !p.allowBulk) || (plan.external && !p.allowPublic))
         throw new Error("Confirm this exact target, request count and required permissions.");
       const target = await grant(p.target);
-      const local = plan.external ? undefined : await warehouse();
+      const local = plan.warehouse ? await warehouse() : undefined;
       local?.faults.clear();
       if (local && d.defects === true) for (const k of ["omission","boundary","schema","status","value"]) local.faults.add(k);
       terminal = undefined;
+      currentId=id;
       task = startExecution(store,target,id,p,{stopOnFailure:d.stop === true,basic});
       task.completion.then(result => { terminal = {runId:result.id}; },e => {
-        terminal = {error:e instanceof ExecutionEvidenceLimitError ?
+        terminal = {planned:plan.count,dispatched:task?.progress().dispatched??0,
+          error:e instanceof Error && /Unauthorised API plan|Excluded operation|live authorised/.test(e.message)?
+          "Plan denied before dispatch. Check the authorised operations and request scope." : e instanceof ExecutionEvidenceLimitError ?
           "Evidence exceeded 32 MiB. No results were saved. Check server effects before approving smaller selections." :
           "Execution did not publish a result. Check the request plan, fixture and storage before attempting another run."};
       }).finally(() => local?.faults.clear());
+      return {};
+    }
+    if(action==="discard") {
+      if(preview && d.token===preview.token) {preview.change.cancel();preview=undefined;}
       return {};
     }
     const api = apiId.parse(d.api);
@@ -206,9 +226,23 @@ export function workbench(root:string) {
         if (task && !terminal) throw new Error("Wait for the active execution.");
         const permit = approvalInput.parse(d.permit);
         if (permit.count !== 1 || w.baseUrl !== permit.target) throw new Error("Confirm the saved target.");
-        const result = await inspectRequest(store,await grant(w.baseUrl),{apiId:api,revision,requestId:apiId.parse(d.id)},permit,{basic});
-        observed={requestId:result.requestId,suggestions:result.suggestions};
-        return result;
+        const id=apiId.parse(d.id),request=w.requests.find(r=>r.id===id);
+        if(!request || request.parameters.some(p=>p.value && typeof p.value==="object"))
+          throw new Error("A captured request needs its approved prerequisite.");
+        observation=new AbortController();
+        observed=undefined;
+        try {
+          const result=await inspectRequest(store,await grant(w.baseUrl),{apiId:api,revision,requestId:id},permit,
+            {basic,signal:observation.signal});
+          const evidence={requestId:id,status:result.status,at:result.observedAt,auditId:result.auditId,
+            bytes:result.responseBytes,durationMs:Math.round(result.durationMs),
+            specRevision:w.specifications.find(s=>s.id===request.operation?.specificationId)?.revision};
+          observed={requestId:id,suggestions:result.suggestions,api,revision,evidence};
+          return {...result,evidence};
+        } catch(e) {
+          throw new Error(observation.signal.aborted?"Observation cancelled. No status accepted.":
+            "No HTTP result. Check target permission, request limits and availability.");
+        } finally {observation=undefined;}
       }
       if (action === "saveRequest") {
         const r = requestSchema.parse({...z.record(z.unknown()).parse(d.request),id:randomUUID(),
@@ -246,6 +280,9 @@ export function workbench(root:string) {
           check:{kind:"status",op:"eq",expected:follow.status}}]});
       }
       const test = createTest(request.name,steps);
+      test.chain[0].scenario=scenario.parse(d.scenario??"unknown");
+      if(observed && observed.api===api && observed.revision===revision && observed.requestId===request.id &&
+         observed.evidence.auditId===d.auditId) test.chain[0].observation=observed.evidence;
       test.reviewRequired = false;
       const id = randomUUID();
       w.suites.push({name:test.name,id,tests:[test]});
@@ -255,7 +292,14 @@ export function workbench(root:string) {
     if (!editor || editor.key !== key || editor.model.revision !== latest)
       editor = {key,model:await openSuite(store,api,suite)};
     const model = editor.model;
-    if (preview?.key === key && action === "review") preview = undefined;
+    if(action==="advice") {
+      const {workspace:w}=await store.open(api,latest);
+      const test=w.suites.find(s=>s.id===suite)?.tests.find(t=>t.id===d.id);
+      if(!test) throw new Error("Reopen the case.");
+      if(observed && observed.api===api && observed.revision===latest && observed.requestId===test.chain[0].requestId &&
+         d.auditId===observed.evidence.auditId) test.chain[0].observation=observed.evidence;
+      return reviewer(w).inspect(test);
+    }
     if (action === "review") return {facets:model.facets(),suggestions:model.suggestions(),
       coverage:d.generated === true ? model.coverage() : undefined,undo:undo.at(-1)?.key === key};
     if (action === "view") return model.view(scope,{limit:25,offset,collapsed:z.array(z.string()).optional().parse(d.collapsed)});
@@ -264,10 +308,10 @@ export function workbench(root:string) {
       const rules = z.array(expectationRule).min(1).max(64).parse(d.rules);
       const change = model.expectations(rules);
       preview = {token:randomUUID(),change,key};
-      return {token:preview.token,count:change.count,protected:change.protectedIds.length,
+      return {breakdown:change.breakdown,deviations:change.deviations,token:preview.token,count:change.count,protected:change.protectedIds.length,
         conflicts:change.conflicts.length,unresolved:change.unresolved,matched:change.matched};
     }
-    if (action === "previewRows" || action === "apply" || action === "discard") {
+    if (action === "previewRows" || action === "apply") {
       if (!preview || d.token !== preview.token || key !== preview.key) throw new Error("Preview expired. Preview again.");
       const change = preview.change;
       if (action === "previewRows") {
@@ -276,7 +320,6 @@ export function workbench(root:string) {
         return selected.length ? model.view({ids:selected},{limit:25}).page : [];
       }
       preview = undefined;
-      if (action === "discard") { change.cancel(); return {}; }
       const applied = await change.apply();
       undo.push({key,restore:applied.undo});
       if (undo.length > 8) undo.shift();
@@ -292,7 +335,13 @@ export function workbench(root:string) {
     if (action === "edit") {
       const checks = z.array(check).min(1).optional().parse(d.checks);
       const request = requestSchema.optional().parse(d.request);
-      return model.edit(apiId.parse(d.id),{checks,request,step:z.number().int().nonnegative().optional().parse(d.step)}).apply();
+      const step=z.number().int().nonnegative().parse(d.step??0);
+      const evidence=observed && observed.revision===latest && observed.api===api &&
+        d.auditId===observed.evidence.auditId?observed.evidence:undefined;
+      const source=z.enum(["observed","inferred","documented"]).optional().parse(d.source);
+      if(source==="observed" && (!evidence || !checks?.some(c=>c.kind==="status" && c.expected===evidence.status)))
+        throw new Error("Observe the current request before selecting its status.");
+      return model.edit(apiId.parse(d.id),{checks,request,step,source,observation:evidence}).apply();
     }
     if (action === "remove") {
       const change = model.remove(scope);
@@ -300,10 +349,11 @@ export function workbench(root:string) {
       return {revision:(await change.apply()).revision};
     }
     const approval = model.approval(scope);
-    if (action === "approval") return {count:approval.ids.length,unresolved:approval.unresolved,
+    const fingerprint=digest([key,latest,scope,approval.ids]);
+    if (action === "approval") return {fingerprint,breakdown:approval.breakdown,deviations:approval.deviations,count:approval.ids.length,unresolved:approval.unresolved,
       requests:approval.count,target:approval.target,post:approval.post};
-    if (action === "approve" && d.confirm === approval.ids.length && d.confirm && preview?.key !== key) {
-      const approved = await approval.approve();
+    if (action === "approve" && d.confirm === approval.ids.length && d.confirm && d.fingerprint===fingerprint) {
+      const approved = await approval.approve(d.acknowledge===true);
       editor = undefined;
       undo.length = 0;
       return {id:approved.id};
@@ -312,10 +362,11 @@ export function workbench(root:string) {
   }
   return {
     async handle(raw:unknown) {
+      if ((raw as {action?:string})?.action==="cancelObservation") {observation?.abort(); return {};}
       if (busy) throw new Error("A change is being saved. Try again shortly.");
       busy = true;
       try { return await run(raw); } finally { busy = false; }
     },
-    close() { task?.cancel(); if (demo) void demo.then(d => d.close()).catch(()=>{}); },
+    close() { task?.cancel(); observation?.abort(); if(itemServer) void itemServer.then(d=>d.close()).catch(()=>{}); if (demo) void demo.then(d => d.close()).catch(()=>{}); },
   };
 }

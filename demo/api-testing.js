@@ -366,7 +366,7 @@ actions.approval=async()=>{
     <div>${btn("approve","Approve "+p.count+" tests","primary","",!p.count)}</div></div></div>`);
 };
 actions.backReview=()=>openReview();
-actions.approve=async()=>{const a=await call("approve",{scope:approvalScope,confirm:approvalPlan.count});await actions.plan(a.id);};
+actions.approve=async()=>{const a=await call("approve",{scope:approvalScope,fingerprint:approvalPlan.fingerprint,confirm:approvalPlan.count});await actions.plan(a.id);};
 
 let plan,groupFilter={},failedIds=new Set();
 actions.plan=async id=>{
