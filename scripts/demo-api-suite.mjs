@@ -92,6 +92,10 @@ try {
     generationMs:batch.elapsedMs,reproduced:replay.reused,requestsSent:f.calls.length}));
   const {operations,fields,constraints,techniques,pairwise,truncated,awaitingReview} = batch.report.coverage;
   const counts = ({covered,total}) => [covered,total];
+  assert.deepEqual([operations,fields,constraints,techniques,pairwise].map(counts),
+    [[6,6],[32,32],[75,83],[42,42],[732,958]]);
+  assert.equal(pairwise.state,"incomplete");
+  assert.ok(batch.report.budget.incomplete && batch.report.budget.omittedTechniques.length);
   console.log("Suite probes",JSON.stringify({operations:counts(operations),fields:counts(fields),
     constraints:counts(constraints),techniques:counts(techniques),pairs:counts(pairwise),
     pairState:pairwise.state,truncated,awaitingReview,budget:batch.report.budget}));

@@ -6,6 +6,7 @@ import {cpus} from "node:os";
 import {fixture,upload} from "../fixtures/api/fixture.mjs";
 import {capacityFile} from "../fixtures/api/generation-capacity.mjs";
 import {executeApproved} from "../../dist/api/execution.js";
+import {violations} from "../../dist/api/generation/coverage.js";
 import {openSuite} from "../../dist/api/suite.js";
 import {importSpecification} from "../../dist/api/import.js";
 import {saveConfiguration} from "../../dist/api/generation/config.js";
@@ -25,6 +26,15 @@ async function sample(t,file,options={}) {
 test("API F warehouse preparation, explicit choices, conflicts, cancel, undo and immutable decisions",async () => {
   const {stdout} = await promisify(execFile)(process.execPath,["scripts/demo-api-suite.mjs"]);
   console.log(stdout.trim());
+});
+
+test("API F wrong array type is distinct from minimum and maximum item counts",() => {
+  const slots = {location:"body",trail:["slots"],required:true,
+    schema:{type:"array",minItems:1,maxItems:4,items:{type:"string"}}};
+  for (const [value,expected] of [["wrong-type",["type"]],[[],["minItems"]],
+    [Array(5).fill("am"),["maxItems"]],[["am"],[]]]) {
+    assert.deepEqual(violations({body:{slots:value}},slots),expected);
+  }
 });
 
 test("API F generated field-specific decisions undo in order, reproduce and execute only the filtered approval",async t => {

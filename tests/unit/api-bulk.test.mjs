@@ -74,6 +74,23 @@ test("API F bulk scope, three repeat runs, reversed approval, single comparison 
     operations:f.calls.length-1,reset:true}));
 });
 
+test("API F interruption after dispatch cannot publish a standalone success audit or retry a POST",async t => {
+  const f = await chains(t);
+  const approval = await f.select({}).approve();
+  const interrupted = {...f.store,async recordExecution(result,audits) {
+    assert.equal(result.results.length,3);
+    assert.equal(audits.length,3);
+    assert.ok(audits.every(a => a.count === 2 && a.outcome === "passed"));
+    throw new Error("Simulated interruption before publication");
+  }};
+  await assert.rejects(executeApproved(interrupted,f.access,approval.id,f.permission),/Simulated interruption/);
+  const reopened = createApiStore(f.root);
+  assert.equal(f.items.size,3);
+  assert.equal(f.calls.filter(c => c.method === "POST").length,3);
+  assert.deepEqual(await reopened.listAudits(),[]);
+  assert.deepEqual(await reopened.listRuns(),[]);
+});
+
 test("API F invalid last isolation binding denies the whole selection without overwriting literal inputs",async t => {
   const f = await chains(t,(_f,tests) => { tests[2].isolation.uniqueBodyField = "quantity"; });
   await assert.rejects(f.run(await f.select({}).approve()),/Unauthorised/);
