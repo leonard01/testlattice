@@ -328,6 +328,24 @@ export function createApiStore(root: string) {
     return (await files()).filter(f => f.startsWith(prefix) && f.endsWith(".json"))
       .map(f => key(f.slice(prefix.length,-5)));
   }
+  async function executionHistory(offset=0,limit=20) {
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+      throw new Error("Choose a nonnegative offset and 1 to 100 executions.");
+    const ids = await identifiers("run");
+    // Read terminal metadata from the pinned files, newest publication first.
+    const ordered = [];
+    for (const id of ids) ordered.push({id,time:(await lstat(join(folder,runFile(id)))).mtimeMs});
+    ordered.sort((a,b) => b.time-a.time || a.id.localeCompare(b.id));
+    const items = [];
+    for (const {id} of ordered.slice(offset,offset+limit)) {
+      const record = await read(runFile(id),storedRun);
+      if (record.id !== id) throw invalid();
+      const pin = await approval(record.approvalId);
+      items.push({id,approvalId:pin.id,apiId:pin.apiId,suiteId:pin.suiteId,revision:pin.revision,
+        startedAt:record.startedAt,durationMs:record.durationMs,total:record.results.length});
+    }
+    return {total:ids.length,items};
+  }
   async function listAudits() {
     const ids = new Set(await identifiers("audit"));
     for (const id of await identifiers("run")) {
@@ -335,7 +353,7 @@ export function createApiStore(root: string) {
     }
     return [...ids];
   }
-  return {list,open,original,save,appendGeneration,approve,approval,approved,recordRun,recordExecution,history,
+  return {list,open,original,save,appendGeneration,approve,approval,approved,recordRun,recordExecution,history,executionHistory,
     saveProfile,openProfile,recordAudit,audit,listAudits,listProfiles:() => identifiers("profile"),
     listApprovals:() => identifiers("approval"), listRuns:() => identifiers("run")};
 }

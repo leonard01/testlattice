@@ -5,6 +5,7 @@ import {join} from "node:path";
 import {warehouse} from "../fixtures/api/warehouse.mjs";
 import {prepareWarehouse} from "../fixtures/api/prepare.mjs";
 import {createApiStore} from "../../dist/api/store.js";
+import {executionReport,approveFailureRerun,openReport} from "../../dist/api/report.js";
 import {startExecution} from "../../dist/api/execution.js";
 
 const ms = start => Math.round(performance.now()-start);
@@ -63,5 +64,62 @@ test("API G complete frozen warehouse selection over controlled HTTP with indepe
     if (!matches) disagreements.push(test.generated.operation.method+" "+test.generated.operation.path+" "+expected+"->"+status);
   }
   console.log("Warehouse mismatches",JSON.stringify(counts(disagreements)));
-  assert.ok(outcomes.passed > 0 && disagreements.length > 0);
+  assert.deepEqual(counts(disagreements),{"POST /inventory 409->400":1,"POST /inventory 422->400":88,
+    "POST /shipments 400->422":91});
+  const aggregate = performance.now();
+  const report = executionReport(history);
+  const {totals,steps:stepCounts,dimensions,generation,catalogue} = report.summary();
+  const aggregationMs = ms(aggregate);
+  const groupCount = report.groups().total;
+  const pairs = Object.fromEntries(Object.entries(generation).map(([key,c]) => [key,c.pairwise.covered]));
+  console.log("Warehouse report",JSON.stringify({aggregationMs,totals,groupCount,pairs,
+    operations:dimensions.operation,assertions:dimensions.assertion,techniques:dimensions.technique}));
+  assert.deepEqual(totals,{planned:1000,generated:1000,approved:1000,executed:1000,passed:820,failed:180,unexecuted:0});
+  assert.deepEqual(stepCounts,totals);
+  assert.equal(catalogue.discovered,6);
+  assert.equal(generation.generated.pairwise.total,958);
+  assert.equal(pairs.executed,732);
+  assert.equal(generation.executed.operations.covered,6);
+  assert.equal(generation.executed.fields.covered,32);
+  assert.equal(generation.executed.constraints.covered,75);
+  assert.equal(dimensions.observed[422].executed,91);
+  assert.equal(dimensions.statusComparison["422 -> 400"].failed,88);
+  assert.equal(report.results({verdict:"assertion-failed",expected:"422",observed:400}).total,88);
+  assert.equal(report.results({method:"POST",endpoint:"/inventory",verdict:"assertion-failed"}).total,89);
+  assert.equal(report.results({violation:"required omission"}).total,110);
+  assert.equal(report.results({},990,20).items.length,10);
+  assert.throws(() => report.results({},0,201));
+  const exported = JSON.parse(report.exportResults());
+  assert.equal(exported.results.length,1000);
+  assert.ok(!JSON.stringify(exported).includes("bodyText"));
+  assert.equal(exported.issues.reduce((n,g) => n+g.count,0),180);
+  assert.ok(groupCount > 3 && groupCount < 180);
+  for (const g of exported.issues) {
+    const rows = report.results({group:g.id});
+    assert.equal(rows.total,g.count);
+    assert.ok(rows.items.every(r => r.verdict === "assertion-failed" && r.operations.includes(g.operation)));
+  }
+  await preserve("report",{aggregationMs,...exported});
+  const selected = report.rerunSelection();
+  assert.equal(selected.length,180);
+  const sample = report.inspect(selected[0]);
+  assert.equal(sample.result.outcome,"assertion-failed");
+  assert.ok(sample.steps[0].specification.digest);
+  assert.ok(sample.generated.rationale);
+  assert.ok(sample.steps[0].assertions[0].decision);
+  assert.ok(sample.result.steps[0].response.bodyText);
+  assert.equal(sample.audit.count,1);
+  await assert.rejects(approveFailureRerun(f.store,run.id,selected.slice(1)),/exact historical/);
+  const subset = await approveFailureRerun(f.store,run.id,selected);
+  const repeat = await startExecution(f.store,f.access,subset.id,
+    {target:plan.target,count:180,allowBulk:true,allowPost:true}).completion;
+  assert.deepEqual(repeat.results.map(r => r.testId),selected);
+  assert.ok(repeat.results.every(r => r.outcome === "assertion-failed"));
+  const again = await openReport(fresh,repeat.id);
+  assert.equal(again.summary().totals.generated,1000);
+  assert.equal(again.summary().totals.executed,180);
+  assert.equal(again.summary().generation.executed.pairwise.covered,0);
+  assert.deepEqual(again.groups(0,200),report.groups(0,200));
+  assert.deepEqual((await openReport(fresh,run.id)).summary(),report.summary());
+  console.log("Warehouse replay",JSON.stringify({confirmed:selected.length,reproduced:repeat.results.length}));
 });
