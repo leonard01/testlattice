@@ -48,6 +48,9 @@ function* focused({axes}:StrategyInput) {
   for (const {field,invalid} of axes) for (const change of invalid) yield [{field,change}];
 }
 function* positiveVariance({axes,mode}:StrategyInput) {
+  // Standalone combination modes need the all-base row as well. In
+  // complete mode it merges with the representative request.
+  if (mode !== "representative" && axes.some(axis => axis.valid.length)) yield [];
   yield* combinations(axes,mode);
 }
 function* negativeVariance({axes,mode}:StrategyInput) {

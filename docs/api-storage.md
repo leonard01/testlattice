@@ -1,6 +1,6 @@
 # API definitions and local history
 
-The experimental TypeScript library now supports [specification import and controlled fixture requests](manual-testing/api-import-and-requests.md). It adds no browser page, public HTTP route or generator. The [graphical testing workflow](manual-testing/graphical-library.md) remains available. No API feature is part of the v0.4.0 release.
+The experimental TypeScript library now supports [specification import and controlled fixture requests](manual-testing/api-import-and-requests.md). The [offline generator](api-generation.md) builds suites from selected operations. It adds no browser page or public HTTP route. The [graphical testing workflow](manual-testing/graphical-library.md) remains available. No API feature is part of the v0.4.0 release.
 
 ## What gets saved
 

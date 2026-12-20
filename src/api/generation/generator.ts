@@ -168,6 +168,8 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
   }
   summary.gaps = [...issues];
   const report = {...summary,generated:requests.length,covered:coverage.size,
+    uncovered:summary.selected.filter(key => !coverage.has(key)),
+    catalogueWarnings:[...spec.catalogue.warnings],
     elapsedMs:Math.ceil(performance.now()-start)};
   return {suite,requests,report};
 }

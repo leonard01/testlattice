@@ -38,6 +38,25 @@ test("API E CFG-01/02 complete mode, independently selectable techniques and con
   assert.deepEqual(config({techniques:["happy","negative"]}),config({techniques:["negative","happy"]}));
 });
 
+test("API E CFG-03 standalone strategies cover every documented pair and finite product without padding",async t => {
+  const {spec} = await source(t);
+  const [op] = spec.catalogue.operations;
+  selectEndpoints(spec.catalogue,[op.key]);
+  op.parameters = [];
+  op.body = {required:true,schema:{type:"object",required:["a","b","c"],properties:
+    Object.fromEntries(["a","b","c"].map(k => [k,{type:"string",enum:["x","y"]}]))}};
+  for (const mode of ["pairwise","exhaustive"]) {
+    const {requests,report} = generate(spec,config({techniques:["happy-variance"],combinations:mode}));
+    const rows = requests.map(r => r.body);
+    assert.equal(rows.length,mode === "pairwise" ? 7 : 8);
+    assert.equal(new Set(rows.map(r => [r.a,r.b,r.c].join(""))).size,rows.length);
+    assert.equal(report.truncated,false);
+    for (const [x,y] of [["a","b"],["a","c"],["b","c"]]) {
+      assert.deepEqual(new Set(rows.map(row => row[x]+row[y])),new Set(["xx","xy","yx","yy"]));
+    }
+  }
+});
+
 test("API E GEN-01 independent positive oracle for patterns, decimal steps, nested formats and arrays",async t => {
   const {spec} = await source(t,"generation.yaml");
   const c = config({techniques:["happy","happy-variance"],limit:5000});
@@ -69,6 +88,10 @@ test("API E GEN-04 changing a business-looking label cannot manufacture an error
   const op = spec.catalogue.operations[0];
   op.responses = {default:{}};
   op.body.schema = {type:"object",properties:{discount:{type:"number"},email:{type:"string"}}};
+  const headerCases = generate(spec,config({techniques:["boundary"]})).suite.tests;
+  assert.equal(headerCases.length,6);
+  assert.ok(headerCases.every(c => c.generated.variations.every(v => v.field === "header/X-Client")));
+  op.parameters = [];
   const batch = generate(spec,config({techniques:["happy","negative","boundary"]}));
   assert.ok(batch.requests.length > 0);
   assert.ok(batch.suite.tests.every(item => item.reviewRequired && !item.chain[0].assertions.length));
