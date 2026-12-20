@@ -238,7 +238,10 @@ export function workbench(root:string) {
             bytes:result.responseBytes,durationMs:Math.round(result.durationMs),
             specRevision:w.specifications.find(s=>s.id===request.operation?.specificationId)?.revision};
           observed={requestId:id,suggestions:result.suggestions,api,revision,evidence};
-          return {...result,evidence};
+          const sample=createTest(request.name,[{request,assertions:[]}]);
+          sample.chain[0].observation=evidence;
+          sample.chain[0].scenario=scenario.parse(d.scenario??"unknown");
+          return {...result,evidence,context:reviewer(w).inspect(sample)};
         } catch(e) {
           throw new Error(observation.signal.aborted?"Observation cancelled. No status accepted.":
             "No HTTP result. Check target permission, request limits and availability.");
@@ -253,8 +256,9 @@ export function workbench(root:string) {
       }
       const request = w.requests.find(r => r.id === apiId.parse(d.id));
       if (!request) throw new Error("Save the request first.");
+      const acceptedSources=z.array(z.number().int().nonnegative()).parse(d.accepted??[]);
       const assertions = z.array(check).max(128).parse(d.checks).map(c => {
-        const proposal = observed?.requestId === request.id && observed.suggestions.find(p =>
+        const proposal = observed?.requestId === request.id && observed.evidence.auditId===d.auditId && observed.suggestions.find((p,i) => acceptedSources.includes(i) &&
           "check" in p && JSON.stringify(p.check) === JSON.stringify(c));
         const accepted = proposal && decideSuggestion(proposal,true);
         if (accepted && "check" in accepted) return accepted;

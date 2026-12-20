@@ -130,12 +130,12 @@ function showError(e) {
 }
 async function act(fn,label="Loading…") {
   if (working) return;
-  working=true;
+  working=true;document.body.setAttribute("aria-busy","true");
   $("notice").hidden=true;
   if ($("error")) $("error").hidden=true;
   const timer=setTimeout(()=>{ $("busy").textContent=label; $("busy").hidden=false; },90);
   try { await fn(); } catch(e) { showError(e); }
-  finally { clearTimeout(timer); $("busy").hidden=true; working=false; }
+  finally { clearTimeout(timer); $("busy").hidden=true; working=false;document.body.removeAttribute("aria-busy"); }
 }
 function dialog(title,html) {
   modal.innerHTML=`<div class="line head"><h2 id="modalTitle">${esc(title)}</h2>${btn("close","Close","right")}</div>
@@ -677,7 +677,7 @@ actions.export=async()=>{
   link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
 
-let requestItem,proposals=[];
+let requestItem,proposals=[],accepted=[];
 actions.builder=async()=>{
   page("builder",1,heading("Request builder",w.base,btn("open","Back to API","",w.id))+
     `<div class="cols"><section class="card stack">
@@ -692,7 +692,7 @@ actions.builder=async()=>{
 };
 function requestForm(r={name:"New request",method:"GET",path:"/",parameters:[]},saved=false) {
   requestItem=r;
-  observedId=undefined;dirty=!saved&&!!r.id;
+  accepted=[];observedId=undefined;dirty=!saved&&!!r.id;
   $("request").innerHTML=field("Name","requestName",r.name)+`<div class="grid">${select("Method","requestMethod",["GET","POST"],r.method)+field("Path","path",r.path)}</div>
     <label>Parameters and headers · JSON array<textarea id="params" rows="5">${json(r.parameters)}</textarea></label>
     <small>Example · [{"in":"query","name":"limit","value":1}]</small>
@@ -724,6 +724,7 @@ actions.saveRequest=async()=>{
     body:checked("malformed")?undefined:parse("body"),malformedJson:checked("malformed")?value("body"):undefined};
   const saved=await call("saveRequest",{request,basic:checked("basic")});
   w.revision=saved.revision;
+  await refresh();
   requestForm(await call("request",{id:saved.id}),true);
 };
 actions.observe=async()=>{
@@ -734,7 +735,7 @@ actions.observe=async()=>{
   clearConsent();observedId=undefined;
   $("observed").textContent="Observing one request…";
   let r;
-  try {r=await call("observe",{id,permit:grant});}
+  try {r=await call("observe",{id,permit:grant,scenario:value("scenario")||"unknown"});}
   catch(e){$("observed").textContent="No HTTP status available.";throw e;}
   observedId=r.auditId;
   if(editing) {
@@ -743,17 +744,17 @@ actions.observe=async()=>{
     $("observed").innerHTML=notice(c)+pre(r.response);
     return;
   }
-  proposals=r.suggestions.filter(x=>x.check);
-  $("observed").innerHTML=`<p>HTTP ${r.status} · ${r.durationMs} ms · ${r.responseBytes} bytes</p>${pre(r.response)}
+  accepted=[];proposals=r.suggestions.filter(x=>x.check);
+  $("observed").innerHTML=`<p>HTTP ${r.status} · ${r.durationMs} ms · ${r.responseBytes} bytes</p>${notice(r.context)}${pre(r.response)}
   ${r.suggestions.filter(x=>x.followUp).map(x=>`<p>Suggested follow-up · ${esc(x.followUp)} using ${esc(x.capturePointer)}. No extra request has been sent.</p>`).join("")}
   <h3>Select a suggestion to add it</h3>${proposals.map((p,i)=>btn("suggestion",p.origin+" · "+p.check.kind+" "+(p.check.pointer??p.check.expected??""),"link",i)).join("")}`;
 };
-actions.suggestion=i=>{$("checks").value=JSON.stringify([...parse("checks",[]),proposals[i].check],null,2);};
+actions.suggestion=i=>{accepted.push(+i);dirty=true;$("checks").value=JSON.stringify([...parse("checks",[]),proposals[i].check],null,2);};
 actions.createTest=async()=>{
   const checks=[...bodyChecks("builder"),...parse("checks",[])];
   if(value("expected")) checks.unshift({kind:"status",op:"eq",expected:+value("expected")});
   const follow=value("follow")?{requestId:value("follow"),pointer:value("pointer"),parameter:value("parameter"),type:value("captureType"),status:+value("getStatus")}:undefined;
-  const x=await call("createTest",{id:requestItem.id,checks,follow,scenario:value("scenario"),auditId:observedId});
+  const x=await call("createTest",{id:requestItem.id,checks,follow,accepted,scenario:value("scenario"),auditId:observedId});
   await refresh();await actions.suite(x.id);
 };
 act(async()=>{

@@ -7,6 +7,7 @@ import {fixture,upload} from "../fixtures/api/fixture.mjs";
 import {capacityFile} from "../fixtures/api/generation-capacity.mjs";
 import {executeApproved} from "../../dist/api/execution.js";
 import {violations} from "../../dist/api/generation/coverage.js";
+import {reviewer,classify,conventional} from "../../dist/api/review.js";
 import {openSuite} from "../../dist/api/suite.js";
 import {importSpecification} from "../../dist/api/import.js";
 import {saveConfiguration} from "../../dist/api/generation/config.js";
@@ -26,6 +27,54 @@ async function sample(t,file,options={}) {
 test("API F warehouse preparation, explicit choices, conflicts, cancel, undo and immutable decisions",async () => {
   const {stdout} = await promisify(execFile)(process.execPath,["scripts/demo-api-suite.mjs"]);
   console.log(stdout.trim());
+});
+
+test("API warning severity uses applicable mappings independently of the verdict",()=>{
+  for(const [codes,scenario,value,level] of [
+    [["201","400"],"creation",200,"High"],[["200"],"valid",500,"High"],
+    [["200","201"],"creation",200,"Warning"],[["200","202"],"processing",202,"Info"],
+    [["2XX"],"processing",200,""],[["200","default"],"valid",500,"Warning"],
+    [["201","400"],"invalid",201,"Warning"],[["201","400"],"invalid",422,"Info"],
+    [[],"missing",400,"Warning"],[[],"conflict",409,"Info"],[[],"unknown",200,"Info"]
+  ]) assert.equal(classify(codes,scenario,"POST",value).level,level);
+  assert.deepEqual(conventional("invalid","POST"),[400,422]);
+  assert.deepEqual(conventional("creation","POST"),[201]);
+  assert.deepEqual(conventional("valid","GET"),[200]);
+});
+
+test("API review ambiguous success, incomplete schema and legacy uncertainty remain distinct",async t=>{
+  const {w,batch}=await sample(t,await upload("generation.yaml"));
+  w.requests=batch.requests;
+  const item=batch.suite.tests.find(t=>!t.reviewRequired);
+  const r=w.requests.find(r=>r.id===item.chain[0].requestId);
+  const op=w.specifications[0].catalogue.operations.find(o=>o.key===r.operation.key);
+  item.generated.oracle="review";item.generated.rationale="No unique documented success selector.";
+  item.chain[0].assertions=[];
+  op.responses={"200":{},"201":{}};
+  assert.match(reviewer(w).inspect(item).reasons.join(" "),/unique/);
+  assert.deepEqual(reviewer(w).inspect(item,0,undefined,200).reasons,[]);
+  op.responses["200"].schema={type:"object",unsupported:["oneOf"]};
+  assert.match(reviewer(w).inspect(item,0,undefined,200).reasons.join(" "),/schema/);
+  delete item.generated.rationale;
+  assert.match(reviewer(w).inspect(item).reasons.join(" "),/legacy/);
+});
+
+test("API bulk checks preserve protection and decision IDs, block differing bodies and undo together",async t=>{
+  const {open}=await sample(t,await upload("generation.yaml"));
+  const model=await open();
+  const scope={state:"unresolved"},extra=[{kind:"exists",pointer:"/error",expected:true}];
+  const rule={scope,status:400,extra};
+  const conflict=model.expectations([rule,{...rule,extra:[{...extra[0],expected:false}]}]);
+  assert.ok(conflict.conflicts.length);
+  await assert.rejects(conflict.apply(),/conflicting/);
+  const change=model.expectations([rule]);
+  const applied=await change.apply();
+  const next=await open();
+  const checks=next.inspect(change.ids[0]).test.chain[0].assertions;
+  assert.deepEqual(checks.map(a=>a.check.kind),["status","exists"]);
+  assert.deepEqual(checks[1].decision.rules,checks[0].decision.rules);
+  await applied.undo();
+  assert.equal((await open()).inspect(change.ids[0]).test.chain[0].assertions.length,0);
 });
 
 test("API review status cannot clear a simultaneous uncertain input and missing mapping",async t=>{
