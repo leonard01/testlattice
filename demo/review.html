@@ -1161,7 +1161,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <button type="button" id="nav-new" data-view="instructions" aria-current="page">New Test</button>
       <button type="button" id="nav-run" data-view="run">Run Tests</button>
       <button type="button" id="nav-existing" data-view="existing">Test Management</button>
-      <button type="button" id="nav-api" onclick="window.open('/api-testing','_blank','noopener')">API Testing</button>
+      <button type="button" id="nav-api" onclick="location.assign('/api-testing')">API Testing</button>
       <div class="report-nav-label" id="reports-nav-heading">Reports</div>
       <div role="group" aria-labelledby="reports-nav-heading" class="report-nav">
         <button type="button" id="nav-diagnostics" data-view="diagnostics">Test Execution History</button>
@@ -13705,7 +13705,8 @@ const elementImageDialog = $("element-image-preview");
       };
       window.addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue="";}});
     })();
-    showWorkspace("instructions");
+    const moduleEntry = new URLSearchParams(location.search).get("module");
+    showWorkspace(["run","existing","discovery","diagnostics"].includes(moduleEntry) ? moduleEntry : "instructions");
   /* group-flow-script */
 </script>
 <script type="module">/* visual-module */</script>

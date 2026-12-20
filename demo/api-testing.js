@@ -28,6 +28,81 @@ const parse = (id,alt) => {
   catch { throw Error("Check the JSON in "+$(id).closest("label").textContent.split("\n")[0]+"."); }
 };
 const actions = {};
+
+function bodyForm(prefix) {
+  return `<details class="bodyForm"><summary>Optional body check</summary><div class="grid">${select("Assertion",prefix+"kind",[
+    ["","No additional body check"],["empty","Empty HTTP body"],["text","Exact text"],["contains","Contains text"],
+    ["exists","JSON field exists"],["absent","JSON field absent"],["string","JSON string"],["number","JSON number"],
+    ["boolean","JSON boolean"],["null","JSON null"]])}
+    ${field("JSON pointer",prefix+"pointer","","placeholder=/id")+field("Value",prefix+"value")}
+    </div><small>Text checks use the decoded string. Empty checks require a missing response body. JSON paths start with /.</small></details>`;
+}
+function bodyChecks(prefix) {
+  const kind=value(prefix+"kind"),pointer=value(prefix+"pointer"),raw=$(prefix+"value").value;
+  if(!kind) return [];
+  if(kind==="empty") return [{kind:"exists",pointer:"",expected:false}];
+  const text=kind==="text"||kind==="contains";
+  if(!text && !pointer.startsWith("/")) throw Error("Enter a JSON pointer such as /id.");
+  if(kind==="exists"||kind==="absent") return [{kind:"exists",pointer,expected:kind==="exists"}];
+  if(kind==="boolean" && !["true","false"].includes(raw)) throw Error("Enter true or false.");
+  if(kind==="number" && (!raw.trim()||!Number.isFinite(+raw))) throw Error("Enter a finite number.");
+  if(kind==="contains"&&!raw) throw Error("Enter the expected text.");
+  const expected=kind==="null"?null:kind==="number"?+raw:kind==="boolean"?raw==="true":raw;
+  return [{kind:"body",pointer:text?"":pointer,op:kind==="contains"?"contains":"eq",expected}];
+}
+function describeCheck(c) {
+  if(c.kind==="exists"&&!c.pointer&&!c.expected) return "Empty response";
+  if(c.kind==="documented-status") return "HTTP "+c.responseCode;
+  return [c.kind==="status"?"HTTP":c.kind,c.pointer,c.name,c.op,JSON.stringify(c.expected),c.responseCode,
+    c.maximumMs&&c.maximumMs+" ms",c.min!==undefined?c.min+"–"+c.max:""].filter(Boolean).join(" ");
+}
+function caseSummary({test,requests}) {
+  return requests.map((r,i)=>{
+    const checks=test.chain[i].assertions;
+    const params=r.parameters.map(p=>p.name+" = "+JSON.stringify(p.value)).join(" · ");
+    return `<div class="case-summary"><strong>${verb(r.method)} ${esc(r.path)}</strong> · ${esc(test.name)}
+      <p>${esc(test.generated?.rationale||"Manually authored request")}</p>
+      <p>${esc(params)} ${esc(r.malformedJson??JSON.stringify(r.body))}</p>
+      ${checks.map(a=>tag(describeCheck(a.check)+" · "+(a.decision?.kind||a.origin)+(a.suggestedFrom?" from "+a.suggestedFrom:""))).join(" ")}
+      ${checks.some(a=>"pointer" in a.check)?"":tag("No body assertion")}</div>`;
+  }).join("");
+}
+function notice(row) {
+  const n=row.notices;
+  const o=row.observation;
+  return `<div class="callout ${row.high?"bad":""}"><strong>${esc(row.operation)} · ${esc(row.scenario)} · Spec revision ${row.revision??"—"}</strong>
+    <p>Documented alternatives ${esc(row.codes.join(", ")||"unknown")} · Chosen ${row.authored??"—"} · Observed ${row.observed??"—"} · Run ${row.execution??"—"}</p>
+    <p>Conventional suggestions ${esc(row.suggestions.join(" / ")||"insufficient evidence")}</p>
+    ${n.map(x=>`<p><strong>${x.level==="High"?"⚠ High · contract deviation":x.level}</strong> · ${x.source} ${x.value} · ${esc(x.reason)}</p>`).join("")}
+    ${o?`<small>Observation ${esc(o.at)} · ${o.durationMs} ms · ${o.bytes} bytes · audit ${esc(o.auditId)}</small>`:""}</div>`;
+}
+function deviations(d,ack=false) {
+  if(!d?.rows.length) return "";
+  return `<section class="callout ${d.high?"bad":""}"><strong>${d.high?"⚠ High · documented contract deviation · "+d.high+" cases":""} ${d.warnings?"Warning · "+d.warnings+" cases":""}</strong>
+    ${ack?" · Known deviations acknowledged at approval":""}
+    <details><summary>Compare expectations and outcomes</summary>${d.rows.map(r=>`<small>${esc(r.id)}</small>`+notice(r)).join("")}</details></section>`;
+}
+function breakdown(b) {
+  if(!b) return "";
+  const counts=items=>items.map(x=>esc(x.label)+" × "+x.count).join(" · ");
+  return `<div><b>${counts(b.operations)}</b><p>Sources · ${counts(b.sources)}<br>Techniques · ${counts(b.techniques)||"Manual"}</p>
+    ${b.reasons.length?`<p class="warn">${counts(b.reasons)}</p>`:""}
+    <details><summary>Representative requests and checks</summary>${b.samples.map(caseSummary).join("")}</details></div>`;
+}
+const scenarioSelect=()=>select("Scenario","scenario",[["unknown","Unspecified"],["valid","Valid input"],["creation","Create"],["processing","Process"],["invalid","Invalid field"],["missing","Missing resource"],["conflict","Conflict"]]);
+let dirty=false,modalDirty=false,observedId,offsetNow=0;
+const pending=()=>dirty||modalDirty||!!draft||!!rules.length;
+window.addEventListener("beforeunload",e=>{if(pending()){e.preventDefault();e.returnValue="";}});
+document.addEventListener("input",e=>{
+  if(modal.contains(e.target)) modalDirty=true;
+  else if(!e.target.closest("#filters,#resultFilters,#cases,#results") && e.target.id!=="theme" &&
+    (["builder","open","home"].includes(screen)||e.target.closest(".bodyForm")||e.target.id==="status")) dirty=true;
+});
+function clearConsent() {
+  for(const key of ["allow","post"]) if($(key)) $(key).checked=false;
+}
+window.addEventListener("pageshow",()=>{clearConsent();theme();});
+
 let library,w,suite,approvalId,runId,screen,report,review,generated;
 let working=false,poll;
 const names = {happy:"Standard happy path",negative:"Standard negative","happy-variance":"Increased happy variance",
@@ -73,13 +148,21 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("button[data-do]");
   if (!b || b.disabled) return;
   const action=b.dataset.do;
+  if(action==="stopObservation"){void call("cancelObservation").catch(showError);return;}
+  if(["home","stage","open","history","suite","live","builder","plan","results","manual","warehouse","items"].includes(action) && pending()) {
+    if(!confirm("Discard unsaved inputs and leave this view?")) return;
+    dirty=modalDirty=false;rules=[];draft=null;
+  }
   act(()=>actions[action](b.dataset.id,b),({generate:"Generating tests and measuring coverage…",apply:"Saving new revision…",approve:"Pinning approved tests…"})[action]);
 });
 const stages=["Import","Generate","Review","Approve","Execute","Results"];
 function page(name,stage,html) {
   clearTimeout(poll);
-  modal.close();
+  modal.close();modal.replaceChildren();
+  dirty=modalDirty=false;rules=[];draft=null;
   screen=name;
+  $("returnRun").hidden=name==="live" || !library?.running && !library?.latest && !library?.unpublished;
+  $("returnRun").textContent=library?.running?"Active execution":library?.unpublished?"Last attempt":"Latest results";
   sessionStorage.setItem("api-screen",JSON.stringify({name,api:w?.id,suite:suite?.id,runId,approvalId}));
   $("steps").innerHTML=stages.map((s,i)=>`<button data-do="stage" data-id="${i}" ${stage===i?'aria-current="step"':""}
     ${[false,!w,!suite,!suite,!approvalId,!runId][i]?"disabled":""}><span>${i+1}</span>${s}</button>`).join("");
@@ -107,8 +190,10 @@ actions.home=async()=>{
     <section class="card stack">${tag("Controlled demo","ok")}<h2>Warehouse API</h2>
     <p>Explore inventory, shipments and reservations with six operations. Runs stay on this machine.</p>
     <div>${btn("warehouse","Import warehouse demo","primary")}</div>
-    <small>Uses the bundled OpenAPI document. No credentials needed.</small></section></div>
-    ${heading("Saved APIs","Resume a draft, open an approval or view execution history.",library.running?btn("live","View active execution","primary"):btn("history","Execution history"))}
+    <small>Stateless synthetic data. No credentials needed.</small>
+    <h3>Item verification</h3><p>Save a GET and verify a POST with its captured ID. One local record, reset when the review server restarts.</p>
+    <div>${btn("items","Import item demo")}</div></section></div>
+    ${heading("Saved APIs","Resume a draft, open an approval or view execution history.",btn("history","Execution history"))}
     <section class="card">${library.entries.length?table(["API","Base URL","Operations","Suites","Revision",""],library.entries.map(x=>[
       esc(x.name),esc(x.base),x.operations,x.suites,x.revision,btn("open","Open","",x.id)])):"<p>Imported APIs and registered targets will appear here.</p>"}</section>`);
   $("byUrl").onchange=()=>{$("upload").hidden=checked("byUrl");$("remote").hidden=!checked("byUrl");};
@@ -119,6 +204,7 @@ async function ingest(data) {
   await actions.open(id);
 }
 actions.register=()=>ingest({method:"manual",name:value("apiName"),base:value("manualBase")});
+actions.items=()=>ingest({method:"items"});
 actions.warehouse=()=>ingest({method:"warehouse"});
 actions.upload=async()=>{
   if (checked("byUrl")) return ingest({method:"url",url:value("url"),base:value("base")});
@@ -208,7 +294,8 @@ function scope() {
 const targetScope=()=>selection.size?{ids:[...selection]}:scope();
 const filter=(id,label,values)=>select(label,id,[["","All"],...values]);
 actions.suite=async id=>{suite=w.suites.find(s=>s.id===id);generated=approvalId=runId=undefined;await openReview();};
-async function openReview(fresh=false) {
+async function openReview(fresh=false,retain=false) {
+  const filtersBefore=retain?scope():{},picked=retain?Array.from(selection):[],at=retain?offsetNow:0;
   if(!suite) throw Error("Open a suite first.");
   collapsed.clear();selection.clear();rules=[];exclusions.clear();draft=null;
   review=await call("review",{generated:suite.generated});
@@ -217,6 +304,7 @@ async function openReview(fresh=false) {
     btn("open","Settings","",w.id)+btn("approval","Review approval","primary"))+
     `<div class="stack">${metrics([["Generated / saved",f.total],["Documented",f.documented],["Needs review",f.unresolved,"warn"],
       ["Ready",f.total-f.unresolved-f.approved],["Approved",f.approved,"ok"],...(generated?[["Duplicates removed",generated.duplicates]]:[])])}
+    <div class="line">${f.unresolved?btn("pending","Review "+f.unresolved+" unresolved","warn"):""}${f.high?btn("high","⚠ High · "+f.high+" cases","bad"):""}</div>
     ${coverage(review.coverage)}
     <section class="card stack">
     <div class="line"><h2>Bulk expectations</h2>${tag(s.bulkEligible+" eligible")}${review.undo?btn("undo","Undo last change","right"):""}</div>
@@ -226,7 +314,7 @@ async function openReview(fresh=false) {
       ...s.endpoints.map((x,i)=>["e"+i,x.key+" · "+x.count]),...s.violations.map((x,i)=>["v"+i,x.violation+" · "+x.count])])}
       ${field("Expected HTTP status","status","","type=number min=100 max=599 placeholder=100–599")}
       ${btn("preview","Preview changes","primary") + btn("queue","Add rule","link")}
-    </div><div id="rules" hidden></div></section>
+    </div>${bodyForm("bulk")}<div id="rules" hidden></div></section>
     <section class="card stack"><div class="line"><h2>Test catalogue</h2><span id="selected" class="sub"></span>
       <div class="right actions">${btn("clear","Clear filters & selection","link")+btn("remove","Remove cases","link bad")}</div></div>
     <div id="filters" class="grid filters">${field("Search","search","","type=search placeholder=Search…")}
@@ -244,20 +332,29 @@ async function openReview(fresh=false) {
   }
   filters.onchange=e=>{if(e.target.id!=="search") updateFilters();};
   $("search").oninput=()=>updateFilters(220);
-  await list();
+  for(const [k,v] of Object.entries(filtersBefore)) $(k).value=v;
+  selection=new Set(picked);
+  await list(at);
 }
+actions.pending=()=>{selection.clear();filterKeys.forEach(k=>$(k).value="");$("state").value="unresolved";$("suggest").value="pending";return list();};
+actions.high=async()=>{const a=await call("approval",{scope:{}});dialog("Contract deviations",deviations(a.deviations));};
+let eligibleNow=0;
 function selectedLabel() {
-  $("selected").textContent=selection.size?selection.size+" selected across pages · selection takes priority":"Actions use all filtered cases";
+  $("selected").textContent=selection.size?selection.size+" selected across pages · overrides filters":"No selection · all eligible cases within filters";
+  main.querySelector('[data-do="approval"]').textContent="Review approval · "+(selection.size?selection.size+" selected":eligibleNow+" eligible");
 }
 const collapsed = new Set();
 async function list(offset=0) {
   const data=await call("view",{scope:scope(),offset,collapsed:[...collapsed]});
+  if(offset && !data.page.length) return list();
+  offsetNow=offset;
+  eligibleNow=data.total-data.unresolved;
   selectedLabel();
   $("cases").innerHTML=`<details><summary>${data.total} matches · ${data.groups.length} operations</summary>
     ${data.groups.map(g=>btn("collapse",(g.collapsed?"Show ":"Hide ")+g.key+" · "+g.count,"link",g.key)).join("")}</details>`+
     table(["Pick","Method","Endpoint","Case","Technique","Expectation","State"],data.page.map(r=>[
       `<input type="checkbox" aria-label="Select ${esc(r.name)}" data-case="${r.id}" ${selection.has(r.id)?"checked":""}>`,verb(r.method),
-      esc(r.endpoint),btn("inspect",r.name,"link",r.id),esc([...new Set(r.tags.map(t=>t.technique))].join(", ")),esc(r.source),
+      esc(r.endpoint),btn("inspect","Review · "+r.name,"link",r.id)+(r.high?tag("⚠ High","bad"):"")+r.reasons.map(x=>"<p>"+esc(x)+"</p>").join(""),esc([...new Set(r.tags.map(t=>t.technique))].join(", ")),esc(r.source),
       tag(({eligible:"Ready",unresolved:"Requires review",approved:"Approved"})[r.state],r.state==="unresolved"?"warn":r.state==="approved"?"ok":"")]))+pager(data.visible,offset,"catalogue");
   $("cases").onchange=e=>{
     const id=e.target.dataset.case;
@@ -281,15 +378,16 @@ function rule() {
     filter={...filter,method,endpoint};
   }
   if(key.startsWith("v")) filter.violation=s.violations[n].violation;
-  return {scope:filter,status};
+  const extra=bodyChecks("bulk");
+  return {scope:filter,status,...(extra.length?{extra}:{})};
 }
 actions.queue=()=>{
   rules.push(rule());
-  $("status").value="";
+  $("status").value="";$("bulkkind").value="";
   $("rules").hidden=false;
   $("rules").innerHTML=rules.map(r=>tag(r.status+" · "+(r.scope.ids?r.scope.ids.length+" selected":Object.values(r.scope).join(" / ")||"All"))).join(" ")+btn("clearRules","Clear rules","link");
 };
-actions.clearRules=()=>{rules=[];$("rules").hidden=true;};
+actions.clearRules=()=>{dirty=!!value("status");rules=[];$("rules").hidden=true;};
 let proposed=[];
 actions.preview=async()=>{
   proposed=value("status")||!rules.length?[...rules,rule()]:[...rules];
@@ -302,6 +400,8 @@ async function previewChange() {
   dialog(d.conflicts?"Conflicting expectations":"Preview expectations",
     metrics([["Matched",d.matched],["Would change",d.count],["Protected",d.protected],["Conflicts",d.conflicts,"bad"],["Still unresolved",d.unresolved]])+
     `<p>${d.conflicts?"Incompatible status choices affect the same cases. Exclude those cases or cancel and revise the rules.":"Explicit HTTP choices · "+proposed.map(r=>r.status).join(", ")+" · "+exclusions.size+" excluded"}</p>
+    <p>Protected cases include documented or individual decisions, changed requests and chains.</p>
+    ${deviations(d.deviations)}${breakdown(d.breakdown)}
     <div id="affected" class="stack"></div><div class="dialog-actions actions">${btn("discard","Cancel") +btn("apply","Apply expectations","primary","",!!d.conflicts||!d.count)}</div>`);
   await actions.previewPage(0);
 }
@@ -310,8 +410,19 @@ actions.previewPage=async offset=>{
   $("affected").innerHTML=table(["Case","Source",""],data.map(r=>[esc(r.name),esc(r.source),btn("exclude","Exclude","link",r.id)]))+pager(draft.conflicts||draft.count,+offset,"previewPage");
 };
 actions.exclude=id=>{exclusions.add(id);return previewChange();};
-actions.discard=async()=>{await call("discard",{token:draft.token});draft=null;modal.close();};
-actions.close=()=>draft?actions.discard():modal.close();
+actions.discard=async()=>{
+  const token=draft.token;
+  draft=null;modal.close();modalDirty=dirty=false;
+  for(const id of ["status","bulkkind","bulkpointer","bulkvalue"]) $(id).value="";
+  actions.clearRules();
+  try {await call("discard",{token});} finally {
+    const old=w.revision;
+    await refresh();
+    if(old!==w.revision) await openReview(false,true);
+    $("status").focus();
+  }
+};
+actions.close=()=>{if(draft)return actions.discard();if(modalDirty&&!confirm("Discard unsaved case changes?"))return;modalDirty=false;modal.close();};
 modal.addEventListener("cancel",e=>{e.preventDefault();act(actions.close);});
 async function changed() {
   draft=null;
@@ -326,34 +437,68 @@ actions.remove=async()=>{
     await call("remove",{scope,confirm:count});await changed();
   }
 };
+let decisionSource;
+const consent=r=>`<p>One request to ${esc(w.base)} · ${verb(r.method)} ${esc(r.path)}. Even GET may have effects. Warehouse is stateless. Item POST replaces the local record until server restart.</p>
+  ${box("allow","Authorise one request to "+w.base)}${r.method==="POST"?box("post","Allow POST for this observation"):""}
+  ${btn("observe","Send once")} ${btn("stopObservation","Cancel observation")}<div id="observed"></div>`;
 actions.inspect=async id=>{
   editItem=await call("inspect",{id});
-  const {test,requests}=editItem;
-  dialog(test.name,`<p>${esc(test.generated?.rationale||"Manually authored")} · ${test.reviewRequired?"Review required":"Resolved"}</p>
-    ${requests.map((r,i)=>`<details ${i===0?"open":""}><summary>${verb(r.method)} ${esc(r.path)}</summary>
-    <h3>Assertions and sources</h3>${pre(test.chain[i].assertions)}<h3>Request</h3>${pre(r)}
-    ${btn("editStep","Edit step","link",i)}</details>`).join("")}
-    <details><summary>Generation rationale and variation</summary>${pre(test.generated)}</details>`);
+  const {test,requests,context}=editItem;
+  const p=await call("approval",{scope:{ids:[id]}});
+  const fields=test.generated?.variations.map(v=>[v.field,v.constraint].filter(Boolean).join(" ")).filter(Boolean);
+  dialog(test.name,caseSummary(editItem)+
+    `<p>${esc([...new Set(fields)].join(" · "))}</p>`+
+    context.map(c=>notice(c)+c.reasons.map(reason=>`<p class="warn">${esc(reason)}</p>`).join("")).join("")+
+    requests.map((r,i)=>`<details><summary>Advanced · step ${i+1} · request, assertions and provenance</summary>
+    ${pre({request:r,checks:test.chain[i].assertions,isolation:test.isolation,captures:test.chain[i].captures,generated:test.generated})}</details>
+    ${btn("editStep","Configure step "+(i+1),"",i)}`).join("")+
+    `<p>${esc(p.target)} · ${p.count} eligible · ${p.requests} requests · ${p.post?"POST included":"No eligible POST"}. Approval sends no requests.</p>
+    ${p.deviations.high?box("singleAck","Acknowledge high contract deviations"):""}
+    ${btn("approveOne","Approve this case","primary",id,!p.count)}`);
+  actions.approveOne=async()=>{
+    const a=await call("approve",{scope:{ids:[id]},fingerprint:p.fingerprint,acknowledge:checked("singleAck"),confirm:1});
+    approvalId=a.id;
+    await openReview(false,true);
+    $("notice").hidden=false;$("notice").textContent="Case approved. Choose Execute to authorise the request.";
+  };
 };
+function choices(c) {
+  const documented=c.codes.filter(x=>/^2\d\d$/.test(x));
+  return notice(c)+`<p>Choose a status explicitly. Listed responses do not map individual invalid inputs.</p><div class="line">
+    ${documented.length===1&&c.scenario!=="invalid"?btn("choose","Documented "+documented[0],"link","documented-"+documented[0]):""}
+    ${c.suggestions.map(x=>btn("choose","Conventional "+x,"link","inferred-"+x)).join("")}
+    ${observedId&&c.observed?btn("choose","Observed "+c.observed,"link","observed-"+c.observed):""}</div>`;
+}
+actions.choose=x=>{const [source,status]=x.split("-");$("override").value=status;decisionSource=source;modalDirty=true;};
 actions.editStep=i=>{
-  const r=editItem.requests[i];
-  dialog("Edit case",`<p>Leave the status blank to keep expectations. Request changes need fresh review. Any new checks replace individual or bulk checks on this step.</p>
-  ${field("Individual expected status","override","","type=number")}
-  <details><summary>Request and other checks</summary>
-  <label>Request JSON<textarea rows="9" id="editRequest">${json(r)}</textarea></label>
-  <label>Additional checks (JSON array)<textarea id="editChecks">[]</textarea></label></details>
-  ${btn("saveEdit","Save revision","primary",i)}`);
+  const r=editItem.requests[i],c=editItem.context[i];
+  observedId=decisionSource=undefined;
+  const documented=editItem.test.chain[i].assertions.some(a=>a.origin==="documented");
+  dialog("Edit case",caseSummary(editItem)+`<p>Adding a check keeps existing assertions. A new exact status replaces only a non-documented exact status. Changed requests require fresh review.</p>
+    <div id="advice">${documented?notice(c):choices(c)}</div>
+    ${documented?"<b>Documented status protected</b>":field("Individual expected status","override","","type=number")}
+    ${bodyForm("individual")}
+    ${+i===0?`<details><summary>Observe response · optional</summary>${consent(r)}</details>`:""}
+    <details><summary>Advanced · request and additional assertions</summary>
+    <label>Request JSON<textarea rows="9" id="editRequest">${json(r)}</textarea></label>
+    <label>Additional checks (JSON array)<textarea rows="3" id="editChecks">[]</textarea></label></details>
+    ${btn("saveEdit","Save revision","primary",i)}`);
+  if($("override")) $("override").oninput=()=>decisionSource=undefined;
+  $("editRequest").oninput=()=>{clearConsent();observedId=decisionSource=undefined;};
 };
 actions.saveEdit=async i=>{
-  const r=parse("editRequest"),checks=parse("editChecks",[]);
+  const r=parse("editRequest"),checks=[...bodyChecks("individual"),...parse("editChecks",[])];
   if(value("override")) checks.unshift({kind:"status",op:"eq",expected:+value("override")});
-  await call("edit",{id:editItem.test.id,step:+i,checks:checks.length?checks:undefined,
-    request:JSON.stringify(r)===JSON.stringify(editItem.requests[i])?undefined:r});
-  await changed();
+  const changedRequest=JSON.stringify(r)!==JSON.stringify(editItem.requests[i]);
+  if(changedRequest && (decisionSource||checks.length)) throw Error("Save the changed request first, then review expectations on the new revision.");
+  await call("edit",{id:editItem.test.id,step:+i,checks:checks.length?checks:undefined,source:decisionSource,auditId:observedId,
+    request:changedRequest?r:undefined});
+  await refresh();
+  await openReview(false,true);
 };
 let approvalPlan;
 actions.approval=async()=>{
-  if(rules.length || value("status")) throw Error("Preview or clear your pending expectations before approval.");
+  if(rules.length || value("status") || value("bulkkind")) throw Error("Preview or clear your pending expectations before approval.");
   approvalScope=screen==="review"?targetScope():{};
   approvalPlan=await call("approval",{scope:approvalScope});
   const p=approvalPlan;
@@ -361,12 +506,15 @@ actions.approval=async()=>{
     `<div class="stack">${metrics([["Ready for approval",p.count],["Requires review",p.unresolved,"warn"],["Planned requests",p.requests]])}
     <div class="card stack"><h2>${esc(p.target)}</h2>
     <p>${p.unresolved?"Cases missing confirmed expectations or requiring further review are excluded. ":""}Approval pins this selection and its current expectations. No requests are sent.</p>
-    <p>${p.post?"This selection contains POST requests. Execution needs separate permission.":"Read-only GET requests."}</p>
+    ${deviations(p.deviations)}${p.deviations.high?box("ack","I acknowledge the high contract deviations for this selection"):""}
+    ${breakdown(p.breakdown)}
+    <p>${!p.count?"Empty plan · no eligible requests.":p.post?"This selection contains POST requests. Execution needs separate permission.":"Read-only GET requests."}</p>
     <details><summary>Selection scope</summary>${pre(approvalScope)}</details>
-    <div>${btn("approve","Approve "+p.count+" tests","primary","",!p.count)}</div></div></div>`);
+    <div>${p.unresolved?btn("resolve","Resolve outstanding cases"):""}${btn("approve","Approve "+p.count+" tests","primary","",!p.count)}</div></div></div>`);
 };
+actions.resolve=async()=>{await openReview();await actions.pending();};
 actions.backReview=()=>openReview();
-actions.approve=async()=>{const a=await call("approve",{scope:approvalScope,fingerprint:approvalPlan.fingerprint,confirm:approvalPlan.count});await actions.plan(a.id);};
+actions.approve=async()=>{const a=await call("approve",{scope:approvalScope,fingerprint:approvalPlan.fingerprint,acknowledge:checked("ack"),confirm:approvalPlan.count});await actions.plan(a.id);};
 
 let plan,groupFilter={},failedIds=new Set();
 actions.plan=async id=>{
@@ -376,9 +524,10 @@ actions.plan=async id=>{
   page("plan",4,heading("Execute approved tests",p.name+" · Approved revision "+p.revision)+
     `<div class="stack">${metrics([["Approved tests",p.tests],["HTTP requests",p.count],["Profile",s?.profile||"Disabled"],
       ["Rate limit",s?s.rps+" / s":"—"],["Concurrency",s?.concurrency||"—"]])}
+    ${deviations(p.deviations,!!p.acknowledged)}
     <section class="card stack"><h2>${esc(p.target)}</h2>
     ${p.reason?`<p class="bad">${esc(p.reason)}</p>`:`<p>Allow about ${Math.ceil(p.count/s.rps)} seconds at the rate limit, plus response time. Timeout up to ${s.timeoutMs/1000}s per request. No retries or redirect following.</p>
-      ${p.external?`<p class="warn">One external GET /store/order/1. No credentials or modifications.</p>`:select("Warehouse behaviour","mode",[["clean","Baseline · normal validation"],["defects","Synthetic defects · controlled demo"]])}
+      ${p.external?`<p class="warn">One external GET /store/order/1. No credentials or modifications.</p>`:!p.warehouse?"<p>Local item fixture · restart server to reset.</p>":select("Warehouse behaviour","mode",[["clean","Baseline · normal validation"],["defects","Synthetic defects · controlled demo"]])}
       ${box("allow","I authorise "+p.count+" requests to "+p.target)}
       ${p.post?box("post","Allow POST requests for this execution"):""}
       ${box("stop","Stop starting cases after the first non-pass")}
@@ -390,6 +539,7 @@ function permit(target,count,bulk,external) {
 }
 actions.start=async()=>{
   await call("start",{id:approvalId,permit:permit(plan.target,plan.count,plan.tests>1,plan.external),defects:value("mode")==="defects",stop:checked("stop")});
+  library.running=true;library.unpublished=false;
   await actions.live();
 };
 actions.live=async()=>{
@@ -398,11 +548,19 @@ actions.live=async()=>{
   await tick();
 };
 async function tick() {
-  const {state,terminal}=await call("progress");
+  const {state,terminal,approvalId:active}=await call("progress");
+  if(active) approvalId=active;
   if(screen!=="live") return;
-  if(!state) throw Error("No active run. Check history for completed runs. Interrupted work may have no saved evidence.");
-  if(terminal?.runId) return actions.results(terminal.runId);
-  if(terminal?.error) throw Error(terminal.error);
+  if(!state) {await actions.home();throw Error("No active execution. Check History for published runs.");}
+  if(terminal) {
+    library.running=false;library.latest=terminal.runId;library.unpublished=!!terminal.error;
+    if(terminal.runId) return actions.results(terminal.runId);
+    page("terminal",4,heading("Execution ended","No result was published.")+
+      `<div class="card stack"><p class="bad">${esc(terminal.error)}</p>
+       <strong>${terminal.dispatched} of ${terminal.planned} requests dispatched</strong>
+       <div class="line">${btn("plan","Return to plan","primary",approvalId)+btn("history","Open history")}</div></div>`);
+    return;
+  }
   const o=state.outcomes,done=state.total-state.pending-state.active;
   $("progress").max=state.total||1;
   $("progress").value=done;
@@ -410,12 +568,12 @@ async function tick() {
   $("counts").innerHTML=metrics([["Passed",o.passed,"ok"],["Assertion failures",o["assertion-failed"],"bad"],["Errors",o["execution-error"]],["Outstanding",state.total-done],["Cancelled",o.cancelled]]);
   poll=setTimeout(()=>{if(screen==="live") tick().catch(showError);},450);
 }
-actions.cancel=async()=>{await call("cancel");$("phase").textContent="Cancelling…";};
+actions.cancel=async()=>{await call("cancel");if($("phase")) $("phase").textContent="Cancelling…";};
 actions.history=async offset=>{
   const data=await call("history",{offset:+offset||0});
   page("history",5,heading("Execution history","Each run opens its own approved revision.")+
     `<section class="card stack">${data.total?table(["Started","Run","Revision","Cases","Duration",""],data.items.map(r=>[
-      date(r.startedAt),r.id.slice(0,8),r.revision,r.total,r.durationMs+" ms",btn("results","Open results","",r.id)])):"<p>No saved executions.</p>"}${pager(data.total,+offset||0,"history",20)}</section>`);
+      date(r.startedAt),r.id.slice(0,8),r.revision,r.total+(r.high?" · ⚠ High "+r.high:""),r.durationMs+" ms",btn("results","Open results","",r.id)])):"<p>No saved executions.</p>"}${pager(data.total,+offset||0,"history",20)}</section>`);
 };
 actions.results=async id=>{
   runId=id;groupFilter={};failedIds.clear();
@@ -433,6 +591,7 @@ actions.results=async id=>{
     `<div class="stack">
     ${metrics([["Planned",t.approved],["Executed",t.executed],["Passed",t.passed,"ok"],["Failed tests",t.failed,"bad"],["Failed assertions",failures,"bad"],
       ["Errors",errorCount],["Cancelled",cancelled],["Unexecuted",t.unexecuted]])}
+    ${deviations(report.deviations,!!report.acknowledged)}
     <progress aria-label="Passed tests out of planned tests" max="${t.approved}" value="${t.passed}"></progress>
     <div class="line"><b>${(duration/1000).toFixed(2)} s · ${duration?(1000*report.steps.executed/duration).toFixed(1):"—"} requests/s</b>
       <p>${d.error?.suspended?.planned||0} suspended · ${d.verdict.blocked?.planned||0} blocked · ${d.verdict["safety-blocked"]?.planned||0} policy blocks · ${d.verdict.unverified?.planned||0} unverified · ${d.verdict.skipped?.planned||0} skipped</p></div>
@@ -484,6 +643,7 @@ actions.evidence=async id=>{
   const detail=await call("detail",{run:runId,id});
   const {result,steps,generated}=detail;
   dialog("Test evidence",`<div class="line">${tag(result.outcome,result.outcome==="passed"?"ok":"bad")}<code>${id}</code></div>
+    ${deviations({rows:detail.deviations,high:+detail.deviations.some(r=>r.high)},detail.acknowledged)}
     <p>${esc(generated?.rationale||"Explicit manual check")}</p>
     ${steps.map((s,i)=>{
       const e=result.steps[i];
@@ -502,7 +662,9 @@ async function rerun(all) {
   const count=all?report.totals.failed:failedIds.size;
   if(!count) throw Error("Choose an assertion failure first.");
   if(!confirm("Approve "+count+" failed tests from revision "+report.revision+" for a separate run?")) return;
-  const a=await call("rerun",{run:runId,all,ids:[...failedIds]});
+  const acknowledge=!!report.acknowledged && confirm("Acknowledge previously reviewed high contract deviations for this rerun?");
+  if(report.acknowledged&&!acknowledge) return;
+  const a=await call("rerun",{run:runId,all,ids:[...failedIds],acknowledge});
   await actions.plan(a.id);
 }
 actions.rerunSelected=()=>rerun(false);
@@ -530,6 +692,7 @@ actions.builder=async()=>{
 };
 function requestForm(r={name:"New request",method:"GET",path:"/",parameters:[]},saved=false) {
   requestItem=r;
+  observedId=undefined;dirty=!saved&&!!r.id;
   $("request").innerHTML=field("Name","requestName",r.name)+`<div class="grid">${select("Method","requestMethod",["GET","POST"],r.method)+field("Path","path",r.path)}</div>
     <label>Parameters and headers · JSON array<textarea id="params" rows="5">${json(r.parameters)}</textarea></label>
     <small>Example · [{"in":"query","name":"limit","value":1}]</small>
@@ -543,8 +706,7 @@ function requestForm(r={name:"New request",method:"GET",path:"/",parameters:[]},
 function observationForm() {
   const external=w.base.startsWith("https://");
   const warning=external?"<p class=warn>"+(library.publicEnabled?"Only one external GET /store/order/1 on Petstore v3 is eligible. No credentials, POST or redirects.":"External operation execution is disabled.")+"</p>":"";
-  return warning+box("allow","Authorise one request to "+w.base)+(requestItem.method==="POST"?box("post","Allow POST for this observation"):"")+
-    btn("observe","Send once")+`<div id="observed"></div><hr><h2>Explicit checks</h2>
+  return warning+consent(requestItem)+`<hr><h2>Explicit checks</h2>${scenarioSelect()}${bodyForm("builder")}
     ${field("Expected status","expected","","type=number")}
     <label>Other checks · JSON array<textarea rows="5" id="checks">[]</textarea></label>
     <details><summary>Assertion examples</summary>${pre([{kind:"body",pointer:"/id",op:"eq",expected:1},{kind:"exists",pointer:"/id",expected:true},
@@ -565,7 +727,22 @@ actions.saveRequest=async()=>{
   requestForm(await call("request",{id:saved.id}),true);
 };
 actions.observe=async()=>{
-  const r=await call("observe",{id:requestItem.id,permit:permit(w.base,1,false,w.base.startsWith("https://"))});
+  const editing=modal.open;
+  if(editing && JSON.stringify(parse("editRequest"))!==JSON.stringify(editItem.requests[0])) throw Error("Save the request before observation.");
+  const id=editing?editItem.requests[0].id:requestItem.id;
+  const grant=permit(w.base,1,false,w.base.startsWith("https://"));
+  clearConsent();observedId=undefined;
+  $("observed").textContent="Observing one request…";
+  let r;
+  try {r=await call("observe",{id,permit:grant});}
+  catch(e){$("observed").textContent="No HTTP status available.";throw e;}
+  observedId=r.auditId;
+  if(editing) {
+    const c=await call("advice",{id:editItem.test.id,auditId:observedId});
+    $("advice").innerHTML=$("override")?choices(c):notice(c);
+    $("observed").innerHTML=notice(c)+pre(r.response);
+    return;
+  }
   proposals=r.suggestions.filter(x=>x.check);
   $("observed").innerHTML=`<p>HTTP ${r.status} · ${r.durationMs} ms · ${r.responseBytes} bytes</p>${pre(r.response)}
   ${r.suggestions.filter(x=>x.followUp).map(x=>`<p>Suggested follow-up · ${esc(x.followUp)} using ${esc(x.capturePointer)}. No extra request has been sent.</p>`).join("")}
@@ -573,10 +750,10 @@ actions.observe=async()=>{
 };
 actions.suggestion=i=>{$("checks").value=JSON.stringify([...parse("checks",[]),proposals[i].check],null,2);};
 actions.createTest=async()=>{
-  const checks=parse("checks",[]);
+  const checks=[...bodyChecks("builder"),...parse("checks",[])];
   if(value("expected")) checks.unshift({kind:"status",op:"eq",expected:+value("expected")});
   const follow=value("follow")?{requestId:value("follow"),pointer:value("pointer"),parameter:value("parameter"),type:value("captureType"),status:+value("getStatus")}:undefined;
-  const x=await call("createTest",{id:requestItem.id,checks,follow});
+  const x=await call("createTest",{id:requestItem.id,checks,follow,scenario:value("scenario"),auditId:observedId});
   await refresh();await actions.suite(x.id);
 };
 act(async()=>{
@@ -587,7 +764,7 @@ act(async()=>{
     if(last.api) {await refresh(last.api);suite=w.suites.find(s=>s.id===last.suite);}
     if(last.name==="results") return await actions.results(last.runId);
     if(last.name==="plan") return await actions.plan(last.approvalId);
-    if(last.name==="live") return await actions.live();
+    if(last.name==="live"||last.name==="terminal") return await actions.live();
     if(last.name==="history") return await actions.history(0);
     if(suite) return await openReview();
     if(w) return await actions.open(w.id);

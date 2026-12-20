@@ -1,3 +1,4 @@
+import {channel} from "node:diagnostics_channel";
 import assert from "node:assert/strict";
 import {capacityFile} from "../tests/fixtures/api/generation-capacity.mjs";
 import {chromium} from "playwright";
@@ -8,6 +9,26 @@ import {once} from "node:events";
 import {createReviewServer} from "../dist/review-server.js";
 import {createApiStore} from "../dist/api/store.js";
 
+const arrivals=[];
+channel("testlattice.warehouse.arrival").subscribe(ns=>arrivals.push(ns));
+async function rate(name,history,raw) {
+  const events=history.audits.flatMap(a=>a.events.filter(e=>e.type==="dispatched"));
+  const metrics=times=>{
+    times.sort((a,b)=>a-b);
+    let peak=0,left=0,min=Infinity;
+    times.forEach((x,i)=>{
+      while(x-times[left]>=1000) left++;
+      peak=Math.max(peak,i-left+1);
+      if(i>=50) min=Math.min(min,x-times[i-50]);
+    });
+    return {count:times.length,peak,minSpan51Ms:min};
+  };
+  const summary={name,scheduler:metrics(events.map(e=>e.monotonicMs)),utc:metrics(events.map(e=>Date.parse(e.at))),
+    network:metrics(raw.map(n=>Number(BigInt(n)-BigInt(raw[0]))/1e6)),active:Math.max(...events.map(e=>e.active))};
+  console.log("Workspace rate",JSON.stringify(summary));
+  await writeFile(folder+"/"+name+"-rate.json",JSON.stringify({events,arrivalNanoseconds:raw,summary}));
+  assert.ok(events.length>50 && summary.scheduler.peak<=50 && summary.active<=20);
+}
 const folder="qa-audit/api-workspace";
 await mkdir(folder,{recursive:true});
 const root=await mkdtemp(join(tmpdir(),"api-journey-"));
@@ -63,9 +84,9 @@ const errors=[];
 context.on("page",p=>p.on("pageerror",error=>{errors.push(error.message);console.log("Page error",error.message);}));
 try {
   await page.goto("http://127.0.0.1:"+server.address().port);
-  const opened=context.waitForEvent("page",{timeout:10000});
   await button("API Testing");
-  page=await opened;
+  await page.waitForURL("**/api-testing");
+  assert.equal(context.pages().length,1);
   await wait("#uploadFile");
   await shot("01-import");
   await button("Import warehouse demo");
@@ -88,7 +109,7 @@ try {
     });
     console.log("Workspace review",await page.locator(".metrics").first().innerText());
   }
-  await button("Review approval");
+  await button("Review approval · 1000 eligible");
   await wait('[data-do="approve"]');
   await shot("05-approval");
   await measure("approve",async()=>{await button("Approve 1000 tests");await wait("#allow");});
@@ -116,6 +137,7 @@ try {
   seen.add(run.id);
   const baseline=await store.history(id);
   await writeFile(folder+"/baseline.json",JSON.stringify(baseline));
+  await rate("baseline",baseline,arrivals.splice(0));
   assert.equal(baseline.tests.filter(t=>t.chain[0].assertions[0].decision?.kind==="bulk").length,544);
   assert.equal(await by("results").locator("tbody tr").count(),25);
   assert.match(await page.locator("main").innerText(),/732 \/ 958/);
@@ -159,11 +181,13 @@ try {
   const clickRun=runId=>page.locator('button[data-id="'+runId+'"]').click();
   await measure("openResults",async()=>{await clickRun(id);await complete();});
   await button("Run again");
+  arrivals.length=0;
   await authorize();
-  await page.waitForFunction(()=>document.querySelector("#progress")?.value>0);
+  await page.waitForFunction(()=>document.querySelector("#progress")?.value>=360);
   await button("Cancel execution");
   await complete();
   const stopped=await recorded();
+  await rate("cancel",stopped,arrivals.splice(0));
   const cancelled=stopped.run.results.filter(r=>r.outcome==="cancelled").length;
   assert.ok(cancelled>0 && cancelled<1000);
   assert.ok(stopped.audits.reduce((n,a)=>n+a.count,0)<1000);
@@ -228,7 +252,11 @@ try {
   assert.ok(await ui("apply").isDisabled());
   await shot("15-conflicts");
   await button("Cancel");
-  await button("Clear rules");
+  await page.locator("dialog").waitFor({state:"hidden"});
+  assert.equal(await by("status").inputValue(),"");
+  assert.ok(await by("rules").isHidden());
+  assert.equal(await by("state").inputValue(),"unresolved");
+  await pick(()=>button("Clear filters & selection"),"view");
   await by("status").fill("400");
   await button("Preview changes");
   await wait("#affected tbody");

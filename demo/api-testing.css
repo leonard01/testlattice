@@ -114,3 +114,15 @@ progress {width:100%;height:14px;accent-color:var(--primary)}
   .metrics>div+div {padding-left:6px}
   .scroll table {min-width:560px}
 }
+header a {color:var(--muted);text-decoration:none}
+header a:hover {color:var(--accent)}
+header b[aria-current] {border-bottom:2px solid var(--primary);padding:8px 0}
+#steps button {flex-shrink:0}
+dialog .stack,.stack>*,.grid>* {min-width:0}
+.callout {border-left:3px solid var(--accent);background:var(--soft);padding:10px 14px;overflow-wrap:anywhere}
+.callout.bad {border-color:currentColor}
+.callout p {margin:4px 0}
+dialog .dialog-actions {bottom:0}
+#selected {font-weight:600}
+td {vertical-align:top}
+.case-summary {padding-block:8px;border-top:1px solid var(--border);overflow-wrap:anywhere}
