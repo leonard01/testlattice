@@ -1,8 +1,8 @@
 import type {ApiWorkspace, ApiTest, ApiRequest, ApiRun} from "./contracts.js";
-import {generatorVersion,int32Version} from "./generation/config.js";
+import {generatorVersion,int32Version,scopedVersion} from "./generation/config.js";
 import {describe} from "./generation/values.js";
 import type {Operation} from "./spec-model.js";
-import {incomplete,inputIssues} from "./generation/generator.js";
+import {limitations,inputIssues} from "./generation/generator.js";
 
 export const explanations = {
   invalid:"Intentional violation. The contract does not map this mutation to a specific error. Choose a status.",
@@ -50,7 +50,7 @@ export function classify(codes:string[],scenario:Scenario,method:string,status:n
 // where the first rationale masked an additional reason. Never rewrite stored snapshots.
 export function reviewer(w:ApiWorkspace) {
   const requests=new Map(w.requests.map(r=>[r.id,r]));
-  const models=new Map<string,{issues:string[];gate:Operation["review"];schema:boolean;codes:string[];revision:number}>();
+  const models=new Map<string,{problems:(r:ApiRequest)=>string[];gate:Operation["review"];responses:Map<string,string[]>;codes:string[];revision:number}>();
   function contract(r:ApiRequest) {
     if(!r.operation) return;
     const {specificationId,key}=r.operation;
@@ -59,11 +59,18 @@ export function reviewer(w:ApiWorkspace) {
       const spec=w.specifications.find(s=>s.id===specificationId);
       const op=spec?.catalogue?.operations.find(o=>o.key===key);
       if(!op || !spec) return;
-      let issues=["unsupported representative input"];
-      try { issues=inputIssues(op,spec,describe(op,spec.id).uncertain); } catch { /* fail closed */ }
-      const codes=Object.keys(op.responses);
-      const schema=codes.some(code=>code.startsWith("2") && !!op.responses[code].schema && incomplete(op.responses[code].schema!));
-      models.set(k,{codes,issues,gate:op.review,schema,revision:spec.revision});
+      let problems: (request:ApiRequest)=>string[]=()=>["unsupported representative input"];
+      try {
+        const {uncertain}=describe(op,spec.id);
+        problems=request=>inputIssues(op,spec,uncertain,request);
+      } catch { /* fail closed */ }
+      const codes=Object.keys(op.responses),responses=new Map<string,string[]>();
+      for(const [code,response] of Object.entries(op.responses)) {
+        const issues=response.schema ? limitations(response.schema,"HTTP "+code) : [];
+        if(response.limitation) issues.push("HTTP "+code+" · "+response.limitation);
+        if(issues.length) responses.set(code,issues);
+      }
+      models.set(k,{codes,problems,gate:op.review,responses,revision:spec.revision});
     }
     return models.get(k);
   }
@@ -74,16 +81,20 @@ export function reviewer(w:ApiWorkspace) {
     const invalid=!!g?.rationale?.startsWith("Violates a request constraint.");
     const status=step.assertions.map(a=>a.check).find(c=>c.kind==="status"&&c.op==="eq");
     const expected=override??(status?.kind==="status"?status.expected:undefined);
+    const inputs=m?.problems(req)??[];
+    const chosen=expected===undefined ? undefined :
+      [String(expected),Math.floor(expected/100)+"XX","default"].find(c=>codes.includes(c));
+    const responseIssues=[...new Set([...success,chosen].flatMap(code=>code ? m?.responses.get(code)??[] : []))];
     const reasons:Reason[]=[];
-    const knownVersion=g && [generatorVersion,int32Version].includes(g.generatorVersion);
+    const knownVersion=g && [generatorVersion,int32Version,scopedVersion].includes(g.generatorVersion);
     const resource=!invalid && !!m?.gate?.resourceFields.length;
     if(g && (g.oracle || knownVersion || t.reviewRequired || step.assertions.some(a=>a.origin!=="documented"))) {
       if(!m || !g.rationale || !g.oracle || !knownVersion) reasons.push("unknown");
       if(m?.gate?.access==="required") reasons.push("access");
       if(m?.gate?.protectedInput) reasons.push("protected");
       if(resource && step.resourceConfirmation?.requestId!==req.id) reasons.push("resource");
-      if(m?.issues.length || g.rationale?.startsWith("Input constraints")) reasons.push("uncertain");
-      if(m?.schema || g.rationale?.startsWith("Documented response has unsupported")) reasons.push("schema");
+      if(inputs.length || g.rationale?.startsWith("Input constraints")) reasons.push("uncertain");
+      if(responseIssues.length || g.rationale?.startsWith("Documented response has unsupported")) reasons.push("schema");
       if(expected===undefined && invalid) reasons.push("invalid");
       if(expected===undefined && success.length!==1 && !invalid) reasons.push("ambiguous");
       if(!reasons.length && g.oracle==="review" && !resource && !invalid && success.length===1 &&
@@ -91,7 +102,7 @@ export function reviewer(w:ApiWorkspace) {
     }
     if(!reasons.length && t.reviewRequired && t.manuallyEdited) reasons.push("edited");
     if(!reasons.length && !step.assertions.length && expected===undefined) reasons.push("missing");
-    const scenario:Scenario=invalid?"invalid":g && !t.manuallyEdited && !m?.issues.length && !m?.gate?.protectedInput?"valid":step.scenario??"unknown";
+    const scenario:Scenario=invalid?"invalid":g && !t.manuallyEdited && !inputs.length && !m?.gate?.protectedInput?"valid":step.scenario??"unknown";
     const observed=step.observation?.status;
     const values={authored:expected,observed,execution:response};
     const notices=Object.entries(values).flatMap(([source,value])=>{
@@ -99,9 +110,12 @@ export function reviewer(w:ApiWorkspace) {
       const result=classify(codes,scenario,req.method,value);
       return result.level?[{source,value,...result}]:[];
     });
-    return {id:t.id,step:i,operation:req.method+" "+req.path,revision:m?.revision,codes,scenario,
+    const guidance:string[]=[];
+    if(m?.gate?.securitySource) guidance.push((m.gate.securitySource==="document"?"Inherited":"Operation")+
+      (m.gate.access==="required"?" authentication required.":" security allows anonymous access."));
+    return {id:t.id,step:i,guidance,operation:req.method+" "+req.path,revision:m?.revision,codes,scenario,
       suggestions:conventional(scenario,req.method),reasonCodes:reasons,reasons:reasons.map(k=>{
-        const fields=k==="resource"?m?.gate?.resourceFields:k==="uncertain"?m?.issues:undefined;
+        const fields=k==="resource"?m?.gate?.resourceFields:k==="uncertain"?inputs:k==="schema"?responseIssues:undefined;
         return explanations[k]+(fields?.length?" Affected · "+fields.join(", "):"");
       }),...values,notices,
       high:notices.some(n=>n.level==="High"),observation:step.observation};

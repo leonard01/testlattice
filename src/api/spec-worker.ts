@@ -164,6 +164,7 @@ function extract(root:Dict):Catalogue {
       const access=security===undefined || (Array.isArray(security) && !security.length) ? "none"
         : Array.isArray(security) && security.some(x=>object(x) && !Object.keys(x).length) ? "optional" : "required";
       const evidence:NonNullable<Operation["review"]>={version:1,access,protectedInput:false,inputIssues:[],resourceFields:[]};
+      if (security!==undefined) evidence.securitySource=Object.hasOwn(op,"security")?"operation":"document";
       const inputIssue=(detail:string)=>evidence.inputIssues.push(detail.slice(0,512));
       if (op.operationId !== undefined) out.operationId = string(op.operationId);
       for (const feature of Object.keys(op)) {
@@ -196,7 +197,10 @@ function extract(root:Dict):Catalogue {
         if (!v2) for (const extra of Object.keys(rest)) {
           if (!["schema","example","examples"].includes(extra)) {
             warn(label+" · unsupported parameter feature "+extra);
-            if (!["deprecated","explode"].includes(extra) || (extra==="explode" && p.explode!==true)) inputIssue(location+"/"+name+" · "+extra);
+            const scalarForm=location==="query" && (!p.style || p.style==="form") &&
+              object(p.schema) && ["string","integer","number","boolean"].includes(String(p.schema.type));
+            if (extra==="deprecated" || (scalarForm && (extra==="style" || extra==="explode"))) continue;
+            inputIssue(location+"/"+name+" · "+extra);
           }
         }
         const param = {in:location as "path"|"query"|"header",name,required:p.required === true,
@@ -229,7 +233,8 @@ function extract(root:Dict):Catalogue {
           ? (definition.schema !== undefined ? schema(definition.schema,at) : undefined) : content(definition,at);
         if (definition && typeof definition.description !== "string") fail("Document each response with a description.");
         if (definition?.headers || definition?.links) warn(at+" · response headers or links require review");
-        out.responses[code] = body ? {schema:body} : {};
+        out.responses[code] = body ? {schema:body} : !definition ? {limitation:"unresolved response reference"} :
+          definition.content && entries(definition.content).length ? {limitation:"no supported JSON response media"} : {};
       }
       if (!Object.keys(out.responses).length) fail("An operation needs documented responses.");
       if (method==="GET" && out.responses["404"]) evidence.resourceFields=out.parameters.filter(p=>p.in==="path").map(p=>p.name);

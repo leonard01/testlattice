@@ -118,6 +118,12 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
         const label=key+" · "+(code==="invalid"?"Unmapped violation":"Ambiguous success");
         if (!groups.has(label)) groups.set(label,[]);
         groups.get(label)!.push(row.id);
+        const violations=[...new Set(row.tags.flatMap(tag=>tag.violations.map(v=>tag.field+" "+v)))].sort();
+        if(violations.length) {
+          const exact=label+" · "+violations.join(" · ");
+          if(!groups.has(exact)) groups.set(exact,[]);
+          groups.get(exact)!.push(row.id);
+        }
       }
       endpoints.set(key,(endpoints.get(key) ?? 0)+1);
       for (const reason of new Set(row.tags.flatMap(tag => tag.violations)))
@@ -126,7 +132,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     const spec = workspace.specifications.find(s => s.id === suite.generation?.specificationId);
     const bulkEligible = suite.tests.filter(t => t.generated?.oracle === "review" && !t.manuallyEdited &&
       t.chain.length === 1 && !t.chain[0].assertions.length).length;
-    return {bulkEligible,reasonGroups:Array.from(groups,([label,ids])=>({label,ids})),
+    return {bulkEligible,reasonGroups:Array.from(groups,([label,ids])=>({label,ids})).filter(g=>g.ids.length>1),
       reasons:Array.from(totals,([label,count])=>({label,count})),violations:[...counts].map(([violation,count]) => ({violation,count})).sort((a,b) => b.count-a.count),
       endpoints:[...endpoints].map(([key,count]) => ({key,count,
         documented:Object.keys(spec?.catalogue?.operations.find(o => o.key === key)?.responses ?? {})}))};
@@ -285,5 +291,5 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       documented:rows.filter(r => r.source === "documented").length,
       high:rows.filter(r=>r.high).length,approved:approvals.size,total:rows.length,unresolved:rows.filter(r => r.state === "unresolved").length};
   }
-  return {revision,view,inspect,suggestions,expectations,edit,remove,approval,coverage,facets};
+  return {revision,target:workspace.baseUrl,view,inspect,suggestions,expectations,edit,remove,approval,coverage,facets};
 }

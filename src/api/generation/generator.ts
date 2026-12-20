@@ -2,7 +2,7 @@ import {requestSchema,type ApiRequest,type ApiSuite,type ApiTest,type ApiAsserti
   type GenerationConfiguration,type GenerationProvenance,type SpecificationRevision} from "../contracts.js";
 import type {Operation,Shape} from "../spec-model.js";
 import type {createApiStore} from "../store.js";
-import {canonical,digest,generatorVersion as originalVersion,int32Version,selection,stableId,type Technique} from "./config.js";
+import {canonical,digest,generatorVersion as originalVersion,int32Version,scopedVersion,selection,stableId,type Technique} from "./config.js";
 import {generationCoverage} from "./coverage.js";
 import {applyEdits,strategies,type Edit} from "./strategies.js";
 import {describe,variations,usesInt32Bounds,type Problem} from "./values.js";
@@ -17,16 +17,33 @@ export function incomplete(s:Shape):boolean {
     !!(s.items && incomplete(s.items)) || Object.values(s.properties ?? {}).some(incomplete);
 }
 
+export function limitations(s:Shape,at:string,value?:unknown):string[] {
+  const issues=(s.unsupported??[]).map(k=>at+" · "+k);
+  if (!s.type && !s.enum && !s.properties && !issues.length) issues.push(at+" · incomplete schema");
+  if (s.items && (!Array.isArray(value) || value.length)) issues.push(...limitations(s.items,at+"/items"));
+  for (const [name,child] of Object.entries(s.properties??{})) {
+    const object=value && typeof value==="object" ? value as Record<string,unknown> : undefined;
+    if(object && !Object.hasOwn(object,name) && !s.required?.includes(name)) continue;
+    issues.push(...limitations(child,at+"/"+name,object?.[name]));
+  }
+  return issues;
+}
+
 // The catalogue contains advisory media, server and security notices as well as
 // material gaps. Only pre-evidence imports need the conservative text fallback.
-export function inputIssues(op:Operation,spec:SpecificationRevision,uncertain:boolean) {
+export function inputIssues(op:Operation,spec:SpecificationRevision,uncertain:boolean,request?:ApiRequest) {
   const issues=[...(op.review?.inputIssues ?? [])];
   if (!op.review && spec.catalogue?.warnings.some(w=>
     w.startsWith(op.key+" ·") || w.startsWith("Security definitions")))
     issues.push("legacy warnings · re-import and regenerate");
-  for (const p of op.parameters) if (incomplete(p.schema)) issues.push(p.in+"/"+p.name);
-  if (op.body && incomplete(op.body.schema)) issues.push("body");
-  if (uncertain && !issues.length) issues.push("representative input");
+  for (const p of op.parameters) {
+    if (request && !p.required && !request.parameters.some(x=>x.in===p.in && x.name===p.name)) continue;
+    issues.push(...limitations(p.schema,p.in+"/"+p.name));
+  }
+  if (op.body && (!request || op.body.required || request.body!==undefined))
+    issues.push(...limitations(op.body.schema,"body",request?.body));
+  if (uncertain && !issues.length && !op.parameters.some(p=>incomplete(p.schema)) && !(op.body && incomplete(op.body.schema)))
+    issues.push("representative input");
   return issues;
 }
 
@@ -51,7 +68,7 @@ export function oracle(op:Operation,specificationId:string,invalid:boolean,uncer
       gate.access==="required" && "Access required.",
       gate.resourceFields.length>0 && "Resource existence is unverified."
     ].filter(Boolean).join(" ")};
-  const review = !!schema && incomplete(schema);
+  const review = !!op.responses[responseCode].limitation || (!!schema && incomplete(schema));
   return {checks,review,rationale:review ? "Documented response has unsupported constraints. Review before approval." :
     "Schema-valid input. Check the sole documented success selector"+(schema ? " and response schema." : ".")};
 }
@@ -88,7 +105,9 @@ function* candidates(op:Operation,index:number,spec:SpecificationRevision,config
     const item = stream.iterator.next();
     if (item.done) continue;
     streams.push(stream);
-    yield {request:applyEdits(base,item.value),strategy:stream.strategy,edits:item.value,uncertain};
+    const request=applyEdits(base,item.value);
+    yield {request,strategy:stream.strategy,edits:item.value,
+      uncertain:uncertain && inputIssues(op,spec,model.uncertain,request).length>0};
   }
 }
 
@@ -107,7 +126,10 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
   function int32Input(s?:Shape):boolean {
     return !!s && (usesInt32Bounds(s) || int32Input(s.items) || Object.values(s.properties ?? {}).some(int32Input));
   }
-  const generatorVersion = operations.some(op => int32Input(op.body?.schema) ||
+  // A request that omits an optional unsupported field can now have a different oracle.
+  const scoped=operations.some(op=>op.parameters.some(p=>!p.required && incomplete(p.schema)) ||
+    (op.body && incomplete(op.body.schema)) || Object.values(op.responses).some(r=>r.limitation));
+  const generatorVersion = scoped ? scopedVersion : operations.some(op => int32Input(op.body?.schema) ||
     op.parameters.some(p=>int32Input(p.schema))) ? int32Version : originalVersion;
   const inputDigest = digest([generatorVersion,spec.id,spec.revision,spec.digest,operations,config,spec.catalogue.warnings]);
   const issues = new Set<string>();

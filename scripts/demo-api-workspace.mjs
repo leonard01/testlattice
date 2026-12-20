@@ -36,10 +36,22 @@ const browser=await chromium.launch();
 const server=await createReviewServer(root,browser);
 server.listen(0,"127.0.0.1");
 await once(server,"listening");
-const context=await browser.newContext({viewport:{width:1500,height:1000}});
+const capture=process.env.API_WAREHOUSE_VIDEO==="1";
+const viewport={width:1500,height:1000};
+const context=await browser.newContext({viewport,...(capture?{recordVideo:{dir:root,size:viewport}}:{})});
 let page=await context.newPage();
 const button = name => page.getByRole("button",{name,exact:true}).click({timeout:10000});
-const shot = name => page.screenshot({path:folder+"/"+name+".png"});
+// Pace the recording at checkpoints, outside the measured interactions.
+const started=performance.now(),chapters=[];
+async function chapter(name,ms=2800) {
+  if(!capture) return;
+  chapters.push({name,seconds:(performance.now()-started)/1000});
+  await page.waitForTimeout(ms);
+}
+async function shot(name) {
+  await page.screenshot({path:folder+"/"+name+".png"});
+  await chapter(name,/results|defects|evidence/.test(name)?4400:2500);
+}
 const by = id => page.locator("#"+id);
 const wait = selector => page.locator(selector).first().waitFor({timeout:12000});
 const timings={};
@@ -67,6 +79,7 @@ async function authorize(mode="clean") {
   await by("mode").selectOption(mode);
   await by("allow").check();
   await by("post").check();
+  await chapter("Confirm "+mode+" mode and POST permission");
   await button("Run approved tests");
 }
 async function complete() {
@@ -225,6 +238,7 @@ try {
   assert.match(await page.locator("main").innerText(),/Revision 5/);
   assert.equal(await page.locator(".metrics strong").nth(2).innerText(),"1000");
   assert.deepEqual(await store.history(id),baseline);
+  await chapter("Original approval and results unchanged",3900);
   console.log("Workspace control",JSON.stringify({baseline:1000,defects:failed.length,
     defectPasses:1000-failed.length,rerun:repeat.run.results[0].outcome,cancelled,historical:true}));
   await ui("home").click();
@@ -357,6 +371,12 @@ try {
   await shot("stopped");
   throw e;
 } finally {
+  if(capture) {
+    const video=page.video();
+    await context.close();
+    await video.saveAs(folder+"/warehouse-demo.webm");
+    await writeFile(folder+"/chapters.json",JSON.stringify(chapters,null,2));
+  }
   await browser.close();
   server.closeAllConnections();
   await new Promise(done=>server.close(done));

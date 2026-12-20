@@ -27,12 +27,13 @@ export const operation = z.object({
   supported:z.boolean(), selected:z.boolean(),
   // Missing on older snapshots. Only newly imported contracts carry scoped review evidence.
   review:z.object({version:z.literal(1),access:z.enum(["none","optional","required"]),
+    securitySource:z.enum(["document","operation"]).optional(),
     protectedInput:z.boolean(),inputIssues:z.array(safeLabel),resourceFields:z.array(safeLabel)}).strict().optional(),
   parameters:z.array(z.object({
     in:z.enum(["path","query","header"]), name:safeLabel, required:z.boolean(), schema:shape,
   }).strict()),
   body:z.object({required:z.boolean(),schema:shape}).strict().optional(),
-  responses:z.record(statusSelector,z.object({schema:shape.optional()}).strict()),
+  responses:z.record(statusSelector,z.object({schema:shape.optional(),limitation:safeLabel.optional()}).strict()),
 }).strict();
 export type Operation = z.infer<typeof operation>;
 export const catalogue = z.object({

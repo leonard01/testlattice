@@ -71,6 +71,7 @@ function notice(row) {
   const n=row.notices;
   const o=row.observation;
   return `<div class="callout ${row.high?"bad":""}"><strong>${esc(row.operation)} · ${esc(row.scenario)} · Spec revision ${row.revision??"—"}</strong>
+    ${(row.guidance??[]).map(x=>`<p>${esc(x)}</p>`).join("")}
     ${(row.reasons??[]).map(x=>`<p class="warn">${esc(x)}</p>`).join("")}
     <p>Documented alternatives ${esc(row.codes.join(", ")||"unknown")} · Chosen ${row.authored??"—"} · Observed ${row.observed??"—"} · Run ${row.execution??"—"}</p>
     <p>Conventional suggestions ${esc(row.suggestions.join(" / ")||"insufficient evidence")}</p>
@@ -162,7 +163,7 @@ async function act(fn,label="Loading…") {
   working=true;document.body.setAttribute("aria-busy","true");
   $("notice").hidden=true;
   if ($("error")) $("error").hidden=true;
-  const timer=setTimeout(()=>{ $("busy").textContent=label; $("busy").hidden=false; },90);
+  const timer=setTimeout(()=>{ if(historyPending) return; $("busy").textContent=label; $("busy").hidden=false; },90);
   try { await fn(); } catch(e) { showError(e); }
   finally {
     clearTimeout(timer); $("busy").hidden=true; working=false;document.body.removeAttribute("aria-busy");
@@ -191,6 +192,7 @@ document.addEventListener("click",e=>{
   }
   if(action==="history" && screen==="results" && working) {
     historyPending=true;
+    $("busy").textContent="Opening history…"; $("busy").hidden=false;
     return;
   }
   act(()=>actions[action](b.dataset.id,b),({generate:"Generating tests and measuring coverage…",apply:"Saving new revision…",approve:"Pinning approved tests…"})[action]);

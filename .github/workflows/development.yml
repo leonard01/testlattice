@@ -47,6 +47,8 @@ jobs:
         run: node scripts/check-api-shell.mjs
       - name: Walk the controlled API workspace
         if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]')
+        env:
+          API_WAREHOUSE_VIDEO: ${{ contains(github.event.head_commit.message, '[warehouse-video]') && '1' || '0' }}
         run: node scripts/demo-api-workspace.mjs
       - name: Verify API decisions, consent, dependencies and recovery
         if: always() && github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]') && hashFiles('dist/review-server.js') != ''
@@ -63,7 +65,7 @@ jobs:
         run: node scripts/qa-smoke.mjs
       - name: Existing editor and persistence compatibility
         if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]')
-        run: node scripts/run-regression.mjs --profile=ci tests/visual-persistence.spec.ts tests/editor-switch.spec.ts
+        run: node scripts/run-regression.mjs --profile=ci tests/visual-persistence.spec.ts tests/editor-switch.spec.ts tests/review-api-boundaries.spec.ts tests/verification-api.spec.ts
       - name: Graphical authoring and suite acceptance
         if: contains(github.event.head_commit.message, '[test:graphical]')
         env:

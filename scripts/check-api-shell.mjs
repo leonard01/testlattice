@@ -146,6 +146,7 @@ try {
   await proof("petstore",{total:report.total,unresolved:plan.unresolved,ready:report.ready,reasons:report.reasons});
   console.log("Petstore happy",JSON.stringify(samples));
   assert.equal(report.total,1000);
+  assert.equal(report.selected.length,14);
   assert.equal(report.ready+plan.unresolved,report.total);
   assert.equal(await p.locator(".metrics strong").nth(2).innerText(),String(plan.unresolved));
   assert.deepEqual(await store.listAudits(),[]);
@@ -168,6 +169,11 @@ try {
     await by("endpoint").selectOption(path);await ready();
     await p.locator('[data-do="inspect"][data-id="'+test.id+'"]').click();await ready();
     await wait("#modalTitle");
+    const detail=await by("modal").innerText();
+    if(label!=="order") assert.match(detail,/Public policy excludes this request/);
+    if(label==="login") assert.doesNotMatch(detail,/password/i);
+    if(label==="pet") assert.match(detail,/authentication required/);
+    assert.equal(await p.locator('[data-do="approveOne"]').isDisabled(),!!codes.length);
     await proof("petstore-"+label,{path,codes,expected:row.authored});
     await go("close");
   }
@@ -182,6 +188,7 @@ try {
   const changed=await openSuite(store,entry.id,suite.id);
   const options=changed.suggestions().reasonGroups;
   const group=options.find(g=>g.label==="POST /store/order · Unmapped violation");
+  assert.ok(options.some(g=>g.label.startsWith("POST /store/order · Unmapped violation · ") && g.ids.every(x=>group.ids.includes(x))));
   assert.ok(group.ids.length>1 && !group.ids.includes(id));
   await by("suggest").selectOption("r"+options.indexOf(group));await by("status").fill("400");
   await go("preview");await wait("#affected tbody");

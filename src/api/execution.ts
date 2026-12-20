@@ -20,6 +20,14 @@ export interface Progress {
   networkMs:number; persistenceMs:number;
 }
 
+// Applies to manual observations and saved plans as well as generated tests.
+export function restrictedOperation(workspace:ApiWorkspace,request:ApiRequest) {
+  if (!request.operation) return false;
+  const {specificationId,key}=request.operation;
+  const gate=workspace.specifications.find(s=>s.id===specificationId)?.catalogue?.operations.find(o=>o.key===key)?.review;
+  return gate?.access==="required" || !!gate?.protectedInput;
+}
+
 function requestFor(workspace:ApiWorkspace,id:string) {
   const request = workspace.requests.find(r => r.id === id);
   if (!request) throw new Error("Unknown request.");
@@ -83,6 +91,7 @@ async function prepare(store:Store,fixture:Fixture,workspace:ApiWorkspace,revisi
     if (plan && (permit?.count !== plan.total || (plan.bulk && permit.allowBulk !== true)))
       throw new DispatchError("budget");
     const requests = ids.map(id => requestFor(workspace,id));
+    if (requests.some(r=>restrictedOperation(workspace,r))) throw new DispatchError("scope");
     if (plan) requests[0] = isolated(requests[0],workspace,plan,settings.sensitive);
     audit.requests = requests.map(r => ({
       requestId:r.id,method:r.method,timeoutMs:Math.min(r.timeoutMs ?? 15000,settings.timeoutMs),

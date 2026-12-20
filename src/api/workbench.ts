@@ -13,7 +13,7 @@ import {decideSuggestion,type Proposal} from "./assertions.js";
 import {buildRequest,createTest} from "./requests.js";
 import {authoriseFixture,settingsFor,publicGrant,publicLimit,publicWire,syntheticAuthor,fakeDocument,publicSpecifications,type Fixture} from "./transport.js";
 import {petstoreBase,fakeBase} from "./policy.js";
-import {inspectRequest,startExecution} from "./execution.js";
+import {inspectRequest,startExecution,restrictedOperation} from "./execution.js";
 import {openReport,type ResultFilter} from "./report.js";
 
 type Suite = Awaited<ReturnType<typeof openSuite>>;
@@ -106,6 +106,7 @@ export function workbench(root:string) {
       else try { for (const r of planned) publicWire(target,r); }
       catch { reason = example.scope+" No headers, credentials, chains or extra parameters."; }
     }
+    if(planned.some(r=>restrictedOperation(workspace,r))) reason="Required authentication or protected inputs unavailable. Design only.";
     return {id,revision:approval.revision,name:workspace.name,target,tests:tests.length,count:planned.length,
       deviations:reviewer(workspace).summary(tests),acknowledged:approval.acknowledgedHigh,
       warehouse:profile?.profile==="controlled",post:planned.some(r => r.method === "POST"),profile,reason,external:publicTarget(target)};
@@ -320,7 +321,19 @@ export function workbench(root:string) {
     if (action === "review") return {facets:model.facets(),suggestions:model.suggestions(),
       coverage:d.generated === true ? model.coverage() : undefined,undo:undo.at(-1)?.key === key};
     if (action === "view") return model.view(scope,{limit:25,offset,collapsed:z.array(z.string()).optional().parse(d.collapsed)});
-    if (action === "inspect") return model.inspect(apiId.parse(d.id));
+    if (action === "inspect") {
+      const detail=model.inspect(apiId.parse(d.id)),target=model.target;
+      if(publicTarget(target)) detail.requests.forEach((request,i)=>{
+        const guidance=detail.context[i].guidance;
+        try {
+          publicWire(target,request);
+          guidance.push("Public execution requires an enabled example and separate permission.");
+        } catch {
+          guidance.push("Design only. Public policy excludes this request. "+examples().find(e=>e.base===target)!.scope);
+        }
+      });
+      return detail;
+    }
     if (action === "preview") {
       const rules = z.array(expectationRule).min(1).max(64).parse(d.rules);
       const change = model.expectations(rules);

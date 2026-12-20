@@ -88,6 +88,43 @@ const post=async(name,expected=201,follow=true)=>{
     await by("getStatus").fill("200");
   }
 };
+async function historyDuringFilter(saved,theme) {
+  await by("appearance").selectOption(theme);
+  const path=origin+"/api/workbench";
+  const release=Promise.withResolvers();
+  const isFilter=req=>req.url()===path && req.postDataJSON().action==="rows";
+  const hold=async route=>{
+    if(isFilter(route.request())) await release.promise;
+    await route.continue();
+  };
+  const requests=()=>journal.filter(entry=>entry.action==="history").length;
+  const before=requests();
+  await p.route(path,hold);
+  try {
+    const filtering=p.waitForRequest(isFilter);
+    await by("query").fill("items");
+    // One direct click causes blur and change. Also cover clicking after tabbing out.
+    const history=p.getByRole("button",{name:"History",exact:true});
+    if(theme==="dark") await by("query").press("Tab");
+    await history.first().click();
+    await filtering;
+    await history.last().click();
+    assert.equal(await by("busy").innerText(),"Opening history…");
+    await proof("history-pending-"+theme);
+  } finally {
+    release.resolve();
+    await ready();
+    await p.unroute(path,hold);
+  }
+  await wait('[data-do="results"]');
+  assert.equal(requests(),before+1);
+  assert.match(await text(),/Execution history/);
+  await proof("history-open-"+theme);
+  await go("results");
+  await wait("#results tbody");
+  assert.ok((await text()).includes(saved.run.id.slice(0,8)));
+  assert.deepEqual(await store.history(saved.run.id),saved);
+}
 async function repeat(status,isPost=false){
   const size=(await store.listAudits()).length;
   await by("allow").check();
@@ -162,8 +199,15 @@ try {
   }
   await filterThenHistory("dark");
   await filterThenHistory("light");
+  await historyDuringFilter(success,"dark");
+  await historyDuringFilter(success,"light");
+  assert.equal(calls.length,idx+2);
   await go("home");
-  await go("open");await go("builder");await post("rejected");
+  await go("open");await go("builder");
+  const literal=success.workspace.requests.find(r=>r.method==="GET" && r.parameters[0].value===17);
+  await by("template").selectOption("r"+literal.id);await ready();
+  assert.deepEqual(JSON.parse(await by("params").inputValue()),literal.parameters);
+  await post("rejected");
   const choices=await by("follow").locator("option").allTextContents();
   assert.deepEqual(choices,["No follow-up","GET /items/{id}"]);
   const [create,read]=success.tests[0].chain;
