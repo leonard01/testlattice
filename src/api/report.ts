@@ -1,3 +1,4 @@
+import {reviewer} from "./review.js";
 import type {ApiAssertion,ApiRequest,ApiRun,ApiTest} from "./contracts.js";
 import type {createApiStore} from "./store.js";
 import {canonical,digest} from "./generation/config.js";
@@ -210,7 +211,8 @@ export function executionReport(history:History) {
     return [stage,{operations:probes.operations,fields:probes.fields,constraints:probes.constraints,
       techniques:probes.techniques,pairwise:probes.pairwise}];
   })) : undefined;
-  const summary = {runId:run.id,approvalId:approval.id,revision:approval.revision,suiteId:suite.id,
+  const deviations=reviewer(w).summary(history.tests,run);
+  const summary = {deviations,acknowledged:approval.acknowledgedHigh,runId:run.id,approvalId:approval.id,revision:approval.revision,suiteId:suite.id,
     startedAt:run.startedAt,durationMs:run.durationMs,totals,steps,dimensions,generation,
     catalogue:{discovered:operations.length,selected:operations.filter(o => o.selected).length,
       supported:operations.filter(o => o.supported).length,unsupported:operations.filter(o => !o.supported).map(o => o.key),
@@ -227,6 +229,7 @@ export function executionReport(history:History) {
     const extra = audit?.settings?.sensitive ?? [];
     const rules = new Set(test.chain.flatMap(s => s.assertions.flatMap(a => a.decision?.rules ?? [])));
     return structuredClone({runId:run.id,revision:approval.revision,approvalId:approval.id,
+      deviations:deviations.rows.filter(row=>row.id===id),acknowledged:approval.acknowledgedHigh?.includes(id),
       workspaceDigest:approval.workspaceDigest,testId:id,generated:test.generated,isolation:test.isolation,
       rules:suite.rules?.filter(r => rules.has(r.id)),result,audit,
       steps:test.chain.map((step,i) => {

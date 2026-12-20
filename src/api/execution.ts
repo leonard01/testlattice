@@ -14,6 +14,7 @@ type Verdict = ApiRun["results"][number]["outcome"];
 export interface Progress {
   phase:"preflight"|"running"|"saving"|"saved"|"evidence-limit"|"error";
   runId?:string;
+  dispatched?:number;
   total:number; pending:number; active:number; plannedRequests:number;
   outcomes:Record<Verdict,number>;
   networkMs:number; persistenceMs:number;
@@ -113,7 +114,7 @@ export async function inspectRequest(store:Store, fixture:Fixture,
     throw new DispatchError(code);
   }
   await finish("observed");
-  return {apiId,revision,requestId,auditId:audit.id,method:request.method,path:request.path,status:response.status,
+  return {apiId,revision,requestId,observedAt:audit.completedAt,auditId:audit.id,method:request.method,path:request.path,status:response.status,
     durationMs:response.durationMs,responseBytes:response.body.byteLength,
     response:safeResponse(response,decode(response),!!request.auth,extra),
     suggestions:suggestions(request,specFor(workspace,request),response,extra)};
@@ -235,6 +236,7 @@ async function runSelection(store:Store,fixture:Fixture,approvalId:string,
         return executeTest(workspace,test,plan,options);
       });
       results[index] = result;
+      state.dispatched=(state.dispatched??0)+plan.audit.count;
       state.active--;
       state.outcomes[result.outcome]++;
       // Stop starting new work once a combined publication is impossible.

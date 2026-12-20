@@ -12,7 +12,7 @@ type Check = ApiAssertion["check"];
 type Candidate = {request:ApiRequest; edits:Edit[]; strategy:Technique; uncertain:boolean};
 const width = {low:1,medium:3,high:6};
 
-function incomplete(s:Shape):boolean {
+export function incomplete(s:Shape):boolean {
   return !!s.unsupported?.length || (!s.type && !s.enum && !s.properties) ||
     !!(s.items && incomplete(s.items)) || Object.values(s.properties ?? {}).some(incomplete);
 }

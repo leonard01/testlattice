@@ -84,7 +84,11 @@ const assertion = z.object({
 }).strict();
 export type ApiAssertion = z.infer<typeof assertion>;
 const capture = z.object({id:apiId, pointer, type:valueType}).strict();
+export const scenario = z.enum(["unknown","valid","invalid","creation","processing","missing","conflict"]);
 const step = z.object({
+  scenario:scenario.optional(),
+  observation:z.object({auditId:apiId,status,at:z.string().datetime(),requestId:apiId,
+    specRevision:revision.optional(),durationMs:count,bytes:count}).strict().optional(),
   id:apiId, requestId:apiId, captures:z.array(capture).max(32), assertions:z.array(assertion).max(128),
 }).strict();
 export const technique = z.enum(["happy","negative","happy-variance","negative-variance","boundary","status","focused-negative"]);
@@ -135,7 +139,8 @@ export const suiteScope = z.object({
   ids:z.array(apiId).min(1).max(5000).optional(),exclude:z.array(apiId).max(5000).optional(),
 }).strict();
 export type SuiteScope = z.infer<typeof suiteScope>;
-export const expectationRule = z.object({scope:suiteScope,status}).strict();
+export const expectationRule = z.object({scope:suiteScope,status,
+  extra:z.array(check).max(8).refine(list=>list.every(c=>c.kind==="exists"||c.kind==="body")).optional()}).strict();
 export type ExpectationRule = z.infer<typeof expectationRule>;
 const suite = z.object({id:apiId, name, tests:z.array(test).max(5000), generation:generation.optional(),
   rules:z.array(expectationRule.extend({id:apiId,revision})).max(256).optional()}).strict();
@@ -190,9 +195,10 @@ function validReferences(w: ApiWorkspace) {
       }
       for (const {check,decision,origin} of s.assertions) {
         if (decision && origin !== "human-confirmed") return false;
-        if (decision?.kind === "bulk" && (check.kind !== "status" || check.op !== "eq" ||
-            !decision.rules?.length || !decision.rules.every(id => suite.rules?.some(r =>
-              r.id === id && r.revision === decision.revision && r.status === check.expected)))) return false;
+        if (decision?.kind === "bulk" && (!decision.rules?.length || !decision.rules.every(id =>
+            suite.rules?.some(r=>r.id===id && r.revision===decision.revision &&
+              (check.kind==="status" ? check.op==="eq" && check.expected===r.status :
+                r.extra?.some(c=>JSON.stringify(c)===JSON.stringify(check))))))) return false;
         if ((check.kind === "schema" || check.kind === "documented-status") && !specs.has(check.specificationId)) return false;
         if ((check.kind === "status-range" || check.kind === "number-range") && check.min > check.max) return false;
       }
@@ -210,6 +216,7 @@ export type WorkspaceRecord = z.infer<typeof workspaceRecord>;
 export const approvalRecord = z.object({
   schemaVersion:z.literal(1), kind:z.literal("api-approval"), id:apiId, apiId,
   revision, workspaceDigest:digest, suiteId:apiId,
+  acknowledgedHigh:z.array(apiId).min(1).max(5000).optional(),
   testIds:z.array(apiId).min(1).max(5000).refine(unique), approvedAt:z.string().datetime(),
 }).strict();
 export type ApiApproval = z.infer<typeof approvalRecord>;
@@ -242,6 +249,7 @@ const stepEvidence = z.object({
 export type ApiExecutionEvidence = z.infer<typeof stepEvidence>;
 export const runRecord = z.object({
   schemaVersion:z.literal(1), kind:z.literal("api-run"), id:apiId, approvalId:apiId,
+  highCount:count.optional(),
   startedAt:z.string().datetime(), durationMs:count,
   results:z.array(z.object({
     testId:apiId, outcome, blockedStepId:apiId.optional(), steps:z.array(stepEvidence).max(2),

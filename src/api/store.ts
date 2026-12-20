@@ -1,6 +1,7 @@
 import {createHash, randomUUID} from "node:crypto";
 import {link, lstat, mkdir, readFile, readdir, unlink} from "node:fs/promises";
 import {join, resolve} from "node:path";
+import {reviewer} from "./review.js";
 import {sensitiveKey} from "./spec-model.js";
 import {z,type ZodType} from "zod";
 import {auditRecord,profileRecord,profile,type Audit,type Configuration} from "./policy.js";
@@ -214,14 +215,22 @@ export function createApiStore(root: string) {
     return save(workspace, expectedRevision);
   }
 
-  async function approve(id:string, rev:number, suiteId:string, testIds:string[]) {
+  async function approve(id:string, rev:number, suiteId:string, testIds:string[], acknowledge=false) {
     const ids = [...testIds];
     const record = await open(id,rev);
     const approval = parse(approvalRecord, {
       schemaVersion:1, kind:"api-approval", id:randomUUID(), apiId:id, revision:rev,
       workspaceDigest:sha(record), suiteId, testIds:ids, approvedAt:new Date().toISOString(),
     });
-    selection(record,approval);
+    const selected=selection(record,approval);
+    const review=reviewer(record.workspace);
+    if(selected.some(t=>t.generated && review.inspect(t).reasons.length))
+      throw new Error("Resolve outstanding generation limitations before approval.");
+    const high=review.summary(selected).rows.filter(r=>r.high);
+    if(high.length) {
+      if(!acknowledge) throw new Error("Acknowledge the documented contract deviations before approval.");
+      approval.acknowledgedHigh=[...new Set(high.map(r=>r.id))];
+    }
     await publish(approvalFile(approval.id),approval);
     return approval;
   }
@@ -273,6 +282,7 @@ export function createApiStore(root: string) {
     const snapshot = await approved(run.approvalId);
     checkEvidence(run,snapshot.tests,snapshot.workspace);
     checkAudits(run,audits,snapshot);
+    run.highCount=reviewer(snapshot.workspace).summary(snapshot.tests,run).high;
     const bytes = Buffer.byteLength(JSON.stringify({...run,audits}));
     if (bytes > maxBytes) throw new ExecutionEvidenceLimitError(bytes,run,audits);
     await publish(runFile(run.id),{...run,audits});
@@ -342,7 +352,7 @@ export function createApiStore(root: string) {
       if (record.id !== id) throw invalid();
       const pin = await approval(record.approvalId);
       items.push({id,approvalId:pin.id,apiId:pin.apiId,suiteId:pin.suiteId,revision:pin.revision,
-        startedAt:record.startedAt,durationMs:record.durationMs,total:record.results.length});
+        startedAt:record.startedAt,durationMs:record.durationMs,total:record.results.length,high:record.highCount??0});
     }
     return {total:ids.length,items};
   }

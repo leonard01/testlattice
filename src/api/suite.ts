@@ -1,5 +1,6 @@
 import {expectationRule,needsReview,suiteScope,type ApiAssertion,type ApiTest,type ApiRequest,
   type ApiWorkspace,type ExpectationRule,type SuiteScope} from "./contracts.js";
+import {reviewer} from "./review.js";
 import {canonical,stableId} from "./generation/config.js";
 import {describe,type Field} from "./generation/values.js";
 import {generationCoverage,violations} from "./generation/coverage.js";
@@ -10,7 +11,7 @@ type Row = {
   id:string; name:string; endpoint:string; method:ApiRequest["method"];
   state:"approved"|"eligible"|"unresolved";
   tags:{technique:string;field?:string;violations:string[]}[];
-  steps:number; post:boolean; source:string;
+  steps:number; post:boolean; source:string; reasons:string[]; high:boolean;
 };
 
 function matcher(input:SuiteScope) {
@@ -51,6 +52,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
   const tests = new Map(suite.tests.map(t => [t.id,t]));
   const requests = new Map(workspace.requests.map(r => [r.id,r]));
   const approvals = await approvedIds(store,apiId,revision,suiteId);
+  const review=reviewer(workspace);
   const models = new Map<string,Map<string,Field>>();
   const rows:Row[] = suite.tests.map(t => {
     const req = requests.get(t.chain[0].requestId)!;
@@ -67,8 +69,9 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       return {technique:tag.technique,field:tag.field,violations:field ? violations(req,field) : []};
     });
     const first = t.chain[0].assertions[0];
-    return {id:t.id,name:t.name,method:req.method,endpoint:req.path,tags,
-      state:needsReview(t) ? "unresolved" : approvals.has(t.id) ? "approved" : "eligible",
+    const {reasons,high}=review.inspect(t);
+    return {id:t.id,name:t.name,method:req.method,endpoint:req.path,tags,reasons,high,
+      state:needsReview(t) || reasons.length ? "unresolved" : approvals.has(t.id) ? "approved" : "eligible",
       steps:t.chain.length,post:req.method === "POST",source:first?.decision?.kind ?? first?.origin ?? "unresolved"};
   });
   function view(scope:SuiteScope={},options:{offset?:number;limit?:number;collapsed?:string[]}={}) {
@@ -94,7 +97,13 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
   function inspect(id:string) {
     const test = tests.get(id);
     if (!test) throw new Error("Unknown test.");
-    return structuredClone({test,requests:test.chain.map(step => requests.get(step.requestId)!)});
+    return structuredClone({test,context:test.chain.map((_,i)=>review.inspect(test,i)),requests:test.chain.map(step => requests.get(step.requestId)!)});
+  }
+  function breakdown(selected:Row[]) {
+    const count=(names:string[])=>Array.from(names.reduce((m,k)=>m.set(k,(m.get(k)??0)+1),new Map<string,number>()),([label,count])=>({label,count}));
+    return {operations:count(selected.map(r=>r.method+" "+r.endpoint)),sources:count(selected.map(r=>r.source)),
+      reasons:count(selected.flatMap(r=>r.reasons)),techniques:count(selected.flatMap(r=>[...new Set(r.tags.map(t=>t.technique))])),
+      samples:[...new Map(selected.map(r=>[r.method+" "+r.endpoint,r.id])).values()].slice(0,6).map(inspect)};
   }
   function suggestions() {
     const counts = new Map<string,number>();
@@ -146,6 +155,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     });
     const next = structuredClone(workspace);
     const draft = byId(next,suiteId);
+    const future=reviewer(next);
     const changed:string[] = [],protectedIds:string[] = [],conflicts:string[] = [],matched:string[] = [];
     const used = new Set<string>();
     rows.forEach((row,index) => {
@@ -159,7 +169,10 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
         protectedIds.push(row.id); return;
       }
       const {status} = hits[0];
-      if (hits.some(r => r.status !== status) || (prior && (prior.check.kind !== "status" || prior.check.expected !== status))) {
+      const extra=hits[0].extra??[];
+      if (hits.some(r => r.status !== status || canonical(r.extra??[])!==canonical(extra)) ||
+          (prior && (prior.check.kind !== "status" || prior.check.expected !== status ||
+            canonical(step.assertions.slice(1).map(a=>a.check))!==canonical(extra)))) {
         conflicts.push(row.id); return;
       }
       if (prior) return;
@@ -167,13 +180,20 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       ids.forEach(id => used.add(id));
       step.assertions.push({id:stableId(row.id,ids),origin:"human-confirmed",check:{kind:"status",op:"eq",expected:status},
         decision:{kind:"bulk",revision:revision+1,rules:ids}});
-      test.reviewRequired = false;
+      extra.forEach((check,i)=>step.assertions.push({id:stableId(row.id,ids,i),origin:"human-confirmed",check,
+        decision:{kind:"bulk",revision:revision+1,rules:ids}}));
+      test.reviewRequired = future.inspect(test).reasons.length>0;
       changed.push(row.id);
     });
     for (const {match:_,...rule} of rules) if (used.delete(rule.id)) (draft.rules ??= []).push(rule);
-    return {...preview(changed,next,conflicts),matched:matched.length,protectedIds};
+    const selected=new Set(matched);
+    return {...preview(changed,next,conflicts),matched:matched.length,protectedIds,
+      breakdown:breakdown(rows.filter(row=>selected.has(row.id))),
+      deviations:future.summary(draft.tests.filter(t=>selected.has(t.id)))};
   }
-  function edit(id:string,options:{step?:number;request?:ApiRequest;checks?:ApiAssertion["check"][];isolation?:ApiTest["isolation"]}) {
+  function edit(id:string,options:{step?:number;request?:ApiRequest;checks?:ApiAssertion["check"][];isolation?:ApiTest["isolation"];
+    scenario?:ApiTest["chain"][number]["scenario"];observation?:ApiTest["chain"][number]["observation"];
+    source?:ApiAssertion["suggestedFrom"]}) {
     if (!options.checks && !options.request && !options.isolation) throw new Error("Choose an edit.");
     const next = structuredClone(workspace);
     const test = byId(next,suiteId).tests.find(t => t.id === id);
@@ -184,20 +204,29 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       request.id = stableId(id,step.id,revision,request);
       next.requests.push(request);
       step.requestId = request.id;
+      delete step.observation;
       test.manuallyEdited = true;
       test.reviewRequired = true;
     }
+    if (options.scenario) step.scenario=options.scenario;
+    if (options.observation && options.observation.requestId===step.requestId) step.observation=options.observation;
     if (options.checks) {
       if (!options.checks.length) throw new Error("Supply an explicit expectation.");
       const documented = step.assertions.filter(a => a.origin === "documented");
       const checks = structuredClone(options.checks);
       if (documented.length && checks.some(c => ["status","status-range","documented-status"].includes(c.kind)))
         throw new Error("Preserve the documented status.");
-      step.assertions = [...documented,...checks.map((check,i):ApiAssertion => ({
-        id:stableId(id,step.id,revision,i,check),origin:"human-confirmed",check,
-        decision:{kind:"individual",revision:revision+1},
-      }))];
-      test.reviewRequired = !step.assertions.length;
+      // An explicit exact status replaces the prior individual or bulk status only.
+      if(checks.some(c=>c.kind==="status" && c.op==="eq"))
+        step.assertions=step.assertions.filter(a=>a.check.kind!=="status"||a.check.op!=="eq");
+      checks.forEach((check,i)=>{
+        if(step.assertions.some(a=>canonical(a.check)===canonical(check))) return;
+        step.assertions.push({id:stableId(id,step.id,revision,i,check),origin:"human-confirmed",check,
+          ...(check.kind==="status" && options.source?{suggestedFrom:options.source}:{}),
+          decision:{kind:"individual",revision:revision+1}});
+      });
+      test.reviewRequired=false;
+      test.reviewRequired=reviewer(next).inspect(test).reasons.length>0;
     }
     if (options.isolation) test.isolation = structuredClone(options.isolation);
     return preview([id],next);
@@ -215,10 +244,11 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     const ids = ready.map(r => r.id);
     const count = ready.reduce((n,r) => n+r.steps,0);
     return {ids:[...ids],unresolved:matches.length-ids.length,target:workspace.baseUrl,count,
-      post:ready.some(r => r.post),async approve() {
+      breakdown:breakdown(matches),deviations:review.summary(ready.map(r=>tests.get(r.id)!)),
+      post:ready.some(r => r.post),async approve(acknowledge=false) {
         await current(revision);
         if (!ids.length) throw new Error("No resolved tests in this selection.");
-        return store.approve(apiId,revision,suiteId,ids);
+        return store.approve(apiId,revision,suiteId,ids,acknowledge);
       }};
   }
   function coverage() {
@@ -232,7 +262,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     return {fields:values(tags.flatMap(t => t.field ? [t.field] : [])),techniques:values(tags.map(t => t.technique)),
       violations:values(tags.flatMap(t => t.violations)),endpoints:values(rows.map(r => r.endpoint)),
       documented:rows.filter(r => r.source === "documented").length,
-      approved:approvals.size,total:rows.length,unresolved:rows.filter(r => r.state === "unresolved").length};
+      high:rows.filter(r=>r.high).length,approved:approvals.size,total:rows.length,unresolved:rows.filter(r => r.state === "unresolved").length};
   }
   return {revision,view,inspect,suggestions,expectations,edit,remove,approval,coverage,facets};
 }

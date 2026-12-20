@@ -1,0 +1,105 @@
+import type {ApiWorkspace, ApiTest, ApiRequest, ApiRun} from "./contracts.js";
+import {describe} from "./generation/values.js";
+import {incomplete} from "./generation/generator.js";
+
+export const explanations = {
+  invalid:"Intentional violation. The contract does not map this mutation to a specific error. Choose a status.",
+  uncertain:"Input constraints are uncertain. A status cannot verify the input. Resolve the specification before approval.",
+  ambiguous:"No unique documented success selector. Choose the intended status.",
+  schema:"Unsupported response schema constraints. Resolve the specification before approval.",
+  unknown:"Incomplete legacy provenance. Regenerate from a reviewed specification before approval.",
+  edited:"Request changed. Confirm assertions for the new request.",
+  missing:"An explicit assertion is missing."
+};
+type Reason = keyof typeof explanations;
+type Step = ApiTest["chain"][number];
+type Scenario = NonNullable<Step["scenario"]>;
+export function conventional(scenario:Scenario,method:string) {
+  switch(scenario) {
+    case "invalid": return [400,422];
+    case "missing": return [404];
+    case "conflict": return [409];
+    case "creation": return [201];
+    case "processing": return [200,202];
+    case "valid": return method==="GET"?[200]:[200,201,202,204];
+    default: return [];
+  }
+}
+export function classify(codes:string[],scenario:Scenario,method:string,status:number) {
+  const valid=["valid","creation","processing"].includes(scenario);
+  const accepts=(code:string)=>code===String(status)||code===Math.floor(status/100)+"XX";
+  const success=codes.filter(s=>s.startsWith("2"));
+  // Multiple documented alternatives, wildcard selectors and default do not identify one oracle.
+  const documented=valid && success.length===1 && !codes.includes("default") && !codes.some(accepts);
+  const usual=conventional(scenario,method);
+  const reason=status>=500?"Server error":scenario==="invalid" && status<300 && status>=200?
+    "Success for invalid input":valid && (status<200||status>=300)?"Non-success for valid input":
+    usual.length && !usual.includes(status)?"Outside conventional statuses":"";
+  if(documented) return {level:"High",reason:"Outside documented "+success[0]+(reason?" · "+reason:"")};
+  if(reason) return {level:"Warning",reason};
+  if(!valid || success.length!==1) return {level:"Info",reason:"No unique applicable contract mapping"};
+  return {level:"",reason:""};
+}
+
+// Re-evaluate the same operation metadata as the generator, including old drafts
+// where the first rationale masked an additional reason. Never rewrite stored snapshots.
+export function reviewer(w:ApiWorkspace) {
+  const requests=new Map(w.requests.map(r=>[r.id,r]));
+  const models=new Map<string,{uncertain:boolean;schema:boolean;codes:string[];revision:number}>();
+  function contract(r:ApiRequest) {
+    if(!r.operation) return;
+    const {specificationId,key}=r.operation;
+    const k=specificationId+key;
+    if(!models.has(k)) {
+      const spec=w.specifications.find(s=>s.id===specificationId);
+      const op=spec?.catalogue?.operations.find(o=>o.key===key);
+      if(!op || !spec) return;
+      let uncertain=true;
+      try { uncertain=describe(op,spec.id).uncertain || !!spec.catalogue?.warnings.some(x=>
+        x.startsWith(key+" ·") || x.startsWith("Security definitions")); } catch { /* unknown input remains unresolved */ }
+      const codes=Object.keys(op.responses);
+      const schema=codes.some(code=>code.startsWith("2") && !!op.responses[code].schema && incomplete(op.responses[code].schema!));
+      models.set(k,{codes,uncertain,schema,revision:spec.revision});
+    }
+    return models.get(k);
+  }
+  function inspect(t:ApiTest,i=0,response?:number,override?:number) {
+    const step=t.chain[i],req=requests.get(step.requestId)!;
+    const g=i===0?t.generated:undefined;
+    const m=contract(req),codes=m?.codes??[],success=codes.filter(s=>s.startsWith("2"));
+    const invalid=!!g?.rationale?.startsWith("Violates a request constraint.");
+    const status=step.assertions.map(a=>a.check).find(c=>c.kind==="status"&&c.op==="eq");
+    const expected=override??(status?.kind==="status"?status.expected:undefined);
+    const reasons:Reason[]=[];
+    if(g && (g.oracle || g.generatorVersion==="1.0.0" || t.reviewRequired || step.assertions.some(a=>a.origin!=="documented"))) {
+      if(!m || !g.rationale || !g.oracle || g.generatorVersion!=="1.0.0") reasons.push("unknown");
+      if(m?.uncertain || g.rationale?.startsWith("Input constraints")) reasons.push("uncertain");
+      if(m?.schema || g.rationale?.startsWith("Documented response has unsupported")) reasons.push("schema");
+      if(expected===undefined && invalid) reasons.push("invalid");
+      if(expected===undefined && success.length!==1 && !invalid) reasons.push("ambiguous");
+      if(!reasons.length && g.oracle==="review" && !invalid && success.length===1 &&
+         !g.rationale?.startsWith("No unique documented")) reasons.push("unknown");
+    }
+    if(!reasons.length && t.reviewRequired && t.manuallyEdited) reasons.push("edited");
+    if(!reasons.length && !step.assertions.length && expected===undefined) reasons.push("missing");
+    const scenario:Scenario=invalid?"invalid":g && !t.manuallyEdited && !m?.uncertain?"valid":step.scenario??"unknown";
+    const observed=step.observation?.status;
+    const values={authored:expected,observed,execution:response};
+    const notices=Object.entries(values).flatMap(([source,value])=>{
+      if(value===undefined) return [];
+      const result=classify(codes,scenario,req.method,value);
+      return result.level?[{source,value,...result}]:[];
+    });
+    return {id:t.id,step:i,operation:req.method+" "+req.path,revision:m?.revision,codes,scenario,
+      suggestions:conventional(scenario,req.method),reasons:reasons.map(k=>explanations[k]),...values,notices,
+      high:notices.some(n=>n.level==="High"),observation:step.observation};
+  }
+  function summary(tests:ApiTest[],run?:ApiRun) {
+    const results=new Map(run?.results.map(r=>[r.testId,r]));
+    const rows=tests.flatMap(t=>t.chain.map((_,i)=>inspect(t,i,results.get(t.id)?.steps[i]?.statusCode)))
+      .filter(row=>row.notices.some(n=>n.level!=="Info"));
+    return {high:new Set(rows.filter(r=>r.high).map(r=>r.id)).size,
+      warnings:new Set(rows.filter(r=>!r.high).map(r=>r.id)).size,rows};
+  }
+  return {inspect,summary};
+}

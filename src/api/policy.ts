@@ -42,6 +42,7 @@ const event = z.object({
     "429","503","timeouts","failures","denied","cancelled","error","redirect-not-followed"]),
   delayMs:z.number().int().nonnegative().optional(),code:errors.optional(),
   status:z.number().int().min(100).max(599).optional(),bytes:z.number().int().nonnegative().optional(),
+  monotonicMs:z.number().nonnegative().optional(),
   rollingStarts:z.number().int().positive().optional(),
   active:z.number().int().nonnegative().optional(),pending:z.number().int().nonnegative().optional(),
 }).strict();
@@ -147,8 +148,9 @@ export class TargetGate {
         let started = false;
         const sent = () => {
           started = true;
-          this.starts.push(performance.now());
-          note("dispatched",{active:this.active,pending:this.queue.length,rollingStarts:this.starts.length});
+          const monotonicMs=performance.now();
+          this.starts.push(monotonicMs);
+          note("dispatched",{monotonicMs,active:this.active,pending:this.queue.length,rollingStarts:this.starts.length});
         };
         try {
           dispatch(sent).then(response => {
