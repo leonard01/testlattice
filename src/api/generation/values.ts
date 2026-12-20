@@ -153,6 +153,12 @@ export function variations(field:Field,seed:number,width:number,gap:Problem):Axi
     if (!s.enum && !s.format) for (const v of ["","a","ab","Aa","text","a b","é","0","x".repeat(32)]) offer(v,"string sample");
   }
   if (s.type === "integer" || s.type === "number") {
+    // OpenAPI int32 has fixed representation limits even without minimum/maximum.
+    // Keep these in the boundary stream. Never probe a server to infer a range.
+    if (s.format === "int32" && !s.enum && s.minimum === undefined && s.maximum === undefined) {
+      for (const value of [-2147483648,-2147483649,2147483647,2147483648])
+        offer(value,"format int32",true);
+    }
     const step = s.multipleOf ?? (s.type === "integer" ? 1 : 0.1);
     for (const [rule,n] of [["minimum",s.minimum],["maximum",s.maximum]] as const) {
       if (n === undefined) continue;

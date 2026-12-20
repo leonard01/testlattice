@@ -8,11 +8,19 @@ import {randomUUID as id} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {lab} from "../fixtures/api/safety.mjs";
 import {status} from "../fixtures/api/fixture.mjs";
+import {variations} from "../../dist/api/generation/values.js";
 import {createTest} from "../../dist/api/requests.js";
 import {importSpecification} from "../../dist/api/import.js";
 import {executeApproved,inspectRequest} from "../../dist/api/execution.js";
 import {fakeBase as target,petstoreBase} from "../../dist/api/policy.js";
 import {authorisePlan,publicGrant,settingsFor} from "../../dist/api/transport.js";
+
+test("API public int32 probes are fixed representation boundaries, including both out-of-range values",()=>{
+  const field={location:"path",name:"id",label:"path.id",trail:[],required:true,base:1,schema:{type:"integer",format:"int32"}};
+  const axis=variations(field,27,10,assert.fail);
+  assert.deepEqual(axis.bounds.map(x=>[x.value,x.invalid]),[
+    [-2147483648,false],[-2147483649,true],[2147483647,false],[2147483648,true]]);
+});
 
 const get={id:id(),name:"Author",method:"GET",path:"/api/v1/Authors/{id}",parameters:[{in:"path",name:"id",value:1}]};
 const post={id:id(),name:"Echo",method:"POST",path:"/api/v1/Authors",parameters:[],

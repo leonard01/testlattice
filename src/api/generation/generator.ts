@@ -2,7 +2,7 @@ import {requestSchema,type ApiRequest,type ApiSuite,type ApiTest,type ApiAsserti
   type GenerationConfiguration,type GenerationProvenance,type SpecificationRevision} from "../contracts.js";
 import type {Operation,Shape} from "../spec-model.js";
 import type {createApiStore} from "../store.js";
-import {canonical,digest,generatorVersion,selection,stableId,type Technique} from "./config.js";
+import {canonical,digest,generatorVersion as originalVersion,int32Version,selection,stableId,type Technique} from "./config.js";
 import {generationCoverage} from "./coverage.js";
 import {applyEdits,strategies,type Edit} from "./strategies.js";
 import {describe,variations,type Problem} from "./values.js";
@@ -85,6 +85,11 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
   const operations = spec.catalogue.operations.filter(o => o.selected && o.supported &&
     (o.method === "GET" || o.method === "POST")).sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   if (!operations.length) throw new Error("Select at least one supported operation.");
+  function int32Input(s?:Shape):boolean {
+    return !!s && (s.format === "int32" || int32Input(s.items) || Object.values(s.properties ?? {}).some(int32Input));
+  }
+  const generatorVersion = operations.some(op => int32Input(op.body?.schema) ||
+    op.parameters.some(p=>int32Input(p.schema))) ? int32Version : originalVersion;
   const inputDigest = digest([generatorVersion,spec.id,spec.revision,spec.digest,operations,config,spec.catalogue.warnings]);
   const issues = new Set<string>();
   function gap(message:string) {

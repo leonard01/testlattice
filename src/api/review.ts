@@ -1,4 +1,5 @@
 import type {ApiWorkspace, ApiTest, ApiRequest, ApiRun} from "./contracts.js";
+import {generatorVersion,int32Version} from "./generation/config.js";
 import {describe} from "./generation/values.js";
 import {incomplete} from "./generation/generator.js";
 
@@ -71,8 +72,9 @@ export function reviewer(w:ApiWorkspace) {
     const status=step.assertions.map(a=>a.check).find(c=>c.kind==="status"&&c.op==="eq");
     const expected=override??(status?.kind==="status"?status.expected:undefined);
     const reasons:Reason[]=[];
-    if(g && (g.oracle || g.generatorVersion==="1.0.0" || t.reviewRequired || step.assertions.some(a=>a.origin!=="documented"))) {
-      if(!m || !g.rationale || !g.oracle || g.generatorVersion!=="1.0.0") reasons.push("unknown");
+    const knownVersion=g && [generatorVersion,int32Version].includes(g.generatorVersion);
+    if(g && (g.oracle || knownVersion || t.reviewRequired || step.assertions.some(a=>a.origin!=="documented"))) {
+      if(!m || !g.rationale || !g.oracle || !knownVersion) reasons.push("unknown");
       if(m?.uncertain || g.rationale?.startsWith("Input constraints")) reasons.push("uncertain");
       if(m?.schema || g.rationale?.startsWith("Documented response has unsupported")) reasons.push("schema");
       if(expected===undefined && invalid) reasons.push("invalid");

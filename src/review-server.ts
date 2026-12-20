@@ -1247,7 +1247,17 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         }
         if (req.method !== "GET") {json(res,405,{});return;}
         const ext = path.endsWith(".js") ? "js" : path.endsWith(".css") ? "css" : "html";
-        const data = await readFile(new URL("../demo/api-testing."+ext,import.meta.url));
+        let data = await readFile(new URL("../demo/api-testing."+ext,import.meta.url),"utf8");
+        // Use the same local template as the UI modules. Keep the API page's strict CSP.
+        if (ext === "html") {
+          const shell = html.split("<!-- application shell -->")[1].split("<!-- end application shell -->")[0]
+            .replace('data-view="instructions" aria-current="page"', 'data-view="instructions"')
+            .replace("onclick=\"location.assign('/api-testing')\"", 'aria-current="page"');
+          data = data.replace("<!-- shared shell -->",()=>shell);
+        } else if (ext === "css") {
+          const shared = html.split("/* application styles */")[1].split("/* end application styles */")[0];
+          data = "@scope (:root) to (#api-content) {\n"+shared+"\n}\n"+data;
+        }
         res.writeHead(200,{"Content-Type":(ext==="js"?"text/javascript":"text/"+ext)+"; charset=utf-8",
           "Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
           "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});

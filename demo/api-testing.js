@@ -96,14 +96,14 @@ window.addEventListener("beforeunload",e=>{if(pending()){e.preventDefault();e.re
 document.addEventListener("input",e=>{
   if(e.target.closest("#template,#allow,#post,#scenario,#mode,#stop")) return;
   if(modal.contains(e.target)) modalDirty=true;
-  else if(!e.target.closest("#filters,#resultFilters,#cases,#results") && e.target.id!=="theme" &&
+  else if(!e.target.closest("#filters,#resultFilters,#cases,#results") && e.target.id!=="appearance" &&
     (["builder","open","home"].includes(screen)||e.target.closest(".bodyForm")||e.target.id==="status")) dirty=true;
 });
 function clearConsent() {
   for(const key of ["allow","post"]) if($(key)) $(key).checked=false;
 }
 window.addEventListener("pageshow",e=>{
-  clearConsent();$("theme").value=localStorage.getItem("testlattice-appearance")||"dark";theme();
+  clearConsent();$("appearance").value=localStorage.getItem("testlattice-appearance")||"dark";theme();
   if(e.persisted && screen==="live") {clearTimeout(poll);act(tick);}
 });
 
@@ -112,13 +112,37 @@ let working=false,poll;
 const names = {happy:"Standard happy path",negative:"Standard negative","happy-variance":"Increased happy variance",
   "negative-variance":"Increased negative variance",boundary:"Boundary cases",status:"Status checks","focused-negative":"Focused negative"};
 const theme = () => {
-  const preference = $("theme").value;
+  const preference = $("appearance").value;
   document.documentElement.dataset.theme = preference==="system" ? matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light" : preference;
+  $("api-content").dataset.theme=document.documentElement.dataset.theme;
   localStorage.setItem("testlattice-appearance",preference);
 };
-$("theme").value = localStorage.getItem("testlattice-appearance") || "dark";
-$("theme").onchange = theme;
+$("appearance").value = localStorage.getItem("testlattice-appearance") || "dark";
+$("appearance").onchange = theme;
 theme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",theme);
+const WELCOME_KEY = "ai-ui-testing-execution-explainer-v1";
+try { $("welcome-note").hidden = localStorage.getItem(WELCOME_KEY) === "seen"; }
+catch { $("welcome-note").hidden = false; }
+$("welcome-dismiss").addEventListener("click", () => {
+  $("welcome-note").hidden = true;
+  try { localStorage.setItem(WELCOME_KEY, "seen"); } catch {}
+});
+const navigationToggle = $("navigation-toggle");
+navigationToggle.addEventListener("click", () => {
+  const navigation = $("main-navigation");
+  navigation.hidden = !navigation.hidden;
+  navigationToggle.setAttribute("aria-expanded", String(!navigation.hidden));
+});
+$("help-open").addEventListener("click", () => $("help-dialog").showModal());
+$("help-close").addEventListener("click", () => $("help-dialog").close());
+$("help-dialog").addEventListener("click", (event) => {
+  if (event.target === $("help-dialog")) $("help-dialog").close();
+});
+$("main-navigation").addEventListener("click",event=>{
+  const view=event.target.closest("button[data-view]")?.dataset.view;
+  if(view) location.assign("/?module="+encodeURIComponent(view));
+});
 async function call(action,data={}) {
   const response = await fetch("/api/workbench",{method:"POST",headers:{"Content-Type":"application/json","X-TestLattice":"workspace"},
     body:JSON.stringify({action,api:w?.id,revision:w?.revision,suite:suite?.id,...data})});
@@ -199,10 +223,31 @@ function exampleHelp() {
       <small>${e.snapshot?"Local snapshot · examples/api-specifications/public/"+esc(e.snapshot):"Download only · no bundled copy"}</small>
       <span>Base · ${esc(e.base)}</span>${publicScope(e.base)}</div>`).join("")}</div></details>`;
 }
+actions.capabilities=(_,button)=>{
+  dialog("About API Testing",`<h3>Current capabilities</h3>
+    <p>Generate deterministic tests from compatible Swagger or OpenAPI documents. Without a specification, register an API and author GET and POST requests manually.
+    Review deterministic suggestions, confirm expectations, approve eligible tests and inspect coverage and execution evidence.</p>
+    <h3>Current limitations</h3>
+    <p>Automated discovery and generation without a specification are unavailable. Some constraints and application behaviours need manual checks.
+    Only authorised local fixtures and specific public operations can run. Public examples require explicit consent, including separate POST permission.
+    Fake REST API allows up to 20 requests per execution. Petstore allows one read. Public requests run one at a time, at most once per second.</p>
+    <div>${btn("examples","Example APIs and import help","link")} · <a href="https://github.com/leonard01/testlattice/blob/release/v0.5.0/docs/api-workspace.md" target="_blank" rel="noopener noreferrer">API guide ↗</a></div>
+    <h3>Planned enhancements · unavailable in this preview</h3>
+    <p>First priority is discovery and generation without Swagger. Ideas include HAR and Postman imports, opt-in browser traffic discovery, framework-aware source scanning, reconciliation across catalogues and reverse-engineered provisional OpenAPI documents.</p>
+    <p>Other proposals include adaptive percentage and standard deviation sampling, domain-specific profiles, community-contributed testing methods and integrated UI, API and database testing.</p>
+    <p><a href="https://github.com/leonard01/testlattice/blob/release/v0.5.0/ROADMAP.md" target="_blank" rel="noopener noreferrer">Public roadmap ↗</a> ·
+    <a href="https://github.com/leonard01/testlattice/issues/new" target="_blank" rel="noopener noreferrer">Contribute an idea ↗</a></p>`);
+  modal.addEventListener("close",()=>button.focus({preventScroll:true}),{once:true});
+};
+actions.examples=()=>{
+  modal.close();
+  $("examples").open=true;
+  $("examples").querySelector("summary").focus();
+};
 actions.home=async()=>{
   library=await call("home");
   w=suite=runId=approvalId=generated=undefined;
-  page("home",0,heading("API workspace","Import a contract or start with the controlled warehouse.",btn("manual","Register API"))+
+  page("home",0,`<div class="line title"><div><h1>API workspace</h1><p>API Testing is an experimental POC. Automated test generation currently requires Swagger/OpenAPI. ${btn("capabilities","Read more","info-link")}</p></div><div class="right">${btn("manual","Register API")}</div></div>`+
     `<div class="cols"><section class="card stack"><h2>Import a specification</h2><p>Swagger 2.0 or OpenAPI 3.0 · JSON or YAML · up to 1 MiB</p>
     ${exampleHelp()}
     <div class="line">${box("byUrl","Import from an authorised HTTPS URL")}</div>

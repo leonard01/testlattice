@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import {channel} from "node:diagnostics_channel";
 import {mkdtemp,rm,mkdir,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -10,8 +9,7 @@ import {createApiStore} from "../dist/api/store.js";
 
 const out="qa-audit/api-workspace/shell";
 await mkdir(out,{recursive:true});
-const calls=[],journal=[],errors=[],external=[];
-channel("testlattice.items").subscribe(event=>calls.push(event));
+const journal=[],errors=[],external=[];
 const root=await mkdtemp(join(tmpdir(),"api-review-"));
 const store=createApiStore(root);
 const browser=await chromium.launch();
@@ -54,12 +52,12 @@ const views=["discovery","existing","run","diagnostics","api"];
 async function capture(theme,view){
   await p.evaluate(()=>document.fonts.ready);
   await p.mouse.move(0,0);
-  const metrics=await p.evaluate(()=>Object.fromEntries(["header",".brand svg",".brand h1","#main-navigation","#nav-existing","#nav-api","#appearance","#help-open",".workspace"].map(s=>{
+  const metrics=await p.evaluate(()=>Object.fromEntries(["header",".brand svg",".brand h1","#main-navigation","#nav-existing","#nav-api","#appearance","#help-open",".workspace","#nav-discovery","#nav-run","#nav-diagnostics","#nav-new","#nav-ai-usage"].map(s=>{
     const e=document.querySelector(s);
     if(!e)return [s,null];
     const {x,y,width,height}=e.getBoundingClientRect();
-    const {fontFamily,fontWeight,fontSize}=getComputedStyle(e);
-    return [s,{x,y,width,...(s===".workspace"?{}:{height}),fontFamily,fontWeight,fontSize}];
+    const {fontFamily,fontWeight,fontSize,padding}=getComputedStyle(e);
+    return [s,{x,y,width,...(s===".workspace"||s==="#main-navigation"?{}:{height}),fontFamily,fontWeight,fontSize,padding}];
   })));
   await proof(theme+"-"+view,{metrics});
   return metrics;
@@ -70,14 +68,57 @@ try {
     await wait("#appearance");
     if(await by("welcome-dismiss").isVisible()) await by("welcome-dismiss").click();
     await by("appearance").selectOption(theme);
+    const captures={};
     for(const view of views){
       await by("nav-"+view).click();
       if(view==="api") await wait("#uploadFile");
       else await wait('#nav-'+view+'[aria-current="page"]');
-      await capture(theme,view);
+      captures[view]=await capture(theme,view);
     }
     assert.equal(context.pages().length,1);
+    assert.equal(await by("appearance").inputValue(),theme);
+    assert.equal(await by("nav-api").getAttribute("aria-current"),"page");
+    assert.equal((await store.list()).length,0);
+    const info=p.getByRole("button",{name:"Read more"});
+    const before=await by("uploadFile").boundingBox();
+    await info.focus();await info.press("Enter");
+    await wait("#modal[open]");
+    assert.match(await by("modal").innerText(),/Planned enhancements/);
+    assert.equal(await p.locator("#modal a[href]").count(),3);
+    await proof(theme+"-capabilities");
+    await p.keyboard.press("Escape");
+    await wait("button.info-link:focus");
+    await info.click();await go("close");
+    await wait("button.info-link:focus");
+    assert.deepEqual(await by("uploadFile").boundingBox(),before);
+    await p.locator("#examples summary").click();
+    const urls=await p.locator("#examples a[target=_blank]").evaluateAll(links=>links.map(x=>x.href));
+    assert.deepEqual(urls,["https://github.com/kasuken/fakerestapi","https://fakerestapi.azurewebsites.net/index.html",
+      "https://fakerestapi.azurewebsites.net/swagger/v1/swagger.json","https://github.com/swagger-api/swagger-petstore",
+      "https://petstore3.swagger.io/","https://petstore3.swagger.io/api/v3/openapi.json"]);
+    await p.screenshot({path:out+"/"+theme+"-examples.png",fullPage:true});
+    await by("nav-existing").click();
+    await wait('#nav-existing[aria-current="page"]');
+    await by("nav-api").click();await wait("#uploadFile");
+    assert.equal(context.pages().length,1);
+    for(const view of views) assert.deepEqual(captures[view],captures.existing,theme+" "+view);
   }
+  await by("uploadFile").setInputFiles("examples/api-specifications/public/petstore-v3.json");
+  await p.getByText("Override base URL",{exact:true}).click();
+  await by("base").fill("https://petstore3.swagger.io/api/v3");
+  await go("upload");
+  await wait("#provenance");
+  assert.equal(await p.locator("button.info-link").count(),0);
+  const [entry]=await store.list();
+  const {workspace}=await store.open(entry.id,entry.revision);
+  assert.deepEqual(workspace.specifications[0].source,{kind:"file",name:"petstore-v3.json"});
+  assert.equal(workspace.specifications[0].digest,"00441c05add60f28da55eb4563d3fb6bbda364ba8eb7b381e2e2c98613005c82");
+  assert.match(await text(),/External execution disabled/);
+  await proof("file-import");
+  await p.reload();await wait("#provenance");
+  assert.deepEqual(await store.listAudits(),[]);
+  assert.deepEqual(await store.listApprovals(),[]);
+  assert.equal(context.pages().length,1);
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);
 } catch(e) {

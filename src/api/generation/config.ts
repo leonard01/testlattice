@@ -3,6 +3,7 @@ import {configuration, technique, type GenerationConfiguration} from "../contrac
 import type {createApiStore} from "../store.js";
 
 export const generatorVersion = "1.0.0";
+export const int32Version = "1.0.1";
 export const techniques = Object.freeze([...technique.options]);
 export type Technique = typeof techniques[number];
 export type Settings = Omit<GenerationConfiguration,"id">;

@@ -219,7 +219,7 @@ try {
     defectPasses:1000-failed.length,rerun:repeat.run.results[0].outcome,cancelled,historical:true}));
   await ui("home").click();
   await wait("#uploadFile");
-  await by("theme").selectOption("light");
+  await by("appearance").selectOption("light");
   await by("uploadFile").setInputFiles("tests/fixtures/api/generation.yaml");
   await button("Import specification");
   await wait("#complete");

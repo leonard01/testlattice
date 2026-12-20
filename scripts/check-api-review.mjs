@@ -109,7 +109,7 @@ try {
   await by("nav-api").click();
   await wait("#uploadFile");
   assert.equal(context.pages().length,1);
-  await p.getByRole("link",{name:"Test Management"}).click();
+  await p.getByRole("button",{name:"Test Management"}).click();
   await p.waitForURL("**/?module=existing");
   await wait('#nav-existing[aria-current]');
   await p.goBack();await wait("#uploadFile");
@@ -210,7 +210,7 @@ try {
   await proof("11-recovered");
   await go("home");await go("warehouse");
   await by("limit").fill("100");await go("generate");
-  await by("theme").selectOption("light");
+  await by("appearance").selectOption("light");
   await go("pending");
   await go("inspect");await go("editStep");
   await p.getByText("Observe response · optional",{exact:true}).click();

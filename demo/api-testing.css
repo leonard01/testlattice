@@ -1,25 +1,21 @@
-:root {
+@scope (#api-content) {
+:scope {
   color-scheme:dark;
   --bg:#0c1421; --panel:#121e30; --soft:#192942; --border:#2b405a; --text:#eef4ff;
   --muted:#a2b6ce; --accent:#8fbcff; --primary:#82b5ff; --ink:#071934;
   --ok:#61dfbf; --warn:#ffca79; --bad:#ff9397; --field:#0e192a;
 }
-:root[data-theme=light] {
+:scope[data-theme=light] {
   color-scheme:light;
   --bg:#f3f6fa; --panel:white; --soft:#eef4fc; --border:#cfdae7; --text:#112443;
   --muted:#526782; --accent:#1b56b9; --primary:#175ac9; --ink:white;
   --ok:#09745a; --warn:#995300; --bad:#b5243b; --field:#fbfdff;
 }
 * {box-sizing:border-box}
-body {margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
-.wrap {width:min(1400px,94%);margin:auto}
-header {background:var(--panel);border-bottom:1px solid var(--border);padding:12px 0}
-header .brand {display:flex;align-items:center;gap:9px;color:var(--text);padding-right:20px;border-right:1px solid var(--border);font-size:20px;letter-spacing:-.5px;font-weight:720}
-svg {width:32px;color:var(--accent)}
+:scope {color:var(--text);font:14px/1.5 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 a,summary {color:var(--accent);text-decoration:none;cursor:pointer}
 button,input,select,textarea {font:inherit;color:inherit;border:1px solid var(--border);border-radius:7px;background:var(--field);padding:8px 11px;max-width:100%;min-width:0}
 input:not([type=checkbox]):not([type=radio]),textarea,select {width:100%}
-header select {width:auto;font-size:13px}
 button {background:var(--panel);font-weight:600;cursor:pointer;transition:background .12s}
 button:hover:not(:disabled),summary:hover {border-color:var(--accent);color:var(--accent)}
 button.primary {border-color:transparent;background:var(--primary);color:var(--ink);padding-inline:18px}
@@ -109,14 +105,10 @@ progress {width:100%;height:14px;accent-color:var(--primary)}
   .card {padding:14px}
   .title {margin:17px 0}
   .line {gap:8px}
-  header nav {margin-left:0!important}
   .operation pre {max-width:70vw}
   .metrics>div+div {padding-left:6px}
   .scroll table {min-width:560px}
 }
-header a {color:var(--muted);text-decoration:none}
-header a:hover {color:var(--accent)}
-header b[aria-current] {border-bottom:2px solid var(--primary);padding:8px 0}
 #steps button {flex-shrink:0}
 dialog .stack,.stack>*,.grid>* {min-width:0}
 .callout {border-left:3px solid var(--accent);background:var(--soft);padding:10px 14px;overflow-wrap:anywhere}
@@ -126,3 +118,5 @@ dialog .dialog-actions {bottom:0}
 #selected {font-weight:600}
 td {vertical-align:top}
 .case-summary {padding-block:8px;border-top:1px solid var(--border);overflow-wrap:anywhere}
+button.info-link {color:var(--accent);border:none;background:none;padding:0 4px;text-decoration:underline}
+}
