@@ -213,6 +213,12 @@ try {
   await by("theme").selectOption("light");
   await go("pending");
   await go("inspect");await go("editStep");
+  await p.getByText("Observe response · optional",{exact:true}).click();
+  await by("allow").check();
+  if(await by("post").count()) await by("post").check();
+  await go("observe");
+  assert.match(await by("advice").innerText(),/Observed (400|422)/);
+  await proof("12a-case-observation");
   await by("override").fill("400");
   await p.locator("dialog .bodyForm summary").click();
   await by("individualkind").selectOption("string");await by("individualpointer").fill("/error");
@@ -226,11 +232,15 @@ try {
   await go("approveOne");
   assert.match(await by("notice").innerText(),/approved/);
   await go("clear");
+  await by("state").selectOption("eligible");await ready();
   const pick=()=>p.locator("[data-case]").first().check();
   await pick();await p.getByRole("button",{name:"Next",exact:true}).click();await ready();await pick();
   assert.match(await by("selected").innerText(),/2 selected/);
   await go("approval");await proof("12-cross-page");
-  await go("backReview");
+  assert.equal(await by("main").locator(".metrics strong").first().innerText(),"2");
+  await go("approve");
+  assert.equal(await by("main").locator(".metrics strong").first().innerText(),"2");
+  await p.locator('#steps [data-id="2"]').click();await ready();
   async function preview(status) {
     await by("suggest").selectOption("pending");
     await by("status").fill(status);
@@ -261,6 +271,78 @@ try {
     assert.match(await text(),new RegExp("Revision "+revision));
     assert.equal((await store.list()).find(e=>e.id===current).revision,revision);
   }
+  await go("home");await go("warehouse");
+  await go("noneOps");
+  await p.locator('.op[value="POST /inventory"]').check();
+  await by("limit").fill("1");await by("complete").uncheck();
+  for(const el of await p.locator("#strategies input").all()) if(await el.getAttribute("id")!=="pick-boundary") await el.uncheck();
+  await go("generate");await go("approval");
+  assert.match(await text(),/Empty plan/);
+  assert.ok(await p.locator('[data-do="approve"]').isDisabled());
+  await proof("14a-empty-plan");
+  // Test-only response padding on this exact synthetic listener. No product switch or network grant.
+  await go("home");await go("warehouse");
+  const base=await by("base").inputValue();
+  await by("limit").fill("570");
+  await go("generate");
+  await by("suggest").selectOption("pending");
+  await by("status").fill("400");await go("preview");await go("apply");
+  await approve();
+  const historyBefore=await store.listRuns();
+  const events=channel("http.server.request.start");
+  let padded=0;
+  const pad=({request,response})=>{
+    if("http://127.0.0.1:"+request.socket.localPort!==base) return;
+    const end=response.end.bind(response);
+    response.end=()=>{
+      padded++;
+      return end(JSON.stringify({note:"x".repeat(65000)}));
+    };
+  };
+  events.subscribe(pad);
+  try {
+    await dispatch();
+    await wait("#progress");
+    await go("home");
+    await by("returnRun").click();
+    await wait("#progress");
+    await p.locator("main").getByText(/Evidence exceeded 32 MiB/).waitFor({timeout:40000});
+    assert.ok(padded>450&&padded<570);
+    assert.ok((await text()).includes(padded+" of 570 requests dispatched"));
+    assert.deepEqual(await store.listRuns(),historyBefore);
+    assert.equal(await p.locator('[data-do="cancel"]').count(),0);
+    await proof("15-evidence-limit",{padded});
+  } finally {events.unsubscribe(pad);}
+  await go("home");await go("items");await go("builder");
+  await template("GET /items/{id}");
+  await by("params").fill('[{"in":"path","name":"id","value":500}]');
+  let unsaved=false;
+  p.once("dialog",async d=>{unsaved=d.message().includes("Discard");await d.dismiss();});
+  await go("home");
+  assert.ok(unsaved);
+  await go("saveRequest");
+  await by("scenario").selectOption("valid");
+  await by("allow").check();await go("observe");
+  assert.match(await by("observed").innerText(),/High/);
+  await proof("16-server-error");
+  await by("params").fill('[{"in":"path","name":"id","value":408}]');
+  await p.getByText("Advanced transport",{exact:true}).click();
+  await by("timeout").fill("100");
+  await go("saveRequest");await by("allow").check();await go("observe");
+  assert.match(await by("observed").innerText(),/No HTTP status/);
+  await p.getByText("Advanced transport",{exact:true}).click();
+  await by("timeout").fill("3000");await go("saveRequest");await by("allow").check();
+  const sent=p.waitForRequest(r=>r.url().endsWith("/api/workbench")&&r.postDataJSON().action==="observe");
+  await p.locator('[data-do="observe"]').click();await sent;
+  await p.locator('[data-do="stopObservation"]').click();await ready();
+  assert.match(await by("notice").innerText(),/cancelled/);
+  assert.equal(await by("allow").isChecked(),false);
+  await proof("17-observation-cancelled");
+  await by("expected").fill("404");
+  await p.locator(".bodyForm summary").click();
+  await by("builderkind").selectOption("empty");await go("createTest");
+  await go("inspect");assert.match(await by("modal").innerText(),/Empty response/);
+  await go("close");
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log("Retest complete",JSON.stringify({calls,errors,external}));
 } catch(error) {

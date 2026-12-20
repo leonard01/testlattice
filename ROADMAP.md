@@ -12,7 +12,7 @@ The quality objective remains at least 95% compatibility across eligible website
 
 ## Next major capability · v0.5.0
 
-I plan to try deterministic API testing as a separate proof of concept. The initial scope includes the following work.
+The release branch contains an experimental [API workspace](docs/api-workspace.md) for deterministic testing. Independent targeted retesting is pending. External validation requires a separate decision after that retest. Full regression and release approval remain separate gates.
 
 - Read OpenAPI/Swagger definitions and support GET and POST operations.
 - Configure happy paths, negative cases, boundaries and expected status checks. Offer adjustable variance and a mode covering every supported generation combination within a hard limit of 5,000 tests.

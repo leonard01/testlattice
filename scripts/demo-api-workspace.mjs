@@ -308,6 +308,17 @@ try {
   await shot("18-narrow");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.setViewportSize({width:1500,height:1000});
+  await by("status").fill("400");
+  await measure("preview5000",async()=>{await button("Preview changes");await wait("dialog[open] .metrics strong");});
+  assert.equal(await page.locator("dialog .metrics strong").nth(2).innerText(),"5000");
+  await button("Cancel");await page.locator("body[aria-busy=true]").waitFor({state:"detached"});
+  await button("Review approval · 5000 eligible");
+  await wait('[data-do="approve"]');
+  const beforeCount=(await store.listRuns()).length;
+  await measure("approve5000",async()=>{await button("Approve 5000 tests");await wait("main .bad");});
+  assert.equal((await store.listRuns()).length,beforeCount);
+  assert.equal(await page.locator('[data-do="start"]').count(),0);
+  await shot("21-design-only");
   await ui("home").click();
   await wait("#uploadFile");
   await page.locator("main tbody tr").filter({hasText:"http://127.0.0.1:"}).getByRole("button",{name:"Open"}).click();

@@ -94,6 +94,7 @@ let dirty=false,modalDirty=false,observedId,offsetNow=0;
 const pending=()=>dirty||modalDirty||!!draft||!!rules.length;
 window.addEventListener("beforeunload",e=>{if(pending()){e.preventDefault();e.returnValue="";}});
 document.addEventListener("input",e=>{
+  if(e.target.closest("#template,#allow,#post,#scenario,#mode,#stop")) return;
   if(modal.contains(e.target)) modalDirty=true;
   else if(!e.target.closest("#filters,#resultFilters,#cases,#results") && e.target.id!=="theme" &&
     (["builder","open","home"].includes(screen)||e.target.closest(".bodyForm")||e.target.id==="status")) dirty=true;
@@ -101,7 +102,10 @@ document.addEventListener("input",e=>{
 function clearConsent() {
   for(const key of ["allow","post"]) if($(key)) $(key).checked=false;
 }
-window.addEventListener("pageshow",()=>{clearConsent();theme();});
+window.addEventListener("pageshow",e=>{
+  clearConsent();$("theme").value=localStorage.getItem("testlattice-appearance")||"dark";theme();
+  if(e.persisted && screen==="live") {clearTimeout(poll);act(tick);}
+});
 
 let library,w,suite,approvalId,runId,screen,report,review,generated;
 let working=false,poll;
@@ -684,8 +688,11 @@ actions.builder=async()=>{
     ${select("Start from","template",[["","New request"],...w.requests.map(r=>["r"+r.id,r.name]),...(w.spec?.catalogue?.operations||[]).filter(o=>o.selected).map(o=>["o"+o.key,o.key])])}
     <div id="request" class="stack"></div></section><section class="card stack"><h2>Response and verification</h2>
     <div id="response" class="stack"><p>Save a request to define checks or authorise one observation.</p></div></section></div>`);
+  let last="";
   $("template").onchange=()=>act(async()=>{
+    if(dirty&&!confirm("Discard unsaved changes to this request or its checks?")) {$("template").value=last;return;}
     const x=value("template");
+    last=x;
     requestForm(!x?undefined:x[0]==="r"?await call("request",{id:x.slice(1)}):await call("template",{operation:x.slice(1)}),x[0]==="r");
   });
   requestForm();
@@ -697,9 +704,10 @@ function requestForm(r={name:"New request",method:"GET",path:"/",parameters:[]},
     <label>Parameters and headers · JSON array<textarea id="params" rows="5">${json(r.parameters)}</textarea></label>
     <small>Example · [{"in":"query","name":"limit","value":1}]</small>
     <label>Body<textarea id="body" rows="6">${esc(r.malformedJson??JSON.stringify(r.body,null,2)??"")}</textarea></label>
+    <details><summary>Advanced transport</summary>${field("Timeout (ms)","timeout",r.timeoutMs??"","type=number min=25 max=15000")}
     ${box("malformed","Send as intentionally malformed JSON",!!r.malformedJson)}
     ${w.basic?box("basic","Use the local synthetic Basic reference",!!r.auth):"<small>Basic references require a configured local fixture. Never enter secrets into requests.</small>"}
-    ${btn("saveRequest","Save request","primary")}`;
+    </details>${btn("saveRequest","Save request","primary")}`;
   $("response").innerHTML=saved?observationForm():"<p>Save the request before observing or creating a test.</p>";
   $("request").oninput=()=>{$("response").innerHTML="<p>Save the changed request first.</p>";};
 }
@@ -708,7 +716,7 @@ function observationForm() {
   const warning=external?"<p class=warn>"+(library.publicEnabled?"Only one external GET /store/order/1 on Petstore v3 is eligible. No credentials, POST or redirects.":"External operation execution is disabled.")+"</p>":"";
   return warning+consent(requestItem)+`<hr><h2>Explicit checks</h2>${scenarioSelect()}${bodyForm("builder")}
     ${field("Expected status","expected","","type=number")}
-    <label>Other checks · JSON array<textarea rows="5" id="checks">[]</textarea></label>
+    <div id="checkSummary"></div><details><summary>Advanced · additional assertions</summary><label>Other checks · JSON array<textarea rows="5" id="checks">[]</textarea></label></details>
     <details><summary>Assertion examples</summary>${pre([{kind:"body",pointer:"/id",op:"eq",expected:1},{kind:"exists",pointer:"/id",expected:true},
       {kind:"header",name:"content-type",op:"contains",expected:"json"},{kind:"response-time",maximumMs:1000}])}</details>
     ${requestItem.method==="POST"&&!requestItem.auth?`<details><summary>Verify with a saved GET</summary>
@@ -719,7 +727,7 @@ function observationForm() {
 }
 actions.saveRequest=async()=>{
   const method=value("requestMethod"),path=value("path");
-  const request={name:value("requestName"),method,path,parameters:parse("params",[]),
+  const request={name:value("requestName"),method,path,timeoutMs:+value("timeout")||undefined,parameters:parse("params",[]),
     operation:requestItem.operation?.key===method+" "+path?requestItem.operation:undefined,
     body:checked("malformed")?undefined:parse("body"),malformedJson:checked("malformed")?value("body"):undefined};
   const saved=await call("saveRequest",{request,basic:checked("basic")});
@@ -749,7 +757,12 @@ actions.observe=async()=>{
   ${r.suggestions.filter(x=>x.followUp).map(x=>`<p>Suggested follow-up · ${esc(x.followUp)} using ${esc(x.capturePointer)}. No extra request has been sent.</p>`).join("")}
   <h3>Select a suggestion to add it</h3>${proposals.map((p,i)=>btn("suggestion",p.origin+" · "+p.check.kind+" "+(p.check.pointer??p.check.expected??""),"link",i)).join("")}`;
 };
-actions.suggestion=i=>{accepted.push(+i);dirty=true;$("checks").value=JSON.stringify([...parse("checks",[]),proposals[i].check],null,2);};
+actions.suggestion=i=>{
+  accepted.push(+i);dirty=true;
+  const next=[...parse("checks",[]),proposals[i].check];
+  $("checks").value=JSON.stringify(next,null,2);
+  $("checkSummary").innerHTML=next.map(c=>tag(describeCheck(c))).join(" ");
+};
 actions.createTest=async()=>{
   const checks=[...bodyChecks("builder"),...parse("checks",[])];
   if(value("expected")) checks.unshift({kind:"status",op:"eq",expected:+value("expected")});
