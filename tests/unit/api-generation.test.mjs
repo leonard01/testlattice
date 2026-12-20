@@ -38,6 +38,45 @@ test("API E CFG-01/02 complete mode, independently selectable techniques and con
   assert.deepEqual(config({techniques:["happy","negative"]}),config({techniques:["negative","happy"]}));
 });
 
+test("API E GEN-01 independent positive oracle for patterns, decimal steps, nested formats and arrays",async t => {
+  const {spec} = await source(t,"generation.yaml");
+  const c = config({techniques:["happy","happy-variance"],limit:5000});
+  const {requests,suite} = generate(spec,c);
+  const post = path => requests.filter(r => r.method === "POST" && r.path === path).map(r => r.body);
+  const items = post("/inventory"), shipments = post("/shipments"), reservations = post("/reservations");
+  assert.ok(items.length > 5 && shipments.length > 5 && reservations.length > 5);
+  for (const item of items) {
+    assert.match(item.sku,/^[A-Z]{3}[0-9]{3}$/);
+    assert.ok(Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 50);
+    assert.ok(["north","east","west","south"].includes(item.zone));
+    if ("price" in item) assert.ok(item.price > 0 && item.price <= 100 && Number.isInteger(item.price*4));
+  }
+  for (const shipment of shipments) {
+    assert.ok(["EU","US","NZ"].includes(shipment.destination.region));
+    if (shipment.destination.contact !== undefined) assert.match(shipment.destination.contact,/^[^@]+@example\.invalid$/);
+  }
+  for (const row of reservations) {
+    assert.ok(row.slots.length >= 1 && row.slots.length <= 4);
+    assert.ok(row.slots.every(slot => ["am","pm","evening"].includes(slot)));
+    assert.ok(row.duration >= 15 && row.duration <= 90 && row.duration%15 === 0);
+  }
+  assert.ok(suite.tests.every(item => item.chain[0].assertions.every(a => a.origin === "documented")));
+});
+
+test("API E GEN-04 changing a business-looking label cannot manufacture an error or success rule",async t => {
+  const {spec} = await source(t);
+  selectEndpoints(spec.catalogue,["POST /items"]);
+  const op = spec.catalogue.operations[0];
+  op.responses = {default:{}};
+  op.body.schema = {type:"object",properties:{discount:{type:"number"},email:{type:"string"}}};
+  const batch = generate(spec,config({techniques:["happy","negative","boundary"]}));
+  assert.ok(batch.requests.length > 0);
+  assert.ok(batch.suite.tests.every(item => item.reviewRequired && !item.chain[0].assertions.length));
+  assert.equal(batch.requests[0].body.email,"sample");
+  assert.equal(batch.report.distribution.boundary,undefined);
+  assert.equal(batch.report.review,batch.requests.length);
+});
+
 test("API E GEN-01/02 required fields, optional omission, types, enum, bounds and focused negatives",async t => {
   const {spec,calls} = await source(t);
   selectEndpoints(spec.catalogue,["POST /items"]);
@@ -49,6 +88,9 @@ test("API E GEN-01/02 required fields, optional omission, types, enum, bounds an
   assert.ok(bodies.some(b => b?.name && !Object.hasOwn(b,"colour")));
   for (const n of [1,2,9,10]) assert.ok(bodies.some(b => b?.quantity === n),String(n));
   assert.ok(bodies.some(b => typeof b?.name === "boolean"));
+  assert.ok(requests.some(r => !Object.hasOwn(r,"body")));
+  assert.ok(requests.some(r => r.body === null));
+  assert.notEqual(semanticKey({...requests[0],body:undefined},[]),semanticKey({...requests[0],body:null},[]));
   assert.ok(requests.some(r => !r.parameters.some(p => p.name === "source")));
   assert.ok(requests.every(r => r.path === "/items" && r.method === "POST"));
   const happy = suite.tests.find(item => tags(item).includes("happy"));

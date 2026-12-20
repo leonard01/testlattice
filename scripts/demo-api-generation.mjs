@@ -23,8 +23,10 @@ try {
   const fresh = createApiStore(root);
   const current = await fresh.open(workspace.id);
   const suite = current.workspace.suites[0];
+  // The wire has zero bytes for an omitted body and four bytes for JSON
+  // null. JSON.stringify([undefined]) would conflate the two.
   const keys = new Set(current.workspace.requests.map(r => JSON.stringify([r.method,r.path,
-    r.parameters.map(p => [p.in,p.name,String(p.value)]).sort(),r.body])));
+    r.parameters.map(p => [p.in,p.name,String(p.value)]).sort(),JSON.stringify(r.body) ?? ""])));
   assert.equal(suite.tests.length,1000);
   assert.equal(keys.size,1000);
   assert.equal(result.report.covered,6);

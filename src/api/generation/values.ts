@@ -181,8 +181,13 @@ export function variations(field:Field,seed:number,width:number,gap:Problem):Axi
 
   const offset = parseInt(digest([seed,field.label]).slice(0,8),16);
   for (const list of [axis.valid,axis.invalid]) {
-    const first = list[0]?.value === undefined ? 1 : 0;
-    if (list.length > first+1) list.splice(first,0,...list.splice(first,offset%(list.length-first)));
+    // Keep omission and a distinct wire-type violation before sampling
+    // alternative values. Boundary probes also have their own stream.
+    const priorities = ["required omission","optional omission","JSON type","parameter type"];
+    const fixed = priorities.flatMap(rule => list.filter(item => item.constraint === rule));
+    const rest = list.filter(item => !priorities.includes(item.constraint));
+    if (rest.length > 1) rest.push(...rest.splice(0,offset%rest.length));
+    list.splice(0,list.length,...fixed,...rest);
     list.splice(width);
   }
   return axis;

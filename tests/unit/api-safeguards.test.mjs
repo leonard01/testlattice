@@ -34,6 +34,28 @@ test("API D01 D02 D03 profile defaults, ceilings, durable settings and live auth
   assert.equal(f.meter.times.length,0);
 });
 
+test("API R06 concurrent 429 holds queued callers across grants without cancelling in-flight responses",async t => {
+  const f = await lab(t,{profile:"controlled",concurrency:2,rps:10},[
+    {status:429,delay:150,headers:{"Retry-After":"1"}},{delay:300},{delay:60},{delay:60},
+  ]);
+  const {inspect} = await f.prepare();
+  const second = authoriseFixture(f.server,[],f.operations);
+  const seen = await Promise.all([inspect(),inspect({},f.permit,second),inspect(),inspect({},f.permit,second)]);
+  const {times,peak} = f.meter;
+  assert.equal(times.length,4);
+  assert.equal(peak,2);
+  assert.deepEqual(seen.map(r => r.status).sort(),[200,200,200,429]);
+  assert.ok(times[1]-times[0] < 150);
+  assert.ok(times[2]-times[0] >= 1140);
+  assert.ok(times[3]-times[0] >= 1140);
+  const logs = await f.audits();
+  assert.equal(logs.length,4);
+  assert.ok(logs.every(a => a.count === 1));
+  assert.ok(logs.some(a => a.events.some(e => e.type === "429" && e.delayMs === 1000)));
+  assert.ok(logs.some(a => a.events.some(e => e.type === "suspended")));
+  console.log("Fixture R06 arrivals ms",times.map(n => Math.round(n-times[0])),"peak",peak,"requests",times.length);
+});
+
 test("API D03 D07 denied credential-bearing request never resolves or forwards Basic credentials",async t => {
   const f = await lab(t);
   const {run} = await f.prepare({auth:{kind:"basic",credentialId:randomUUID(),revision:1}});
