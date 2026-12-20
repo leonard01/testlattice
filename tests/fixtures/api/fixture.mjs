@@ -13,9 +13,9 @@ export const upload = async name => ({kind:"file",name,bytes:await readFile(new 
 export const expectation = check => ({id:id(),origin:"human-confirmed",check});
 export const status = expected => expectation({kind:"status",op:"eq",expected});
 
-export async function fixture(t,settings) {
+export async function fixture(t,settings,document) {
   const root = await mkdtemp(join(tmpdir(),"stock-preview-"));
-  const items = new Map(), calls = [], spec = await upload("stock.yaml");
+  const items = new Map(), calls = [], spec = document ?? await upload("stock.yaml");
   const server = createServer(async (req,res) => {
     const {pathname,searchParams} = new URL(req.url,"http://fixture.invalid");
     const chunks = [];
@@ -72,8 +72,8 @@ export async function fixture(t,settings) {
   return {root,access,store,server,items,calls,close,source,permit};
 }
 
-export async function stock(t,settings) {
-  const f = await fixture(t,settings);
+export async function stock(t,settings,document) {
+  const f = await fixture(t,settings,document);
   const {workspace:w} = await importSpecification(f.store,f.source,{baseUrl:f.access.origin});
   const spec = w.specifications[0];
   const post = buildRequest(spec,"POST /items"), get = buildRequest(spec,"GET /items/{id}");

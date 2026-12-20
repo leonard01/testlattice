@@ -28,8 +28,7 @@ export function violations(request:ApiRequest,field:Field) {
   if (value === missing) return field.required ? ["required omission"] : [];
   const s = field.schema;
   if (checkShape(value,s) !== "invalid") return [];
-  if (s.type && checkShape(value,{type:s.type,nullable:s.nullable}) === "invalid" &&
-      s.type !== "array") return ["type"];
+  if (s.type && checkShape(value,{type:s.type,nullable:s.nullable}) === "invalid") return ["type"];
   const reasons:string[] = [];
   for (const key of constraints) {
     if (key === "type" || s[key] === undefined || s.unsupported?.includes(key)) continue;
@@ -58,6 +57,7 @@ export function generationCoverage(spec:SpecificationRevision,suite:ApiSuite,req
   const byId = new Map(requests.map(r => [r.id,r]));
   const groups = new Map<string,ApiSuite["tests"]>();
   for (const test of suite.tests) {
+    if (test.manuallyEdited) continue;
     const op = test.generated?.operation;
     if (!op) continue;
     const key = op.method+" "+op.path;
@@ -66,6 +66,8 @@ export function generationCoverage(spec:SpecificationRevision,suite:ApiSuite,req
   }
   const pairRequested = config.combinations === "pairwise" && enabled.includes("happy-variance");
   const omitted = [...snapshot.gaps];
+  const edited = suite.tests.filter(t => t.manuallyEdited).length;
+  if (edited) omitted.push(edited+" manually edited requests excluded from generation counts");
   const pairGaps:string[] = [];
   let total = 0,covered = 0,measurable = true;
   for (const key of expectedOps) {

@@ -5,6 +5,7 @@ import {promisify} from "node:util";
 import {cpus} from "node:os";
 import {fixture,upload} from "../fixtures/api/fixture.mjs";
 import {capacityFile} from "../fixtures/api/generation-capacity.mjs";
+import {executeApproved} from "../../dist/api/execution.js";
 import {openSuite} from "../../dist/api/suite.js";
 import {importSpecification} from "../../dist/api/import.js";
 import {saveConfiguration} from "../../dist/api/generation/config.js";
@@ -12,7 +13,7 @@ import {generateSaved,generate} from "../../dist/api/generation/generator.js";
 
 async function sample(t,file,options={}) {
   const f = await fixture(t);
-  const {workspace:w} = await importSpecification(f.store,file);
+  const {workspace:w} = await importSpecification(f.store,file,{baseUrl:f.access.origin});
   const {config,revision} = await saveConfiguration(f.store,w.id,1,{
     name:"Sample",seed:27,limit:90,techniques:"complete",variance:"high",combinations:"pairwise",...options,
   });
@@ -24,6 +25,36 @@ async function sample(t,file,options={}) {
 test("API F warehouse preparation, explicit choices, conflicts, cancel, undo and immutable decisions",async () => {
   const {stdout} = await promisify(execFile)(process.execPath,["scripts/demo-api-suite.mjs"]);
   console.log(stdout.trim());
+});
+
+test("API F generated field-specific decisions undo in order, reproduce and execute only the filtered approval",async t => {
+  const f = await sample(t,await upload("stock.yaml"),{techniques:["negative"]});
+  const scope = {method:"POST",endpoint:"/items",technique:"negative",violation:"required omission"};
+  const choice = field => ({scope:{...scope,field:"body/"+field},status:400});
+  const editor = await f.open();
+  const first = await editor.expectations([choice("quantity")]).apply();
+  const second = await (await f.open()).expectations([choice("name")]).apply();
+  await assert.rejects(first.undo(),/newer/);
+  await second.undo();
+  await first.undo();
+  const clean = await f.open();
+  assert.equal(clean.view().unresolved,editor.view().unresolved);
+  const input = [choice("quantity"),choice("name")];
+  const preview = clean.expectations(input);
+  assert.deepEqual(preview.ids,editor.expectations(input).ids);
+  assert.equal(preview.count,2);
+  await preview.apply();
+  const resolved = await f.open();
+  const selection = resolved.approval({...scope,ids:preview.ids});
+  const approval = await selection.approve();
+  const run = await executeApproved(f.store,f.access,approval.id,{...f.permit(selection.count,true),allowBulk:true});
+  assert.equal(f.calls.length,2);
+  assert.equal(f.items.size,0);
+  assert.deepEqual(run.results.map(r => r.outcome),["passed","passed"]);
+  assert.deepEqual(run.results.map(r => r.steps[0].statusCode),[400,400]);
+  const saved = await f.store.history(run.id);
+  assert.ok(saved.tests.every(x => x.chain[0].assertions[0].decision.kind === "bulk"));
+  assert.equal(saved.audits.length,2);
 });
 
 test("API F exact selection across pages, protected documentation, stale previews and pinned history",async t => {
@@ -50,7 +81,8 @@ test("API F exact selection across pages, protected documentation, stale preview
   const plan = editor.expectations([rule,rule]);
   assert.deepEqual(plan.ids,[x.id]);
   assert.deepEqual(plan.protectedIds,[documented.id]);
-  assert.deepEqual(plan, {...plan,ids:editor.expectations([rule]).ids});
+  assert.deepEqual(plan.ids,editor.expectations([rule]).ids);
+  assert.throws(() => editor.edit(documented.id,{checks:[]}),/explicit/);
   const applied = await plan.apply();
   await assert.rejects(stale.apply(),/Stale/);
   const edited = await open();

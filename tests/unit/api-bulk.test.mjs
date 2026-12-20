@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {randomUUID as id} from "node:crypto";
 import {readdir,writeFile} from "node:fs/promises";
 import {join} from "node:path";
-import {stock} from "../fixtures/api/fixture.mjs";
+import {stock,upload} from "../fixtures/api/fixture.mjs";
 import {lab} from "../fixtures/api/safety.mjs";
 import {createApiStore} from "../../dist/api/store.js";
 import {createTest} from "../../dist/api/requests.js";
@@ -13,9 +13,11 @@ import {stableId} from "../../dist/api/generation/config.js";
 
 const settings = {profile:"controlled",concurrency:3,rps:50};
 async function chains(t,change=()=>{}) {
-  const f = await stock(t,settings);
-  // A custom manual request with an explicit synthetic reference field.
-  delete f.post.operation;
+  // Keep the request linked to the exact specification used for the response check.
+  const document = await upload("stock.yaml");
+  document.bytes = Buffer.from(document.bytes.toString().replace("        colour:",
+    "        reference: {type: string, format: uuid}\n        colour:"));
+  const f = await stock(t,settings,document);
   f.post.body.reference = "{{run-test-id}}";
   const tests = ["Red","Blue","Green"].map(name => ({
     ...createTest(name,f.steps),reviewRequired:false,isolation:{uniqueBodyField:"reference"},

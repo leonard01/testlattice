@@ -1,5 +1,5 @@
 import {expectationRule,needsReview,suiteScope,type ApiAssertion,type ApiTest,type ApiRequest,
-  type ApiSuite,type ApiWorkspace,type ExpectationRule,type SuiteScope} from "./contracts.js";
+  type ApiWorkspace,type ExpectationRule,type SuiteScope} from "./contracts.js";
 import {canonical,stableId} from "./generation/config.js";
 import {describe,type Field} from "./generation/values.js";
 import {generationCoverage,violations} from "./generation/coverage.js";
@@ -63,7 +63,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       catch { models.set(cacheKey,new Map()); }
     }
     const tags = (t.generated?.variations ?? []).map(tag => {
-      const field = tag.field && models.get(cacheKey)?.get(tag.field);
+      const field = !t.manuallyEdited && tag.field && models.get(cacheKey)?.get(tag.field);
       return {technique:tag.technique,field:tag.field,violations:field ? violations(req,field) : []};
     });
     const first = t.chain[0].assertions[0];
@@ -106,7 +106,9 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
         counts.set(reason,(counts.get(reason) ?? 0)+1);
     }
     const spec = workspace.specifications.find(s => s.id === suite.generation?.specificationId);
-    return {violations:[...counts].map(([violation,count]) => ({violation,count})).sort((a,b) => b.count-a.count),
+    const bulkEligible = suite.tests.filter(t => t.generated?.oracle === "review" && !t.manuallyEdited &&
+      t.chain.length === 1 && !t.chain[0].assertions.length).length;
+    return {bulkEligible,violations:[...counts].map(([violation,count]) => ({violation,count})).sort((a,b) => b.count-a.count),
       endpoints:[...endpoints].map(([key,count]) => ({key,count,
         documented:Object.keys(spec?.catalogue?.operations.find(o => o.key === key)?.responses ?? {})}))};
   }
@@ -126,10 +128,13 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
         await current(revision);
         const saved = await store.save(next,revision);
         return {revision:saved.revision,async undo() {
-          await current(saved.revision);
-          if ((await approvedIds(store,apiId,saved.revision,suiteId)).size)
+          // Permit a stack of undos, but never restore over unrelated edits.
+          const latest = await store.open(apiId);
+          if (latest.revision !== saved.revision && canonical(latest.workspace) !== canonical(saved.workspace))
+            throw new Error("Undo newer changes first.");
+          if ((await approvedIds(store,apiId,latest.revision,suiteId)).size)
             throw new Error("Already approved. Create a new edit instead.");
-          return store.save(workspace,saved.revision);
+          return store.save(workspace,latest.revision);
         }};
       }};
   }
@@ -149,7 +154,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       matched.push(row.id);
       const test = draft.tests[index],step = test.chain[0];
       const prior = step.assertions[0];
-      if (test.chain.length !== 1 || !test.generated || test.manuallyEdited ||
+      if (test.chain.length !== 1 || test.generated?.oracle !== "review" || test.manuallyEdited ||
           step.assertions.some(a => a.decision?.kind !== "bulk")) {
         protectedIds.push(row.id); return;
       }
@@ -169,6 +174,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     return {...preview(changed,next,conflicts),matched:matched.length,protectedIds};
   }
   function edit(id:string,options:{step?:number;request?:ApiRequest;checks?:ApiAssertion["check"][];isolation?:ApiTest["isolation"]}) {
+    if (!options.checks && !options.request && !options.isolation) throw new Error("Choose an edit.");
     const next = structuredClone(workspace);
     const test = byId(next,suiteId).tests.find(t => t.id === id);
     const step = test?.chain[options.step ?? 0];
@@ -182,6 +188,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       test.reviewRequired = true;
     }
     if (options.checks) {
+      if (!options.checks.length) throw new Error("Supply an explicit expectation.");
       const documented = step.assertions.filter(a => a.origin === "documented");
       const checks = structuredClone(options.checks);
       if (documented.length && checks.some(c => ["status","status-range","documented-status"].includes(c.kind)))
