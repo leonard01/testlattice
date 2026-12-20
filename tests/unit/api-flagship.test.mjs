@@ -31,7 +31,9 @@ test("API G complete frozen warehouse selection over controlled HTTP with indepe
   const steps = run.results.map(r => r.steps[0]);
   const latency = steps.map(s => s.durationMs).sort((a,b) => a-b);
   const at = pct => latency[Math.ceil(latency.length*pct/100)-1];
-  const metrics = {preparationMs,totalMs,networkMs,persistenceMs,retrievalMs,bytes,
+  const events = audits.flatMap(a => a.events.filter(e => e.type === "dispatched"));
+  const peakRollingStarts = Math.max(...events.map(e => e.rollingStarts));
+  const metrics = {peakRollingStarts,preparationMs,totalMs,networkMs,persistenceMs,retrievalMs,bytes,
     concurrency:audits[0].settings.concurrency,rps:audits[0].settings.rps,peak:f.meter.peak,
     arrivals:f.calls.length,requestsPerSecond:+(1000*f.calls.length/networkMs).toFixed(2),
     latencyMs:{p50:at(50),p95:at(95),p99:at(99),max:at(100)},outcomes,
@@ -40,6 +42,8 @@ test("API G complete frozen warehouse selection over controlled HTTP with indepe
   await preserve("timings",metrics);
   await preserve("synthetic-run",history);
   assert.equal(phase,"saved");
+  assert.equal(events.length,1000);
+  assert.ok(peakRollingStarts > 0 && peakRollingStarts <= metrics.rps);
   assert.deepEqual(history.run,run);
   assert.equal(f.calls.length,1000);
   assert.equal(steps.length,1000);

@@ -39,6 +39,8 @@ Pairwise measurement reports complete, incomplete, unknown, not requested or not
 
 ## Execution and isolation
 
+See [execution and reporting](api-results.md) for live counts, cancellation, history, filtering, coverage, reruns and explicit evidence-limit handling.
+
 Use `executeApproved(store, fixture, approval.id, permit, options)` under the [existing safeguards](api-execution-policy.md). Require the exact target and sum of chain lengths. Require `allowPost: true` for POST and `allowBulk: true` for multiple tests. A shorter filtered run needs its own approval. No public operations, automatic retries or external cleanup.
 
 Independent workers share the target rate and concurrency gate. Within one test, captures are typed, private to the chain and available only after successful checks. A failed prerequisite stops its dependent step. The result keeps the original failure and identifies the blocked step. Missing captures, assertion failures, unverified checks, execution errors, safety decisions, skipped results and cancellations cannot pass.

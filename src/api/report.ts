@@ -58,7 +58,8 @@ function page<T>(items:T[],offset=0,limit=50) {
   return {total:items.length,items:structuredClone(items.slice(offset,offset+limit))};
 }
 function category(code:string) {
-  if (["transport","timeout","response-limit","unsupported-content","redirect"].includes(code)) return "transport";
+  if (code === "timeout") return "environment-timeout";
+  if (["transport","response-limit","unsupported-content","redirect"].includes(code)) return "transport";
   if (["credentials","invalid-request","capture"].includes(code)) return "configuration";
   if (code === "cancelled") return code;
   return "policy";

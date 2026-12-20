@@ -44,6 +44,22 @@ test("API G cancellation counts dispatched work separately from pending and eval
   console.log("Warehouse cancellation",JSON.stringify({cancellationMs,...totals,cancelled:100}));
 });
 
+test("API G environment timeout remains separate from configuration rejection without an assertion failure",async t => {
+  const slow = await probes(t,[{hold:true}],1,{timeoutMs:100});
+  const timeout = await openReport(slow.store,(await slow.start().completion).id);
+  assert.equal(timeout.groups().items[0].category,"environment-timeout");
+  assert.equal(timeout.summary().totals.executed,1);
+  assert.equal(timeout.summary().totals.failed,0);
+  const invalid = await probes(t,[],1,{},{
+    parameters:[{in:"header",name:"Forwarded",value:"invalid"}],
+  });
+  const denied = await openReport(invalid.store,(await invalid.start().completion).id);
+  assert.equal(denied.groups().items[0].category,"configuration");
+  assert.equal(denied.summary().totals.unexecuted,1);
+  assert.equal(denied.summary().totals.failed,0);
+  assert.equal(invalid.meter.times.length,0);
+});
+
 test("API G long suspension, stop after failed assertion and transport failure have different denominators",async t => {
   const f = await probes(t,[{status:429,headers:{"Retry-After":"60"}}]);
   const hold = await f.start().completion;
