@@ -28,6 +28,34 @@ test("API F warehouse preparation, explicit choices, conflicts, cancel, undo and
   console.log(stdout.trim());
 });
 
+test("API review status cannot clear a simultaneous uncertain input and missing mapping",async t=>{
+  const {w,config,store}=await sample(t,await upload("generation.yaml"),{techniques:["negative"]});
+  const spec=w.specifications[0];
+  spec.catalogue.warnings.push("Security definitions need explicit review");
+  const {suite,requests}=generate(spec,config);
+  w.requests=requests;
+  w.suites=[suite];
+  w.configurations=[config];
+  await store.save(w,3);
+  const editor=await openSuite(store,w.id,suite.id);
+  const proposal=editor.expectations([{scope:{},status:400}]);
+  assert.ok(proposal.count>0);
+  await proposal.apply();
+  const guarded=await openSuite(store,w.id,suite.id);
+  assert.equal(guarded.approval().ids.length,0);
+  await assert.rejects(guarded.approval().approve(),/resolved/);
+});
+
+test("API adding a body check retains individual status and timing checks",async t=>{
+  const {open}=await sample(t,await upload("generation.yaml"));
+  const model=await open();
+  const {id}=model.view({state:"unresolved"}).page[0];
+  await model.edit(id,{checks:[{kind:"status",op:"eq",expected:400},{kind:"response-time",maximumMs:2000}]}).apply();
+  const next=await open();
+  await next.edit(id,{checks:[{kind:"exists",pointer:"/error",expected:true}]}).apply();
+  assert.deepEqual((await open()).inspect(id).test.chain[0].assertions.map(a=>a.check.kind),["status","response-time","exists"]);
+});
+
 test("API F wrong array type is distinct from minimum and maximum item counts",() => {
   const slots = {location:"body",trail:["slots"],required:true,
     schema:{type:"array",minItems:1,maxItems:4,items:{type:"string"}}};
