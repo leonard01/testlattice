@@ -98,6 +98,10 @@ export function describe(op:Operation,specificationId:string) {
   return {base,fields,uncertain};
 }
 
+export function usesInt32Bounds(s:Shape) {
+  return s.type === "integer" && s.format === "int32" && !s.enum && s.minimum === undefined && s.maximum === undefined;
+}
+
 export function variations(field:Field,seed:number,width:number,gap:Problem):Axis {
   const {schema:s,base,location,required} = field;
   const axis:Axis = {field,valid:[],invalid:[],bounds:[]};
@@ -155,7 +159,7 @@ export function variations(field:Field,seed:number,width:number,gap:Problem):Axi
   if (s.type === "integer" || s.type === "number") {
     // OpenAPI int32 has fixed representation limits even without minimum/maximum.
     // Keep these in the boundary stream. Never probe a server to infer a range.
-    if (s.format === "int32" && !s.enum && s.minimum === undefined && s.maximum === undefined) {
+    if (usesInt32Bounds(s)) {
       for (const value of [-2147483648,-2147483649,2147483647,2147483648])
         offer(value,"format int32",true);
     }

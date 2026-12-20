@@ -5,7 +5,7 @@ import type {createApiStore} from "../store.js";
 import {canonical,digest,generatorVersion as originalVersion,int32Version,selection,stableId,type Technique} from "./config.js";
 import {generationCoverage} from "./coverage.js";
 import {applyEdits,strategies,type Edit} from "./strategies.js";
-import {describe,variations,type Problem} from "./values.js";
+import {describe,variations,usesInt32Bounds,type Problem} from "./values.js";
 
 type Summary = NonNullable<ApiSuite["generation"]>;
 type Check = ApiAssertion["check"];
@@ -86,7 +86,7 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
     (o.method === "GET" || o.method === "POST")).sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   if (!operations.length) throw new Error("Select at least one supported operation.");
   function int32Input(s?:Shape):boolean {
-    return !!s && (s.format === "int32" || int32Input(s.items) || Object.values(s.properties ?? {}).some(int32Input));
+    return !!s && (usesInt32Bounds(s) || int32Input(s.items) || Object.values(s.properties ?? {}).some(int32Input));
   }
   const generatorVersion = operations.some(op => int32Input(op.body?.schema) ||
     op.parameters.some(p=>int32Input(p.schema))) ? int32Version : originalVersion;

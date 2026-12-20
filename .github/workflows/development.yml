@@ -51,6 +51,11 @@ jobs:
       - name: Verify API decisions, consent, dependencies and recovery
         if: always() && github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]') && hashFiles('dist/review-server.js') != ''
         run: node scripts/check-api-review.mjs
+      - name: One authorised public Authors walkthrough
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/v0.5.0' && github.run_attempt == 1 && github.event.before == '4febbc389ac3bf00fad2a9c1dad06455f1a21692' && contains(github.event.head_commit.message, '[authorised-authors]')
+        env:
+          TESTLATTICE_FAKEREST: '1'
+        run: node scripts/demo-public-api.mjs --authorise-author-read-and-simulated-post
       - name: Save synthetic API browser evidence
         if: always() && github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]')
         uses: actions/upload-artifact@v4
