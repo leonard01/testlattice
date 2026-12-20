@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {stat,mkdir,writeFile} from "node:fs/promises";
+import {stat} from "node:fs/promises";
 import {join} from "node:path";
-import {warehouse} from "../fixtures/api/warehouse.mjs";
+import {warehouse,preserve} from "../fixtures/api/warehouse.mjs";
 import {prepareWarehouse} from "../fixtures/api/prepare.mjs";
 import {createApiStore} from "../../dist/api/store.js";
 import {executionReport,approveFailureRerun,openReport} from "../../dist/api/report.js";
@@ -10,11 +10,6 @@ import {startExecution} from "../../dist/api/execution.js";
 
 const ms = start => Math.round(performance.now()-start);
 const counts = values => Object.fromEntries(Object.entries(Object.groupBy(values,v => v)).map(([k,v]) => [k,v.length]));
-async function preserve(name,data) {
-  if (process.env.API_FIXTURE_EVIDENCE !== "true") return;
-  await mkdir("qa-audit/warehouse",{recursive:true});
-  await writeFile("qa-audit/warehouse/"+name+".json",JSON.stringify(data));
-}
 
 test("API G complete frozen warehouse selection over controlled HTTP with independent server counts",async t => {
   const f = await warehouse(t);

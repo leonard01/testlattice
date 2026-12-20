@@ -53,6 +53,7 @@ export async function fixture(t,settings,document) {
       return reply(201,item);
     }
     const item = items.get(Number(pathname.split("/").pop()));
+    if (item && server.brokenReadback) return reply(200,{...item,name:"corrupted"});
     return item ? reply(200,item) : reply(404,{error:"missing"});
   });
   server.synthetic = id();

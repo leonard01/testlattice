@@ -1,10 +1,16 @@
 import {createServer} from "node:http";
 import {once} from "node:events";
-import {mkdtemp,rm} from "node:fs/promises";
+import {mkdtemp,rm,mkdir,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {authoriseFixture} from "../../../dist/api/transport.js";
 import {createApiStore} from "../../../dist/api/store.js";
+
+export async function preserve(name,data) {
+  if (process.env.API_FIXTURE_EVIDENCE !== "true") return;
+  await mkdir("qa-audit/warehouse",{recursive:true});
+  await writeFile("qa-audit/warehouse/"+name+".json",JSON.stringify(data));
+}
 
 // The service implements its own policy, without reading test IDs, rules,
 // generator, OpenAPI parser or assertion functions.
