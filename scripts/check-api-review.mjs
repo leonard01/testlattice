@@ -134,8 +134,32 @@ try {
   assert.equal(success.audits[0].count,2);
   assert.equal(success.run.results[0].outcome,"passed");
   await proof("03-dependent-success",{calls:calls.slice(idx)});
+  async function filterThenHistory(theme) {
+    await by("appearance").selectOption(theme);
+    // Hold just the result rows while the real History click arrives.
+    let release,started;
+    const held=new Promise(resolve=>release=resolve),pending=new Promise(resolve=>started=resolve);
+    const routeRows=async route=>{
+      if(route.request().postDataJSON().action!=="rows")return route.continue();
+      started();await held;await route.continue();
+    };
+    await p.route("**/api/workbench",routeRows);
+    try {
+      await by("verdict").selectOption({index:1});
+      await pending;
+      await p.locator('[data-do="history"]').first().click();
+    } finally {release();}
+    await ready();
+    await p.unroute("**/api/workbench",routeRows);
+    const arrived=await p.locator('[data-do="results"]').first().isVisible();
+    await proof("history-"+theme,{arrived});
+    if(arrived){await go("results");await wait("#results tbody");}
+  }
+  await filterThenHistory("dark");
   await go("home");
   await go("open");await go("builder");await post("rejected");
+  const choices=await by("follow").locator("option").allTextContents();
+  await proof("dependent-options",{choices});
   await go("createTest");await approve();
   const before=calls.length;
   await dispatch();

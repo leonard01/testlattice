@@ -5,6 +5,9 @@ import {join} from "node:path";
 import {once} from "node:events";
 import {chromium} from "playwright";
 import {createReviewServer} from "../dist/review-server.js";
+import {openSuite} from "../dist/api/suite.js";
+import {generate} from "../dist/api/generation/generator.js";
+import {configurationFor} from "../dist/api/generation/config.js";
 import {createApiStore} from "../dist/api/store.js";
 
 const out="qa-audit/api-workspace/shell";
@@ -116,6 +119,35 @@ try {
   assert.match(await text(),/External execution disabled/);
   await proof("file-import");
   await p.reload();await wait("#provenance");
+  assert.deepEqual(await store.listAudits(),[]);
+  assert.deepEqual(await store.listApprovals(),[]);
+  await by("limit").fill("1000");
+  await go("generate");await wait("#cases tbody");
+  const saved=await store.open(entry.id);
+  const spec=saved.workspace.specifications[0],suite=saved.workspace.suites[0];
+  const editor=await openSuite(store,entry.id,suite.id);
+  const plan=editor.approval({});
+  const happy=generate(spec,configurationFor({...Object.fromEntries(Object.entries(suite.generation.configuration)
+    .filter(([key])=>key!=="id")),techniques:["happy"]}));
+  const samples=happy.suite.tests.map((t,i)=>({operation:t.name,parameters:happy.requests[i].parameters,
+    rationale:t.generated.rationale,review:t.reviewRequired,checks:t.chain[0].assertions.map(a=>a.check.kind)}));
+  const report={commit:process.env.GITHUB_SHA,digest:spec.digest,settings:suite.generation.configuration,
+    selected:suite.generation.selected,distribution:suite.generation.distribution,warnings:spec.catalogue.warnings,
+    total:suite.tests.length,generatedReview:suite.generation.review,unresolved:plan.unresolved,
+    ready:plan.ids.length,reasons:plan.breakdown.reasons,happy:samples,
+    operations:suite.generation.selected.map(key=>{
+      const rows=suite.tests.filter(t=>t.generated.operation.method+" "+t.generated.operation.path===key);
+      const ids=rows.map(t=>t.id);
+      if(!ids.length) return {key,total:0};
+      const detail=editor.approval({ids});
+      return {key,total:ids.length,eligible:detail.ids.length,reasons:detail.breakdown.reasons};
+    })};
+  await writeFile(out+"/petstore.json",JSON.stringify(report,null,2));
+  await proof("petstore",{total:report.total,unresolved:plan.unresolved,ready:report.ready,reasons:report.reasons});
+  console.log("Petstore happy",JSON.stringify(samples));
+  assert.equal(report.total,1000);
+  assert.equal(report.ready+plan.unresolved,report.total);
+  assert.equal(await p.locator(".metrics strong").nth(2).innerText(),String(plan.unresolved));
   assert.deepEqual(await store.listAudits(),[]);
   assert.deepEqual(await store.listApprovals(),[]);
   assert.equal(context.pages().length,1);
