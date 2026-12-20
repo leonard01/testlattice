@@ -19,7 +19,7 @@ function matcher(input:SuiteScope) {
   const query = scope.search?.toLowerCase();
   return (r:Row) => (!include || include.has(r.id)) && !exclude.has(r.id) &&
     (!scope.method || r.method === scope.method) && (!scope.endpoint || r.endpoint === scope.endpoint) &&
-    (!scope.state || r.state === scope.state) &&
+    (!scope.state || r.state === scope.state) && (!scope.source || r.source === scope.source) &&
     (!query || [r.name,r.endpoint,r.method,...r.tags.flatMap(t => [t.technique,t.field ?? "",...t.violations])]
       .some(x => x.toLowerCase().includes(query))) &&
     (!(scope.technique || scope.field || scope.violation) || r.tags.some(tag =>
@@ -226,5 +226,13 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     if (!spec) throw new Error("No pinned generation source.");
     return generationCoverage(spec,suite,workspace.requests);
   }
-  return {revision,view,inspect,suggestions,expectations,edit,remove,approval,coverage};
+  function facets() {
+    const tags = rows.flatMap(r => r.tags);
+    const values = (v:string[]) => [...new Set(v)].sort();
+    return {fields:values(tags.flatMap(t => t.field ? [t.field] : [])),techniques:values(tags.map(t => t.technique)),
+      violations:values(tags.flatMap(t => t.violations)),endpoints:values(rows.map(r => r.endpoint)),
+      documented:rows.filter(r => r.source === "documented").length,
+      approved:approvals.size,total:rows.length,unresolved:rows.filter(r => r.state === "unresolved").length};
+  }
+  return {revision,view,inspect,suggestions,expectations,edit,remove,approval,coverage,facets};
 }

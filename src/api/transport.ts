@@ -8,7 +8,7 @@ import type {ApiRequest, ApiResponse, JsonValue} from "./contracts.js";
 
 export const documentLimit = 1024 * 1024;
 type Wire = {method:"GET"|"POST"; path:string; headers:Record<string,string>; body?:string};
-import {profile,TargetGate,DispatchError,type Configuration,type Note} from "./policy.js";
+import {petstoreBase,profile,TargetGate,DispatchError,type Configuration,type Note} from "./policy.js";
 export {DispatchError};
 function transfer(address:string, port:number, wire:Wire, max:number, ms:number, signal?:AbortSignal,
                   tlsHost?:string,sent?:()=>void):Promise<ApiResponse> {
@@ -143,8 +143,17 @@ export function authoriseFixture(server:Server, specPaths:string[], operations:s
   return fixture;
 }
 
-export function settingsFor(fixture:Fixture) { return requirePolicy(fixture).gate.settings; }
-export type Permit = {target:string; count:number; allowPost:boolean; allowBulk?:boolean};
+// One fixed, unauthenticated example. No user request data is forwarded.
+const petstore:Fixture = Object.freeze({origin:petstoreBase,readSpecification:publicSpecifications([petstoreBase+"/openapi.json"])});
+const demoGate = new TargetGate(profile({profile:"standard",rps:1,concurrency:1,timeoutMs:5000}));
+export function petstoreReadGrant() {
+  if (process.env.TESTLATTICE_PETSTORE_READ !== "1") throw new DispatchError("scope");
+  return petstore;
+}
+export function settingsFor(fixture:Fixture) {
+  return fixture === petstore ? demoGate.settings : requirePolicy(fixture).gate.settings;
+}
+export type Permit = {target:string; count:number; allowPost:boolean; allowBulk?:boolean;allowPublic?:boolean};
 export type ResolveBasic = (reference:NonNullable<ApiRequest["auth"]>) => {username:string; password:string};
 function invalid():never { throw new DispatchError("invalid-request"); }
 
@@ -211,7 +220,44 @@ function checkContent(response:ApiResponse) {
 }
 
 // Preflight the entire plan, then spend one slot before each attempt.
+function publicPlan(target:string,requests:ApiRequest[],permit:Permit,note:Note) {
+  petstoreReadGrant();
+  if (target !== petstoreBase || permit.target !== target || permit.allowPublic !== true ||
+      permit.allowPost || permit.allowBulk || permit.count !== 1 || requests.length !== 1)
+    throw new DispatchError("scope");
+  const r = requestSchema.parse(requests[0]),p = r.parameters[0];
+  if (r.method !== "GET" || r.path !== "/store/order/{orderId}" || r.auth || r.body !== undefined ||
+      r.malformedJson !== undefined || r.parameters.length !== 1 || p.in !== "path" ||
+      p.name !== "orderId" || p.value !== 1) throw new DispatchError("scope");
+  let consumed = false;
+  return async (_:ReadonlyMap<string,JsonValue>,signal?:AbortSignal) => {
+    if (consumed) throw new DispatchError("budget");
+    consumed = true;
+    const host = new URL(petstoreBase).hostname;
+    const deadline = AbortSignal.timeout(10000);
+    const abort = signal ? AbortSignal.any([signal,deadline]) : deadline;
+    try {
+      if (abort.aborted) throw new DispatchError("cancelled");
+      const ip = publicAddress((await Promise.race([lookup(host,{all:true}),new Promise<never>((_,reject) =>
+        abort.addEventListener("abort",() => reject(new DispatchError("cancelled")),{once:true}))])).map(a => a.address));
+      const response = await demoGate.schedule(abort,note,sent => {
+        petstoreReadGrant();
+        return transfer(ip,443,{method:"GET",path:"/api/v3/store/order/1",headers:{host}},65536,
+          Math.min(r.timeoutMs ?? 5000,5000),abort,host,sent);
+      });
+      if (response.status >= 300 && response.status < 400) throw new DispatchError("redirect");
+      checkContent(response);
+      return response;
+    } catch (e) {
+      if (deadline.aborted && !signal?.aborted) throw new DispatchError("deadline");
+      if (e instanceof DispatchError) throw e;
+      throw new DispatchError("transport");
+    }
+  };
+}
+
 export function authorisePlan(fixture:Fixture, target:string, requests:ApiRequest[], permit:Permit, note:Note) {
+  if (fixture === petstore) return publicPlan(target,requests,permit,note);
   const {allowed,gate} = requirePolicy(fixture);
   const plan = structuredClone(requests.map(r => requestSchema.parse(r)));
   if (target !== fixture.origin || permit?.target !== target ||

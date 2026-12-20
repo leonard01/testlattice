@@ -59,7 +59,7 @@ export type ApiRequest = z.infer<typeof requestSchema>;
 const status = z.number().int().min(100).max(599);
 const pointer = z.string().max(1024).regex(/^(\/([^~/]|~[01])*)*$/);
 const comparison = z.enum(["eq","ne","lt","lte","gt","gte"]);
-const check = z.discriminatedUnion("kind", [
+export const check = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("status"), op:z.enum(["eq","ne"]), expected:status}).strict(),
   z.object({kind:z.literal("documented-status"),specificationId:apiId,operationKey:z.string().max(2048),
     responseCode:statusSelector}).strict(),
@@ -130,6 +130,7 @@ const generation = z.object({
 }).strict();
 export const suiteScope = z.object({
   method:method.optional(),endpoint:path.optional(),technique:technique.optional(),field:field.optional(),
+  source:z.enum(["documented","bulk","individual","human-confirmed","unresolved","inferred","observed"]).optional(),
   violation:name.optional(),search:name.optional(),state:z.enum(["approved","eligible","unresolved"]).optional(),
   ids:z.array(apiId).min(1).max(5000).optional(),exclude:z.array(apiId).max(5000).optional(),
 }).strict();
