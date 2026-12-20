@@ -159,6 +159,13 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 
 ## Quick start
 
+For the **unreleased API preview**, use `release/v0.5.0` in a separate checkout instead of the published tag below. Open **API Testing → Read more** or **Example APIs and import help**. Try **Import warehouse demo** for the six local operations. To explore independent examples, choose the [Petstore snapshot](examples/api-specifications/public/README.md) or import an exact online JSON link. Automated generation requires Swagger/OpenAPI. Manual requests can start without a contract. Public execution is off by default and limited to [specific examples](docs/api-workspace.md#public-demonstration).
+
+- Fake REST API · [official project](https://github.com/kasuken/fakerestapi) · [Swagger UI](https://fakerestapi.azurewebsites.net/index.html) · [current JSON](https://fakerestapi.azurewebsites.net/swagger/v1/swagger.json)
+- Swagger Petstore v3 · [official project](https://github.com/swagger-api/swagger-petstore) · [Swagger UI](https://petstore3.swagger.io/) · [current JSON](https://petstore3.swagger.io/api/v3/openapi.json)
+
+### Published browser demo
+
 Use Node.js 22 and npm. These commands check out the published tag and install the local TypeScript compiler and Chromium.
 
 ```bash

@@ -1,10 +1,10 @@
 # API Testing preview · v0.5.0
 
-Open **API Testing** in the current review tab. Return to Discovery, Test Management, Run Tests or Reports using the header. Navigation never grants permission. Return to a running execution through **Active execution**. The [warehouse walkthrough](manual-testing/api-workspace.md) uses synthetic data and requires no provider key. Keep the review server on loopback in a trusted, single-user environment. Keep the output directory private.
+Open **API Testing** in the current review tab. Return to Discovery, Test Management, Run Tests or Reports using the common sidebar. Navigation never grants permission. Return to a running execution through **Active execution**. The [warehouse walkthrough](manual-testing/api-workspace.md) uses synthetic data and requires no provider key. Keep the review server on loopback in a trusted, single-user environment. Keep the output directory private.
 
 ## What is saved
 
-- Import a Swagger 2.0 or OpenAPI 3.0 JSON/YAML file up to 1 MiB, select a listed Petstore document URL, or choose **Register API** for manual authoring. URL import makes a separate document request. Review warnings, base URL, fields and supported operations. Import grants no execution rights.
+- Import a Swagger 2.0 or OpenAPI 3.0 JSON/YAML file up to 1 MiB, select a listed Fake REST API or Petstore document URL, or choose **Register API** for manual authoring. URL import makes a separate document request. Review warnings, base URL, fields and supported operations. Import grants no execution rights.
 - **Save settings** retains a generation configuration. **Generate tests** saves the settings and draft. Complete selects all supported strategies within the budget. Advanced settings retain the seed, variance and combination mode. Review the [generation limits](api-generation.md) and missing probes even at 5,000 cases.
 - In **Review**, search and filter the catalogue or pick cases across pages. A selection takes priority over the filters for catalogue actions. Check the suggested group and preview before applying. Clear filters and selection before approving the entire suite. Add multiple rules to compare them. Resolve conflicts or exclude cases before applying. Individual decisions and documented expectations are protected. Approval omits unresolved cases. Unsupported operations stay outside generation.
 - Select a case by name for an individual review. **Approve this case** keeps catalogue context. **Review approval** shows the filtered or explicit selection, exclusions, representative requests and decision sources. Cancel discards queued rules. If a preview expires, dismiss it and check the latest revision.
@@ -22,9 +22,14 @@ Open **API Testing** in the current review tab. Return to Discovery, Test Manage
 
 ## Public demonstration
 
-Public operation execution is off by default. Only with permission for a single read, start the server with TESTLATTICE_PETSTORE_READ=1. Use the [Petstore v3 contract](https://petstore3.swagger.io/api/v3/openapi.json) and base https://petstore3.swagger.io/api/v3. Use GET /store/order/{orderId} with the single path parameter orderId set to numeric 1. Inspect and authorise the exact target and one request. Data and availability can change. Do not assume a successful response.
+Open **Example APIs and import help** or use the [example folder and provenance](../examples/api-specifications/public/README.md). The file picker accepts a local snapshot. A listed URL imports the current online document. The saved revision shows the source and digest. Neither grants execution rights.
 
-This grant excludes public bulk runs, caller headers, credentials, bodies, POST, redirects and other operations. HTTPS uses a checked public IPv4 address, normal TLS validation, a 64 KiB response cap, five-second timeout, one concurrent request and one request per second. The elevated public-demo profile stays disabled. Use the local warehouse for scale. See [execution policy](api-execution-policy.md).
+- Fake REST API · [official project](https://github.com/kasuken/fakerestapi) · [Swagger UI](https://fakerestapi.azurewebsites.net/index.html) · [current JSON](https://fakerestapi.azurewebsites.net/swagger/v1/swagger.json)
+- Swagger Petstore v3 · [official project](https://github.com/swagger-api/swagger-petstore) · [Swagger UI](https://petstore3.swagger.io/) · [current JSON](https://petstore3.swagger.io/api/v3/openapi.json)
+
+With permission, enable `TESTLATTICE_FAKEREST=1` for independent Authors GETs with IDs 1–10 and a single accepted synthetic POST shape. The provider echoes the model without storing it. Select at most 20 requests. For Petstore, `TESTLATTICE_PETSTORE_READ=1` allows only one order read with numeric ID 1. No credentials, extras, dependency chains, retries or redirects. The server shares one public slot and one start per second. See [policy](api-execution-policy.md) and [manual steps](manual-testing/api-public.md).
+
+Generation understands the reviewed versioned JSON media type. Fixed signed int32 boundaries are available for integer inputs without declared min/max or enumeration (generator 1.0.1). Existing bounded inputs keep their earlier behaviour. A valid type cannot establish an ID exists. Negative and extreme cases remain design-only outside the exact execution policy. Check unsupported media, methods, incomplete coverage and unresolved outcomes.
 
 ## Implementation boundary
 

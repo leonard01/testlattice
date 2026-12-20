@@ -1256,7 +1256,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           data = data.replace("<!-- shared shell -->",()=>shell);
         } else if (ext === "css") {
           const shared = html.split("/* application styles */")[1].split("/* end application styles */")[0];
-          data = "@scope (:root) to (#api-content) {\n"+shared+"\n}\n"+data;
+          data = "@scope (:root) to (#api-content) {\n"+shared.replaceAll(":root",":scope")+"\n}\n"+data;
         }
         res.writeHead(200,{"Content-Type":(ext==="js"?"text/javascript":"text/"+ext)+"; charset=utf-8",
           "Cache-Control":"no-store","X-Content-Type-Options":"nosniff",

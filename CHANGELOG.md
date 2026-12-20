@@ -7,6 +7,9 @@ TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROA
 - Import OpenAPI or Swagger, generate bounded deterministic suites, review assertions and explicitly approve and execute a selection.
 - Compare contract warnings with actual verdicts. Review bulk decisions, edit individual cases, inspect historical results and author a local POST followed by a captured GET.
 - Use fresh observation consent, dismiss expired previews and recover from denied or unpublished attempts. Public execution remains disabled by default.
+- Keep the common sidebar, logo and appearance controls when opening API Testing. Read about current limits and future proposals from the landing page.
+- Import an original Petstore snapshot or use listed live specifications. Inspect provenance and versioned JSON schemas. Generate fixed int32 boundary cases where explicit bounds are absent.
+- With explicit consent, read a Petstore order or demonstrate bounded Authors reads and a simulated echo on Fake REST API. Scale tests stay on the controlled warehouse.
 
 ## [0.4.0] — Graphical test authoring and execution
 

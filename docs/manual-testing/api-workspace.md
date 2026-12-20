@@ -2,6 +2,8 @@
 
 Use Node 22 in a clean checkout of the candidate. Run `npm ci --include=dev`, `npx playwright install chromium`, then `npm start`. Open [TestLattice](http://127.0.0.1:3100/) and click **API Testing**. The same tab opens [the API workspace](http://127.0.0.1:3100/api-testing). Use the server's printed port if different. No external target or account is needed.
 
+For the shared shell, landing notice and separately authorised public demonstration, use the [additional checklist](api-public.md). Keep external operations disabled throughout the controlled exercises.
+
 ## A · Controlled baseline
 
 1. Click **Import warehouse demo**. Check the loopback base, version 1.0, six eligible operations, and inspect the parameters. Select **Clear**, then **Select eligible**. Complete should disable individual strategies.

@@ -12,7 +12,7 @@ The quality objective remains at least 95% compatibility across eligible website
 
 ## Next major capability · v0.5.0
 
-The release branch contains an experimental [API workspace](docs/api-workspace.md) for deterministic testing. Independent targeted retesting is pending. External validation requires a separate decision after that retest. Full regression and release approval remain separate gates.
+The release branch contains an experimental [API workspace](docs/api-workspace.md) for deterministic testing. Independent targeted retesting is pending. The [public practice examples](examples/api-specifications/public/README.md) have narrow opt-in permissions. Full regression and release approval remain separate gates.
 
 - Read OpenAPI/Swagger definitions and support GET and POST operations.
 - Configure happy paths, negative cases, boundaries and expected status checks. Offer adjustable variance and a mode covering every supported generation combination within a hard limit of 5,000 tests.
@@ -20,6 +20,10 @@ The release branch contains an experimental [API workspace](docs/api-workspace.m
 - Demonstrate approximately 1,000 cases and evaluate an additional compatible public practice API. Arrange separate independent UAT and a dedicated demonstration recording.
 
 ## Subsequent API work
+
+The two objectives are deterministic intelligence and community-driven testing practices. First priority is discovery and test generation without requiring Swagger. Proposed sources include HAR and Postman imports, opt-in browser network discovery and framework-aware source scanning. Reconcile sources into a reviewable catalogue and optionally reconstruct a provisional OpenAPI document. Preserve provenance and require human confirmation of business expectations.
+
+Further proposals include percentage and standard deviation sampling, domain profiles, community-contributed testing methodologies and integrated browser, API and database journeys. These are ideas for later work. [Contribute a proposal or reproducible example](https://github.com/leonard01/testlattice/issues/new).
 
 Explore domain classification with explainable recommendations. A financial transaction profile could propose amount boundaries, precision and duplicate checks. Users would configure business rules explicitly, including any AML or compliance thresholds. Endpoint names cannot establish those expectations.
 
