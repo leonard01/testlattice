@@ -104,7 +104,7 @@ try {
     await shot("04-preview-"+status);
     await measure("apply"+status,async()=>{
       await button("Apply expectations");
-      await page.locator("dialog").waitFor({state:"hidden"});
+      await page.locator("#modal").waitFor({state:"hidden"});
       await wait("#cases tbody");
     });
     console.log("Workspace review",await page.locator(".metrics").first().innerText());
@@ -123,10 +123,18 @@ try {
     await page.waitForFunction(n=>document.querySelector("#progress")?.value>n,previous);
   });
   await shot("07-progress");
+  const prior=await by("progress").evaluate(el=>el.value);
+  await by("nav-run").click();await wait('#nav-run[aria-current="page"]');
+  await by("nav-api").click();await wait("#progress[value]");
+  assert.ok(await by("progress").evaluate(el=>el.value)>=prior);
+  assert.equal(context.pages().length,1);
+  await shot("07-return");
   await page.locator("#results tbody").waitFor({timeout:40000});
   await shot("08-results");
   const store=createApiStore(root);
-  const [id]=await store.listRuns();
+  const initialRuns=await store.listRuns();
+  assert.equal(initialRuns.length,1);
+  const [id]=initialRuns;
   const {run,audits}=await store.history(id);
   const outcomes=Object.fromEntries(Object.entries(Object.groupBy(run.results,r=>r.outcome)).map(([k,v])=>[k,v.length]));
   const observation={id,outcomes,dispatched:audits.reduce((s,a)=>s+a.count,0),errors};
@@ -162,7 +170,7 @@ try {
     await ui("evidence").click();
     await wait("dialog[open] table");
   });
-  const detail=await page.locator("dialog").innerText();
+  const detail=await page.locator("#modal").innerText();
   const chosen=failed.find(r=>detail.includes(r.testId));
   assert.ok(chosen);
   await page.getByText("Approved request",{exact:true}).click();
@@ -201,7 +209,9 @@ try {
   await by("override").fill("409");
   await button("Save revision");
   await wait("#cases tbody");
-  await page.locator("dialog").waitFor({state:"hidden"});
+  await page.locator("#modal").waitFor({state:"hidden"});
+  await by("nav-existing").click();await wait('#nav-existing[aria-current="page"]');
+  await by("nav-api").click();await wait("#cases tbody");
   await page.reload();
   await wait("#cases tbody");
   assert.match(await page.locator("main").innerText(),/Revision 6/);
@@ -241,7 +251,7 @@ try {
   await ui("editStep").click();
   await by("override").fill("409");
   await button("Save revision");
-  await page.locator("dialog").waitFor({state:"hidden"});
+  await page.locator("#modal").waitFor({state:"hidden"});
   await wait("#cases tbody");
   await by("status").fill("400");
   await button("Add rule");
@@ -252,7 +262,7 @@ try {
   assert.ok(await ui("apply").isDisabled());
   await shot("15-conflicts");
   await button("Cancel");
-  await page.locator("dialog").waitFor({state:"hidden"});
+  await page.locator("#modal").waitFor({state:"hidden"});
   assert.equal(await by("status").inputValue(),"");
   assert.ok(await by("rules").isHidden());
   assert.equal(await by("state").inputValue(),"unresolved");
@@ -267,7 +277,7 @@ try {
   await page.waitForFunction(n=>Number(document.querySelectorAll("dialog .metrics strong")[1]?.textContent)===n,before-1);
   await wait("#affected tbody");
   await button("Apply expectations");
-  await page.locator("dialog").waitFor({state:"hidden"});
+  await page.locator("#modal").waitFor({state:"hidden"});
   await wait("#cases tbody");
   await pick(()=>by("source").selectOption("individual"),"view");
   await page.locator("#cases tbody tr").first().getByText("individual",{exact:true}).waitFor();

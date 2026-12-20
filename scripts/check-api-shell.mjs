@@ -104,7 +104,7 @@ try {
     for(const view of views) assert.deepEqual(captures[view],captures.existing,theme+" "+view);
   }
   await by("uploadFile").setInputFiles("examples/api-specifications/public/petstore-v3.json");
-  await p.getByText("Override base URL",{exact:true}).click();
+  await p.locator("summary").filter({hasText:/^Override base URL$/}).click();
   await by("base").fill("https://petstore3.swagger.io/api/v3");
   await go("upload");
   await wait("#provenance");

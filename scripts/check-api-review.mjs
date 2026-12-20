@@ -320,6 +320,12 @@ try {
   p.once("dialog",async d=>{unsaved=d.message().includes("Discard");await d.dismiss();});
   await go("home");
   assert.ok(unsaved);
+  const guard=p.waitForEvent("dialog").then(async prompt=>{
+    await prompt.dismiss();
+    assert.equal(prompt.type(),"beforeunload");
+  });
+  await Promise.all([guard,by("nav-discovery").click({noWaitAfter:true})]);
+  assert.match(await by("params").inputValue(),/500/);
   await go("saveRequest");
   await by("scenario").selectOption("valid");
   await by("allow").check();await go("observe");
