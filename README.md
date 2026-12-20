@@ -164,6 +164,8 @@ For the **unreleased API preview**, use `release/v0.5.0` in a separate checkout 
 - Fake REST API · [official project](https://github.com/kasuken/fakerestapi) · [Swagger UI](https://fakerestapi.azurewebsites.net/index.html) · [current JSON](https://fakerestapi.azurewebsites.net/swagger/v1/swagger.json)
 - Swagger Petstore v3 · [official project](https://github.com/swagger-api/swagger-petstore) · [Swagger UI](https://petstore3.swagger.io/) · [current JSON](https://petstore3.swagger.io/api/v3/openapi.json)
 
+In the 20 December 2026 [Chromium exercise](https://github.com/leonard01/testlattice/actions/runs/50630675646), TestLattice imported Fake REST API's original contract, generated 48 design cases and ran two separately reviewed requests from its templates. The Authors GET and simulated POST both returned 200 and passed their body checks. [Evidence and limits](docs/api-workspace.md#public-demonstration) apply only to these examples.
+
 ### Published browser demo
 
 Use Node.js 22 and npm. These commands check out the published tag and install the local TypeScript compiler and Chromium.

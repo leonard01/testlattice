@@ -31,6 +31,14 @@ With permission, enable `TESTLATTICE_FAKEREST=1` for independent Authors GETs wi
 
 Generation understands the reviewed versioned JSON media type. Fixed signed int32 boundaries are available for integer inputs without declared min/max or enumeration (generator 1.0.1). Existing bounded inputs keep their earlier behaviour. A valid type cannot establish an ID exists. Negative and extreme cases remain design-only outside the exact execution policy. Check unsupported media, methods, incomplete coverage and unresolved outcomes.
 
+### What was exercised
+
+The authorised [Chromium exercise](https://github.com/leonard01/testlattice/actions/runs/50630675646) at `c2f16a2` imported the original v1 JSON on 20 December 2026 at 13:24 UTC. It found 27 operations. With the two Authors templates selected, complete mode and a 48-case budget, 27 cases needed review and 12 had boundary tags. Tags overlap. No generated batch went to the provider.
+
+Two independent template-based tests used fresh observations and explicit assertions. GET /api/v1/Authors/1 returned 200 with id 1 (71 bytes, 470 ms). POST /api/v1/Authors returned 200 with the synthetic author unchanged (59 bytes, 473 ms). Both checked status, field existence and a specific value. The creation convention of 201 differs from the documented 200. The separate 201 demonstration stayed unapproved. The four dispatches, including observations, were at least 3.05 seconds apart. Nothing was read back as proof of a write. The Petstore snapshot was imported offline.
+
+This was a single explicitly authorised exercise. Normal CI uses controlled fixtures. Independently recheck provider permission, contract and availability before any further demonstration.
+
 ## Implementation boundary
 
 The local workbench delegates to existing TypeScript import, generation, suite, approval, execution, audit and reporting services. The browser requests 25 catalogue or result rows at a time and fetches details on demand. The service still materialises revision and report data. Generation has an indeterminate progress indicator. The server remembers the synthetic fixture port for restart and checks the actual listener before dispatch. A port conflict must be resolved before resuming an old target. No other local service is authorised by a matching URL alone.

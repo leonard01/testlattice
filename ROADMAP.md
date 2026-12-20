@@ -17,7 +17,7 @@ The release branch contains an experimental [API workspace](docs/api-workspace.m
 - Read OpenAPI/Swagger definitions and support GET and POST operations.
 - Configure happy paths, negative cases, boundaries and expected status checks. Offer adjustable variance and a mode covering every supported generation combination within a hard limit of 5,000 tests.
 - Limit execution to authorised targets with controls for requests that can change data. Report coverage and preserve the evidence needed to reproduce failures.
-- Demonstrate approximately 1,000 cases and evaluate an additional compatible public practice API. Arrange separate independent UAT and a dedicated demonstration recording.
+- The controlled warehouse demonstrates 1,000 cases. A separate [recorded Authors exercise](docs/api-workspace.md#what-was-exercised) covers a public read and simulated POST. Broader compatibility remains unverified.
 
 ## Subsequent API work
 
