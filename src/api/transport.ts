@@ -66,7 +66,8 @@ const publicDocuments = new TargetGate(profile());
 export function publicSpecifications(allowed:readonly string[]):SpecificationReader {
   const urls = new Set(allowed);
   return async raw => {
-    const url = new URL(raw);
+    let url:URL;
+    try { url = new URL(raw); } catch { throw new Error("Invalid public specification URL."); }
     if (!urls.has(raw) || raw !== url.href || url.protocol !== "https:" || url.port ||
         url.username || url.password || /[?#\\]/.test(raw) || isIP(url.hostname) ||
         !url.hostname.includes(".") || /\.(?:local|internal|localhost|home|lan|invalid|test|arpa|onion)\.?$/.test(url.hostname))
@@ -213,18 +214,20 @@ function checkContent(response:ApiResponse) {
 export function authorisePlan(fixture:Fixture, target:string, requests:ApiRequest[], permit:Permit, note:Note) {
   const {allowed,gate} = requirePolicy(fixture);
   const plan = structuredClone(requests.map(r => requestSchema.parse(r)));
-  if (target !== fixture.origin || permit?.target !== target || permit.count !== plan.length ||
-      !plan.length || plan.length > 2 || (plan.length === 2 && (plan[0].method !== "POST" || plan[1].method !== "GET")) ||
-      plan.some(r => !allowed.has(r.method+" "+r.path) || (r.method === "POST" && permit.allowPost !== true)))
-    throw new Error("Unauthorised API plan. Review the fixture, paths, count and POST permission.");
+  if (target !== fixture.origin || permit?.target !== target ||
+      plan.some(r => !allowed.has(r.method+" "+r.path))) throw new DispatchError("scope");
+  if (permit.count !== plan.length || !plan.length || plan.length > 2 ||
+      (plan.length === 2 && (plan[0].method !== "POST" || plan[1].method !== "GET"))) throw new DispatchError("budget");
+  if (plan.some(r => r.method === "POST") && permit.allowPost !== true) throw new DispatchError("post-permission");
   const deadline = AbortSignal.timeout(30000);
   let index = 0;
   return async (variables:ReadonlyMap<string,JsonValue>, signal?:AbortSignal, basic?:ResolveBasic) => {
     const request = plan[index++];
     if (!request) throw new DispatchError("budget");
     try {
-      const wire = encode(request,variables,basic);
       const abort = signal ? AbortSignal.any([deadline,signal]) : deadline;
+      if (abort.aborted) throw new DispatchError("cancelled");
+      const wire = encode(request,variables,basic);
       const response = await gate.schedule(abort,note,sent => {
         let port:number;
         try { port = requirePolicy(fixture).port; }

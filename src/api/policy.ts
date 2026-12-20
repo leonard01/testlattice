@@ -28,13 +28,13 @@ const scope = z.string().regex(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/).refine(v 
 const uuid = z.string().uuid();
 export const profileRecord = z.object({id:uuid,scope,settings:validatedProfile}).strict();
 export const errors = z.enum(["redirect","response-limit","timeout","transport","cancelled","invalid-request",
-  "request-limit","unsupported-content","scope","budget","queue-full","deadline","suspended","credentials"]);
+  "request-limit","unsupported-content","scope","post-permission","budget","queue-full","deadline","suspended","credentials"]);
 export type Fault = z.infer<typeof errors>;
 export class DispatchError extends Error {
   constructor(readonly code:Fault) { super(code); }
 }
 export const safetyFault = (code:Fault) =>
-  ["scope","budget","queue-full","deadline","suspended","request-limit","credentials"].includes(code);
+  ["scope","post-permission","budget","queue-full","deadline","suspended","request-limit","credentials"].includes(code);
 
 const event = z.object({
   at:z.string().datetime(),type:z.enum(["queued","rate","concurrency","suspended","dispatched","response",
@@ -47,6 +47,7 @@ export const auditRecord = z.object({
   id:uuid,apiId:uuid,revision:z.number().int().positive(),approvalId:uuid.optional(),
   mode:z.enum(["test","observation"]),scope:scope.optional(),settings:validatedProfile.optional(),
   startedAt:z.string().datetime(),completedAt:z.string().datetime(),
+  permittedCount:z.number().int().nonnegative().safe().optional(),postAllowed:z.boolean(),
   requests:z.array(z.object({requestId:uuid,method:z.enum(["GET","POST"]),timeoutMs:z.number().int(),
     parameterCount:z.number().int().nonnegative(),authenticated:z.boolean(),bodyBytes:z.number().int().nonnegative()}).strict()).max(2),
   count:z.number().int().min(0).max(2),

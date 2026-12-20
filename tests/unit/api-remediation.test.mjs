@@ -1,4 +1,6 @@
 import test from "node:test";
+import {readFile,writeFile} from "node:fs/promises";
+import {join} from "node:path";
 import assert from "node:assert/strict";
 import {fixture,stock,upload,expectation,status} from "../fixtures/api/fixture.mjs";
 import {buildRequest} from "../../dist/api/requests.js";
@@ -118,6 +120,11 @@ test("API AC-F03 recover exact file bytes by revision without embedding source i
   assert.equal(spec.retention.format,"json");
   const fresh = createApiStore(f.root);
   assert.deepEqual(await fresh.original(workspace.id,1,spec.id),file.bytes);
+  const path = join(f.root,"api-workspaces","workspace-"+workspace.id+"-1.json");
+  const record = JSON.parse(await readFile(path,"utf8"));
+  record.originalBytes = Buffer.alloc(file.bytes.length,65).toString("base64");
+  await writeFile(path,JSON.stringify(record));
+  await assert.rejects(fresh.original(workspace.id,1,spec.id),/Invalid/);
   assert.ok(!JSON.stringify(workspace).includes(file.bytes.toString("base64")));
 });
 

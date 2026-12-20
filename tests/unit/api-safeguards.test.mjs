@@ -34,6 +34,28 @@ test("API D01 D02 D03 profile defaults, ceilings, durable settings and live auth
   assert.equal(f.meter.times.length,0);
 });
 
+test("API D03 D07 denied credential-bearing request never resolves or forwards Basic credentials",async t => {
+  const f = await lab(t);
+  const {run} = await f.prepare({auth:{kind:"basic",credentialId:randomUUID(),revision:1}});
+  let resolutions = 0;
+  const basic = () => { resolutions++; throw new Error("synthetic-marker"); };
+  await assert.rejects(run({basic},{...f.permit,target:"https://outside.invalid"}),/Unauthorised/);
+  const cancelled = await run({basic,signal:AbortSignal.abort()});
+  assert.equal(cancelled.results[0].outcome,"cancelled");
+  assert.equal(resolutions,0);
+  assert.equal(f.meter.times.length,0);
+});
+
+test("API D02 D04 controlled ceiling above standard still caps a simultaneous burst",async t => {
+  const f = await lab(t,{profile:"controlled",concurrency:6,rps:12},Array(7).fill({delay:180}));
+  const {run} = await f.prepare();
+  const results = await Promise.all(Array.from({length:7},() => run()));
+  assert.ok(results.every(r => r.results[0].outcome === "passed"));
+  assert.equal(f.meter.peak,6);
+  assert.equal(f.meter.times.length,7);
+  console.log("Fixture controlled arrivals",f.meter.times.length,"peak",f.meter.peak);
+});
+
 for (const kind of ["standard","controlled"]) {
   test("API D01 D02 D04 shared rate and concurrency across calls and grants "+kind,async t => {
     const f = await lab(t,{profile:kind,rps:2,concurrency:1},Array(3).fill({delay:80}));
@@ -144,6 +166,7 @@ test("API D03 D06 D08 denied scheme host port path budget and POST never reach t
   await assert.rejects((await f.prepare()).run(),/Unauthorised/);
   const audits = await f.audits();
   assert.equal(audits.length,10);
+  assert.deepEqual(new Set(audits.map(a => a.events[0].code)),new Set(["scope","budget","post-permission"]));
   assert.ok(audits.every(a => a.outcome === "safety-blocked" && a.count === 0 && a.events[0].type === "denied"));
   assert.equal(f.meter.times.length,0);
 });

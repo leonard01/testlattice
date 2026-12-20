@@ -26,7 +26,8 @@ async function prepare(store:Store,fixture:Fixture,workspace:ApiWorkspace,revisi
   ids:string[],permit:Permit,approvalId?:string) {
   const audit:Audit = {id:randomUUID(),apiId:workspace.id,revision,approvalId,
     mode:approvalId ? "test" : "observation",startedAt:new Date().toISOString(),completedAt:"",
-    requests:[],count:0,events:[],outcome:"safety-blocked"};
+    permittedCount:Number.isSafeInteger(permit?.count) && permit.count >= 0 ? permit.count : undefined,
+    postAllowed:permit?.allowPost === true,requests:[],count:0,events:[],outcome:"safety-blocked"};
   const note:Note = (type,data={}) => {
     if (type === "dispatched") audit.count++;
     if (["rate","concurrency","suspended"].includes(type) &&
@@ -57,7 +58,7 @@ async function prepare(store:Store,fixture:Fixture,workspace:ApiWorkspace,revisi
     const send = authorisePlan(fixture,workspace.baseUrl,requests,permit,note);
     return {audit,requests,send,finish,errorOutcome,extra:settings.sensitive};
   } catch (error) {
-    note("denied",{code:permit?.count !== ids.length ? "budget" : "scope"});
+    note("denied",{code:error instanceof DispatchError ? error.code : "scope"});
     await finish("safety-blocked");
     throw new Error(error instanceof Error && /^(Excluded operation|A live authorised)/.test(error.message)
       ? error.message : "Unauthorised API plan. Check the fixture, scope, count and POST permission.");
