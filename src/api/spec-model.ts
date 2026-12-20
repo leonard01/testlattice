@@ -12,7 +12,7 @@ const base = z.object({
   enum:z.array(scalar).max(1000).optional(), required:z.array(safeLabel).optional(),
   minimum:z.number().finite().optional(), maximum:z.number().finite().optional(),
   exclusiveMinimum:z.boolean().optional(), exclusiveMaximum:z.boolean().optional(),
-  minLength:limit.optional(), maxLength:limit.optional(), pattern:safeLabel.max(256).optional(),
+  minLength:limit.optional(), maxLength:limit.optional(), pattern:safeLabel.refine(pattern => pattern.length <= 256).optional(),
   minItems:limit.optional(), maxItems:limit.optional(), additionalProperties:z.boolean().optional(),
   unsupported:z.array(safeLabel).optional(),
 }).strict();
