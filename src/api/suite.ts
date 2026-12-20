@@ -11,7 +11,7 @@ type Row = {
   id:string; name:string; endpoint:string; method:ApiRequest["method"];
   state:"approved"|"eligible"|"unresolved";
   tags:{technique:string;field?:string;violations:string[]}[];
-  steps:number; post:boolean; source:string; reasons:string[]; high:boolean;
+  steps:number; post:boolean; source:string; reasons:string[]; reasonCodes:string[]; high:boolean;
 };
 
 function matcher(input:SuiteScope) {
@@ -69,8 +69,8 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       return {technique:tag.technique,field:tag.field,violations:field ? violations(req,field) : []};
     });
     const first = t.chain[0].assertions[0];
-    const {reasons,high}=review.inspect(t);
-    return {id:t.id,name:t.name,method:req.method,endpoint:req.path,tags,reasons,high,
+    const {reasons,reasonCodes,high}=review.inspect(t);
+    return {id:t.id,name:t.name,method:req.method,endpoint:req.path,tags,reasons,reasonCodes,high,
       state:needsReview(t) || reasons.length ? "unresolved" : approvals.has(t.id) ? "approved" : "eligible",
       steps:t.chain.length,post:req.method === "POST",source:first?.decision?.kind ?? first?.origin ?? "unresolved"};
   });
@@ -108,8 +108,17 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
   function suggestions() {
     const counts = new Map<string,number>();
     const endpoints = new Map<string,number>();
+    const groups=new Map<string,string[]>(),totals=new Map<string,number>();
     for (const row of rows.filter(r => r.state === "unresolved")) {
       const key = row.method+" "+row.endpoint;
+      for (const message of row.reasons) totals.set(message,(totals.get(message)??0)+1);
+      const code=row.reasonCodes[0];
+      if (row.reasonCodes.length===1 && (code==="invalid" || code==="ambiguous") &&
+          row.source==="unresolved" && !tests.get(row.id)?.manuallyEdited) {
+        const label=key+" · "+(code==="invalid"?"Unmapped violation":"Ambiguous success");
+        if (!groups.has(label)) groups.set(label,[]);
+        groups.get(label)!.push(row.id);
+      }
       endpoints.set(key,(endpoints.get(key) ?? 0)+1);
       for (const reason of new Set(row.tags.flatMap(tag => tag.violations)))
         counts.set(reason,(counts.get(reason) ?? 0)+1);
@@ -117,7 +126,8 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     const spec = workspace.specifications.find(s => s.id === suite.generation?.specificationId);
     const bulkEligible = suite.tests.filter(t => t.generated?.oracle === "review" && !t.manuallyEdited &&
       t.chain.length === 1 && !t.chain[0].assertions.length).length;
-    return {bulkEligible,violations:[...counts].map(([violation,count]) => ({violation,count})).sort((a,b) => b.count-a.count),
+    return {bulkEligible,reasonGroups:Array.from(groups,([label,ids])=>({label,ids})),
+      reasons:Array.from(totals,([label,count])=>({label,count})),violations:[...counts].map(([violation,count]) => ({violation,count})).sort((a,b) => b.count-a.count),
       endpoints:[...endpoints].map(([key,count]) => ({key,count,
         documented:Object.keys(spec?.catalogue?.operations.find(o => o.key === key)?.responses ?? {})}))};
   }
@@ -191,10 +201,10 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       breakdown:breakdown(rows.filter(row=>selected.has(row.id))),
       deviations:future.summary(draft.tests.filter(t=>selected.has(t.id)))};
   }
-  function edit(id:string,options:{step?:number;request?:ApiRequest;checks?:ApiAssertion["check"][];isolation?:ApiTest["isolation"];
+  function edit(id:string,options:{step?:number;confirmResource?:boolean;request?:ApiRequest;checks?:ApiAssertion["check"][];isolation?:ApiTest["isolation"];
     scenario?:ApiTest["chain"][number]["scenario"];observation?:ApiTest["chain"][number]["observation"];
     source?:ApiAssertion["suggestedFrom"]}) {
-    if (!options.checks && !options.request && !options.isolation) throw new Error("Choose an edit.");
+    if (!options.confirmResource && !options.checks && !options.request && !options.isolation) throw new Error("Choose an edit.");
     const next = structuredClone(workspace);
     const test = byId(next,suiteId).tests.find(t => t.id === id);
     const step = test?.chain[options.step ?? 0];
@@ -204,9 +214,16 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       request.id = stableId(id,step.id,revision,request);
       next.requests.push(request);
       step.requestId = request.id;
+      delete step.resourceConfirmation;
       delete step.observation;
       test.manuallyEdited = true;
       test.reviewRequired = true;
+    }
+    if (options.confirmResource) {
+      if (options.request || !review.inspect(tests.get(id)!,options.step).reasonCodes.includes("resource"))
+        throw new Error("Confirm only the unchanged resource shown for review.");
+      step.resourceConfirmation={requestId:step.requestId,revision:revision+1};
+      test.reviewRequired=reviewer(next).inspect(test,options.step).reasons.length>0;
     }
     if (options.scenario) step.scenario=options.scenario;
     if (options.observation && options.observation.requestId===step.requestId) step.observation=options.observation;

@@ -1,11 +1,15 @@
 import type {ApiWorkspace, ApiTest, ApiRequest, ApiRun} from "./contracts.js";
 import {generatorVersion,int32Version} from "./generation/config.js";
 import {describe} from "./generation/values.js";
-import {incomplete} from "./generation/generator.js";
+import type {Operation} from "./spec-model.js";
+import {incomplete,inputIssues} from "./generation/generator.js";
 
 export const explanations = {
   invalid:"Intentional violation. The contract does not map this mutation to a specific error. Choose a status.",
-  uncertain:"Input constraints are uncertain. A status cannot verify the input. Resolve the specification before approval.",
+  uncertain:"Input constraints are uncertain. A status cannot verify the input. Review the request schema and regenerate.",
+  access:"Authentication or authorisation required. Access is unverified. Leave excluded until supported.",
+  protected:"Protected input was omitted. Keep excluded and do not enter credentials.",
+  resource:"Resource existence is unknown. Confirm this exact path value against known test data.",
   ambiguous:"No unique documented success selector. Choose the intended status.",
   schema:"Unsupported response schema constraints. Resolve the specification before approval.",
   unknown:"Incomplete legacy provenance. Regenerate from a reviewed specification before approval.",
@@ -46,7 +50,7 @@ export function classify(codes:string[],scenario:Scenario,method:string,status:n
 // where the first rationale masked an additional reason. Never rewrite stored snapshots.
 export function reviewer(w:ApiWorkspace) {
   const requests=new Map(w.requests.map(r=>[r.id,r]));
-  const models=new Map<string,{uncertain:boolean;schema:boolean;codes:string[];revision:number}>();
+  const models=new Map<string,{issues:string[];gate:Operation["review"];schema:boolean;codes:string[];revision:number}>();
   function contract(r:ApiRequest) {
     if(!r.operation) return;
     const {specificationId,key}=r.operation;
@@ -55,12 +59,11 @@ export function reviewer(w:ApiWorkspace) {
       const spec=w.specifications.find(s=>s.id===specificationId);
       const op=spec?.catalogue?.operations.find(o=>o.key===key);
       if(!op || !spec) return;
-      let uncertain=true;
-      try { uncertain=describe(op,spec.id).uncertain || !!spec.catalogue?.warnings.some(x=>
-        x.startsWith(key+" ·") || x.startsWith("Security definitions")); } catch { /* unknown input remains unresolved */ }
+      let issues=["unsupported representative input"];
+      try { issues=inputIssues(op,spec,describe(op,spec.id).uncertain); } catch { /* fail closed */ }
       const codes=Object.keys(op.responses);
       const schema=codes.some(code=>code.startsWith("2") && !!op.responses[code].schema && incomplete(op.responses[code].schema!));
-      models.set(k,{codes,uncertain,schema,revision:spec.revision});
+      models.set(k,{codes,issues,gate:op.review,schema,revision:spec.revision});
     }
     return models.get(k);
   }
@@ -73,18 +76,22 @@ export function reviewer(w:ApiWorkspace) {
     const expected=override??(status?.kind==="status"?status.expected:undefined);
     const reasons:Reason[]=[];
     const knownVersion=g && [generatorVersion,int32Version].includes(g.generatorVersion);
+    const resource=!invalid && !!m?.gate?.resourceFields.length;
     if(g && (g.oracle || knownVersion || t.reviewRequired || step.assertions.some(a=>a.origin!=="documented"))) {
       if(!m || !g.rationale || !g.oracle || !knownVersion) reasons.push("unknown");
-      if(m?.uncertain || g.rationale?.startsWith("Input constraints")) reasons.push("uncertain");
+      if(m?.gate?.access==="required") reasons.push("access");
+      if(m?.gate?.protectedInput) reasons.push("protected");
+      if(resource && step.resourceConfirmation?.requestId!==req.id) reasons.push("resource");
+      if(m?.issues.length || g.rationale?.startsWith("Input constraints")) reasons.push("uncertain");
       if(m?.schema || g.rationale?.startsWith("Documented response has unsupported")) reasons.push("schema");
       if(expected===undefined && invalid) reasons.push("invalid");
       if(expected===undefined && success.length!==1 && !invalid) reasons.push("ambiguous");
-      if(!reasons.length && g.oracle==="review" && !invalid && success.length===1 &&
+      if(!reasons.length && g.oracle==="review" && !resource && !invalid && success.length===1 &&
          !g.rationale?.startsWith("No unique documented")) reasons.push("unknown");
     }
     if(!reasons.length && t.reviewRequired && t.manuallyEdited) reasons.push("edited");
     if(!reasons.length && !step.assertions.length && expected===undefined) reasons.push("missing");
-    const scenario:Scenario=invalid?"invalid":g && !t.manuallyEdited && !m?.uncertain?"valid":step.scenario??"unknown";
+    const scenario:Scenario=invalid?"invalid":g && !t.manuallyEdited && !m?.issues.length && !m?.gate?.protectedInput?"valid":step.scenario??"unknown";
     const observed=step.observation?.status;
     const values={authored:expected,observed,execution:response};
     const notices=Object.entries(values).flatMap(([source,value])=>{
@@ -93,7 +100,10 @@ export function reviewer(w:ApiWorkspace) {
       return result.level?[{source,value,...result}]:[];
     });
     return {id:t.id,step:i,operation:req.method+" "+req.path,revision:m?.revision,codes,scenario,
-      suggestions:conventional(scenario,req.method),reasons:reasons.map(k=>explanations[k]),...values,notices,
+      suggestions:conventional(scenario,req.method),reasonCodes:reasons,reasons:reasons.map(k=>{
+        const fields=k==="resource"?m?.gate?.resourceFields:k==="uncertain"?m?.issues:undefined;
+        return explanations[k]+(fields?.length?" Affected · "+fields.join(", "):"");
+      }),...values,notices,
       high:notices.some(n=>n.level==="High"),observation:step.observation};
   }
   function summary(tests:ApiTest[],run?:ApiRun) {

@@ -71,6 +71,7 @@ function notice(row) {
   const n=row.notices;
   const o=row.observation;
   return `<div class="callout ${row.high?"bad":""}"><strong>${esc(row.operation)} · ${esc(row.scenario)} · Spec revision ${row.revision??"—"}</strong>
+    ${(row.reasons??[]).map(x=>`<p class="warn">${esc(x)}</p>`).join("")}
     <p>Documented alternatives ${esc(row.codes.join(", ")||"unknown")} · Chosen ${row.authored??"—"} · Observed ${row.observed??"—"} · Run ${row.execution??"—"}</p>
     <p>Conventional suggestions ${esc(row.suggestions.join(" / ")||"insufficient evidence")}</p>
     ${n.map(x=>`<p><strong>${x.level==="High"?"⚠ High · contract deviation":x.level}</strong> · ${x.source} ${x.value} · ${esc(x.reason)}</p>`).join("")}
@@ -108,7 +109,7 @@ window.addEventListener("pageshow",e=>{
 });
 
 let library,w,suite,approvalId,runId,screen,report,review,generated;
-let working=false,poll;
+let working=false,poll,historyPending=false;
 const names = {happy:"Standard happy path",negative:"Standard negative","happy-variance":"Increased happy variance",
   "negative-variance":"Increased negative variance",boundary:"Boundary cases",status:"Status checks","focused-negative":"Focused negative"};
 const theme = () => {
@@ -163,7 +164,14 @@ async function act(fn,label="Loading…") {
   if ($("error")) $("error").hidden=true;
   const timer=setTimeout(()=>{ $("busy").textContent=label; $("busy").hidden=false; },90);
   try { await fn(); } catch(e) { showError(e); }
-  finally { clearTimeout(timer); $("busy").hidden=true; working=false;document.body.removeAttribute("aria-busy"); }
+  finally {
+    clearTimeout(timer); $("busy").hidden=true; working=false;document.body.removeAttribute("aria-busy");
+    // Workbench requests are serialized. Drain just one History intent after a results read.
+    if(historyPending) {
+      historyPending=false;
+      if(screen==="results") await act(()=>actions.history());
+    }
+  }
 }
 function dialog(title,html) {
   modal.innerHTML=`<div class="line head"><h2 id="modalTitle">${esc(title)}</h2>${btn("close","Close","right")}</div>
@@ -180,6 +188,10 @@ document.addEventListener("click",e=>{
   if(["home","stage","open","history","suite","live","builder","plan","results","manual","warehouse","items"].includes(action) && pending()) {
     if(!confirm("Discard unsaved inputs and leave this view?")) return;
     dirty=modalDirty=false;rules=[];draft=null;
+  }
+  if(action==="history" && screen==="results" && working) {
+    historyPending=true;
+    return;
   }
   act(()=>actions[action](b.dataset.id,b),({generate:"Generating tests and measuring coverage…",apply:"Saving new revision…",approve:"Pinning approved tests…"})[action]);
 });
@@ -377,12 +389,16 @@ async function openReview(fresh=false,retain=false) {
     `<div class="stack">${metrics([["Generated / saved",f.total],["Documented",f.documented],["Needs review",f.unresolved,"warn"],
       ["Ready",f.total-f.unresolved-f.approved],["Approved",f.approved,"ok"],...(generated?[["Duplicates removed",generated.duplicates]]:[])])}
     <div class="line">${f.unresolved?btn("pending","Review "+f.unresolved+" unresolved","warn"):""}${f.high?btn("high","⚠ High · "+f.high+" cases","bad"):""}</div>
+    ${w.base.startsWith("https://")?publicScope(w.base):""}
+    ${s.reasons.length?`<details id="reviewReasons"><summary>Why cases need review · counts can overlap</summary>
+      ${s.reasons.map(r=>`<p><b>${r.count}</b> · ${esc(r.label)}</p>`).join("")}</details>`:""}
     ${coverage(review.coverage)}
     <section class="card stack">
     <div class="line"><h2>Bulk expectations</h2>${tag(s.bulkEligible+" eligible")}${review.undo?btn("undo","Undo last change","right"):""}</div>
     <p>Choose a group or use the catalogue filters. Documented and individual decisions stay protected.</p>
     <div class="line">${select("Suggested group","suggest",[
       ["filter","Filtered cases"],["pending","All unresolved · "+f.unresolved],
+      ...s.reasonGroups.map((x,i)=>["r"+i,x.label+" · "+x.ids.length]),
       ...s.endpoints.map((x,i)=>["e"+i,x.key+" · "+x.count]),...s.violations.map((x,i)=>["v"+i,x.violation+" · "+x.count])])}
       ${field("Expected HTTP status","status","","type=number min=100 max=599 placeholder=100–599")}
       ${btn("preview","Preview changes","primary") + btn("queue","Add rule","link")}
@@ -445,6 +461,7 @@ function rule() {
   const key=value("suggest"),n=+key.slice(1),s=review.suggestions;
   let filter={state:"unresolved"};
   if(key==="filter") filter=targetScope();
+  if(key.startsWith("r")) filter.ids=s.reasonGroups[n].ids;
   if(key.startsWith("e")) {
     const [method,endpoint]=s.endpoints[n].key.split(" ");
     filter={...filter,method,endpoint};
@@ -550,6 +567,7 @@ actions.editStep=i=>{
   dialog("Edit case",caseSummary(editItem)+`<p>Adding a check keeps existing assertions. A new exact status replaces only a non-documented exact status. Changed requests require fresh review.</p>
     <div id="advice">${documented?notice(c):choices(c)}</div>
     ${documented?"<b>Documented status protected</b>":field("Individual expected status","override","","type=number")}
+    ${c.reasonCodes.includes("resource")?`<label><input id="confirmResource" type="checkbox"> I verified this exact resource exists in the target test data</label>`:""}
     ${bodyForm("individual")}
     ${+i===0?`<details><summary>Observe response · optional</summary>${consent(r)}</details>`:""}
     <details><summary>Advanced · request and additional assertions</summary>
@@ -565,7 +583,7 @@ actions.saveEdit=async i=>{
   const changedRequest=JSON.stringify(r)!==JSON.stringify(editItem.requests[i]);
   if(changedRequest && (decisionSource||checks.length)) throw Error("Save the changed request first, then review expectations on the new revision.");
   await call("edit",{id:editItem.test.id,step:+i,checks:checks.length?checks:undefined,source:decisionSource,auditId:observedId,
-    request:changedRequest?r:undefined});
+    confirmResource:$("confirmResource")?.checked,request:changedRequest?r:undefined});
   await refresh();
   await openReview(false,true);
 };
@@ -696,7 +714,9 @@ actions.groupPage=async n=>{
 };
 actions.rowPage=async n=>{
   const filter={...groupFilter,search:value("query")||undefined,technique:value("criterion")||undefined,observed:+value("response")||undefined,verdict:value("verdict")||undefined};
+  const tableHost=$("results");
   const d=await call("rows",{run:runId,filter,offset:+n});
+  if(historyPending || !tableHost || tableHost!==$("results")) return;
   $("results").innerHTML=(groupFilter.group?tag("Selected failure group"):groupFilter.operation?tag(groupFilter.operation):"")+
     table(["Pick","Case","Operation","Expected","Observed","Verdict","Time",""],d.items.map(r=>[
       r.verdict==="assertion-failed"?`<input type="checkbox" aria-label="Choose failure" data-result="${r.testId}" ${failedIds.has(r.testId)?"checked":""}>`:"",

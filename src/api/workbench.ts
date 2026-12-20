@@ -209,7 +209,8 @@ export function workbench(root:string) {
           if (a.apiId === api) approvals.push({id,revision:a.revision,suite:a.suiteId,count:a.testIds.length,at:a.approvedAt});
         }
         return {id:api,name:w.name,revision,base:w.baseUrl,configurations:w.configurations,spec,
-          requests:w.requests.filter(r => !generatedRequests.has(r.id))
+          requests:w.requests.filter(r => !generatedRequests.has(r.id) &&
+              !r.parameters.some(p=>p.value && typeof p.value==="object"))
             .map(r => ({id:r.id,name:r.name,method:r.method})),
           basic:!!(process.env.TESTLATTICE_FIXTURE_USER && process.env.TESTLATTICE_FIXTURE_PASSWORD),
           suites:w.suites.map(s => ({name:s.name,id:s.id,count:s.tests.length,generated:!!s.generation})),approvals:approvals.sort((a,b)=>b.at.localeCompare(a.at))};
@@ -281,7 +282,8 @@ export function workbench(root:string) {
         const follow = z.object({requestId:apiId,pointer:z.string(),parameter:z.string(),
           type:z.enum(["number","string","boolean"]),status:z.number().int().min(100).max(599)}).parse(d.follow);
         const saved = w.requests.find(r => r.id === follow.requestId);
-        if (request.method !== "POST" || request.auth || saved?.method !== "GET")
+        if (request.method !== "POST" || request.auth || saved?.method !== "GET" ||
+            saved.parameters.some(p=>p.value && typeof p.value==="object"))
           throw new Error("Choose a POST without credentials and a saved GET.");
         const get = structuredClone(saved);
         const parameter = get.parameters.find(p => p.name === follow.parameter && p.in === "path");
@@ -356,7 +358,8 @@ export function workbench(root:string) {
       const source=z.enum(["observed","inferred","documented"]).optional().parse(d.source);
       if(source==="observed" && (!evidence || !checks?.some(c=>c.kind==="status" && c.expected===evidence.status)))
         throw new Error("Observe the current request before selecting its status.");
-      return model.edit(apiId.parse(d.id),{checks,request,step,source,observation:evidence}).apply();
+      return model.edit(apiId.parse(d.id),{checks,request,step,source,observation:evidence,
+        confirmResource:z.boolean().optional().parse(d.confirmResource)}).apply();
     }
     if (action === "remove") {
       const change = model.remove(scope);

@@ -147,25 +147,40 @@ try {
     try {
       await by("verdict").selectOption({index:1});
       await pending;
-      await p.locator('[data-do="history"]').first().click();
+      await p.locator('[data-do="history"]').first().dblclick();
     } finally {release();}
     await ready();
     await p.unroute("**/api/workbench",routeRows);
     const arrived=await p.locator('[data-do="results"]').first().isVisible();
     await proof("history-"+theme,{arrived});
-    if(arrived){await go("results");await wait("#results tbody");}
+    assert.ok(arrived);
+    assert.match(await text(),/Execution history/);
+    assert.equal(await by("results").count(),0);
+    await go("results");await wait("#results tbody");
+    assert.ok((await text()).includes(success.run.id.slice(0,8)));
+    assert.deepEqual((await store.history(success.run.id)).run,success.run);
   }
   await filterThenHistory("dark");
+  await filterThenHistory("light");
   await go("home");
   await go("open");await go("builder");await post("rejected");
   const choices=await by("follow").locator("option").allTextContents();
-  await proof("dependent-options",{choices});
+  assert.deepEqual(choices,["No follow-up","GET /items/{id}"]);
+  const [create,read]=success.tests[0].chain;
+  const bound=success.workspace.requests.find(r=>r.id===read.requestId);
+  const fixed=success.workspace.requests.find(r=>r.method==="GET" && r.id!==read.requestId);
+  assert.deepEqual(bound.parameters.find(x=>x.in==="path").value,{captureId:create.captures[0].id});
+  assert.equal(await by("follow").inputValue(),fixed.id);
+  assert.equal(await by("template").locator('option[value="r'+bound.id+'"]').count(),0);
+  assert.equal(await by("template").locator('option[value="r'+fixed.id+'"]').count(),1);
+  await proof("dependent-options",{choices,fixed:fixed.id,bound:bound.id,capture:create.captures[0].id});
   await go("createTest");await approve();
   const before=calls.length;
   await dispatch();
   const rejected=await complete();
   assert.deepEqual(calls.slice(before).map(c=>[c.path,c.status]),[["POST /items",400]]);
   assert.equal(rejected.audits[0].count,1);
+  assert.deepEqual(await store.history(success.run.id),success);
   assert.equal(rejected.run.results[0].outcome,"assertion-failed");
   await proof("04-dependent-rejected",{calls:calls.slice(before)});
   await go("home");await go("open");await go("builder");

@@ -24,6 +24,58 @@ async function sample(t,file,options={}) {
   return {...f,w,batch,config,open};
 }
 
+test("Scoped review separates definitions, inherited access, overrides, inputs, schemas and resource evidence",async t=>{
+  const ok={description:"Success",content:{"application/json":{schema:{type:"string"}}}};
+  const get=(extra={})=>({get:{responses:{200:ok},...extra}});
+  const security=[{token:[]}];
+  const doc={openapi:"3.0.3",info:{title:"Scoped review",version:"1"},
+    components:{securitySchemes:{token:{type:"http",scheme:"bearer"}}},
+    paths:{"/public":get(),"/private":get({security}),"/optional":get({security:[...security,{}]}),
+      "/override":get({security:[]}),"/uncertain":get({security:[],parameters:[
+        {in:"query",name:"mode",required:true,schema:{type:"string",oneOf:[{type:"string"}]}}]}),
+      "/lookup/{id}":get({security:[],parameters:[{in:"path",name:"id",required:true,schema:{type:"integer"}}],
+        responses:{200:ok,404:{description:"Absent"}}}),
+      "/ambiguous":get({security:[],responses:{200:ok,202:ok}}),
+      "/schema":get({security:[],responses:{200:{description:"Complex",content:{
+        "application/json":{schema:{type:"string",oneOf:[{type:"string"}]}}}}}})}};
+  const file=()=>({kind:"file",name:"scope.json",bytes:Buffer.from(JSON.stringify(doc))});
+  const f=await sample(t,file(),{techniques:["happy"]});
+  const model=await f.open();
+  const one=(m,endpoint)=>m.view({endpoint}).page[0];
+  assert.ok(f.w.specifications[0].catalogue.warnings.some(x=>x.startsWith("Security definitions")));
+  for(const endpoint of ["/public","/override","/optional"]) {
+    const row=one(model,endpoint);
+    assert.equal(row.state,"eligible");
+    assert.deepEqual(model.inspect(row.id).test.chain[0].assertions.map(a=>a.check.kind),["status","schema"]);
+  }
+  for(const [path,reason] of [["/private","access"],["/ambiguous","ambiguous"],["/schema","schema"],
+    ["/lookup/{id}","resource"],["/uncertain","uncertain"]])
+    assert.deepEqual(one(model,path).reasonCodes,[reason]);
+  const issue=one(model,"/uncertain");
+  assert.match(issue.reasons[0],/query\/mode/);
+  await model.edit(issue.id,{checks:[{kind:"status",op:"eq",expected:200}]}).apply();
+  const after=await f.open();
+  assert.deepEqual(one(after,"/uncertain").reasonCodes,["uncertain"]);
+  await assert.rejects(after.approval({ids:[issue.id]}).approve(),/resolved/);
+  const id=one(after,"/lookup/{id}").id;
+  assert.throws(()=>after.edit(id,{checks:[{kind:"status",op:"eq",expected:200}]}),/documented/);
+  await after.edit(id,{confirmResource:true}).apply();
+  const confirmed=await f.open();
+  assert.deepEqual(confirmed.approval({ids:[id]}).ids,[id]);
+  const pinned=await confirmed.approval({ids:[id]}).approve();
+  const request=confirmed.inspect(id).requests[0];
+  request.parameters[0].value=91;
+  await confirmed.edit(id,{request}).apply();
+  assert.deepEqual(one(await f.open(),"/lookup/{id}").reasonCodes,["resource"]);
+  const old=await f.store.approved(pinned.id);
+  assert.equal(old.tests[0].chain[0].resourceConfirmation.requestId,request.id);
+  doc.security=security;
+  const inherited=await (await sample(t,file(),{techniques:["happy"]})).open();
+  assert.deepEqual(one(inherited,"/public").reasonCodes,["access"]);
+  for(const path of ["/optional","/override"]) assert.equal(one(inherited,path).state,"eligible");
+  assert.deepEqual(f.calls,[]);
+});
+
 test("API F warehouse preparation, explicit choices, conflicts, cancel, undo and immutable decisions",async () => {
   const {stdout} = await promisify(execFile)(process.execPath,["scripts/demo-api-suite.mjs"]);
   console.log(stdout.trim());

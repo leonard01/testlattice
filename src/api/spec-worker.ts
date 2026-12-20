@@ -160,6 +160,11 @@ function extract(root:Dict):Catalogue {
       const supported = method === "GET" || method === "POST";
       if (!supported) warn(label+" · unsupported method");
       const out:Operation = {key:label,method,path,supported,selected:supported,parameters:[],responses:{}};
+      const security=Object.hasOwn(op,"security") ? op.security : root.security;
+      const access=security===undefined || (Array.isArray(security) && !security.length) ? "none"
+        : Array.isArray(security) && security.some(x=>object(x) && !Object.keys(x).length) ? "optional" : "required";
+      const evidence:NonNullable<Operation["review"]>={version:1,access,protectedInput:false,inputIssues:[],resourceFields:[]};
+      const inputIssue=(detail:string)=>evidence.inputIssues.push(detail.slice(0,512));
       if (op.operationId !== undefined) out.operationId = string(op.operationId);
       for (const feature of Object.keys(op)) {
         if (["summary","description","parameters","operationId","responses","tags"].includes(feature) ||
@@ -172,7 +177,7 @@ function extract(root:Dict):Catalogue {
       for (const [index,rawParameter] of [...inherited,...array(op.parameters)].entries()) {
         if (index === inherited.length) declared.clear();
         const p = resolve(rawParameter,label+" parameter");
-        if (!p) { unresolved = true; continue; }
+        if (!p) { unresolved = true; inputIssue("unresolved parameter reference"); continue; }
         const location = string(p.in), name = string(p.name);
         const identity = location+":"+name;
         if (declared.has(identity)) fail("Duplicate parameter within a path or operation.");
@@ -182,20 +187,23 @@ function extract(root:Dict):Catalogue {
           out.body = {required:p.required === true,schema:schema(p.schema,label+" body")}; continue;
         }
         if (location !== "query" && location !== "path" && location !== "header") {
-          warn(label+" · unsupported parameter location "+location); continue;
+          warn(label+" · unsupported parameter location "+location); inputIssue("unsupported "+location+" parameter"); continue;
         }
-        if (sensitiveKey(name)) { unresolved = true; warn(label+" · protected parameter requires manual review"); continue; }
+        if (sensitiveKey(name)) { unresolved = true; evidence.protectedInput=true; warn(label+" · protected parameter requires manual review"); continue; }
         if (location === "path" && !path.includes("{"+name+"}")) fail("Unexpected path parameter. Check the template.");
         if (location === "path" && p.required !== true) fail("Path parameters must be required.");
         const {name:_n,in:_i,required:_r,description:_d,...rest} = p;
         if (!v2) for (const extra of Object.keys(rest)) {
-          if (!["schema","example","examples"].includes(extra)) warn(label+" · unsupported parameter feature "+extra);
+          if (!["schema","example","examples"].includes(extra)) {
+            warn(label+" · unsupported parameter feature "+extra);
+            if (!["deprecated","explode"].includes(extra) || (extra==="explode" && p.explode!==true)) inputIssue(location+"/"+name+" · "+extra);
+          }
         }
         const param = {in:location as "path"|"query"|"header",name,required:p.required === true,
           schema:schema(v2 ? rest : p.schema,label+" "+name)};
         out.parameters = out.parameters.filter(x => x.in !== location || x.name !== name);
         if (param.schema.type === "array" || param.schema.type === "object")
-          warn(label+" · complex parameter needs manual serialisation");
+          { inputIssue(location+"/"+name+" · serialisation"); warn(label+" · complex parameter needs manual serialisation"); }
         out.parameters.push(param);
       }
       if (/[{}]/.test(path.replace(/\{[^/{}]+\}/g,""))) fail("Malformed path parameter template.");
@@ -205,14 +213,15 @@ function extract(root:Dict):Catalogue {
       }
       if (!v2 && op.requestBody !== undefined) {
         const body = resolve(op.requestBody,label+" body");
+        if (!body) inputIssue("unresolved body reference");
         if (body) {
           if (body.required !== undefined && typeof body.required !== "boolean") fail("Body required must be boolean.");
           const bodyShape = content(body,label+" body");
           if (bodyShape) out.body = {required:body.required === true,schema:bodyShape};
-          else warn(label+" · no supported JSON body schema");
+          else { inputIssue("body · no supported JSON schema"); warn(label+" · no supported JSON body schema"); }
         }
       }
-      if (out.method === "GET" && out.body) warn(label+" · GET bodies are not dispatched");
+      if (out.method === "GET" && out.body) { inputIssue("GET body"); warn(label+" · GET bodies are not dispatched"); }
       for (const [code,response] of entries(map(op.responses))) {
         if (!/^(?:[1-5]\d\d|default|[1-5]XX)$/.test(code)) fail("Invalid documented response code.");
         const at = label+" "+code, definition = resolve(response,at);
@@ -223,6 +232,11 @@ function extract(root:Dict):Catalogue {
         out.responses[code] = body ? {schema:body} : {};
       }
       if (!Object.keys(out.responses).length) fail("An operation needs documented responses.");
+      if (method==="GET" && out.responses["404"]) evidence.resourceFields=out.parameters.filter(p=>p.in==="path").map(p=>p.name);
+      // Keep unflagged catalogues byte-compatible when no warning needs disambiguation.
+      if (security!==undefined || root.securityDefinitions || map(root.components ?? {}).securitySchemes ||
+          evidence.resourceFields.length || evidence.protectedInput || evidence.inputIssues.length ||
+          [...warnings].some(w=>w.startsWith(label+" ·"))) out.review=evidence;
       operations.push(out);
     }
   }

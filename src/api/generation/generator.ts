@@ -17,6 +17,19 @@ export function incomplete(s:Shape):boolean {
     !!(s.items && incomplete(s.items)) || Object.values(s.properties ?? {}).some(incomplete);
 }
 
+// The catalogue contains advisory media, server and security notices as well as
+// material gaps. Only pre-evidence imports need the conservative text fallback.
+export function inputIssues(op:Operation,spec:SpecificationRevision,uncertain:boolean) {
+  const issues=[...(op.review?.inputIssues ?? [])];
+  if (!op.review && spec.catalogue?.warnings.some(w=>
+    w.startsWith(op.key+" ·") || w.startsWith("Security definitions")))
+    issues.push("legacy warnings · re-import and regenerate");
+  for (const p of op.parameters) if (incomplete(p.schema)) issues.push(p.in+"/"+p.name);
+  if (op.body && incomplete(op.body.schema)) issues.push("body");
+  if (uncertain && !issues.length) issues.push("representative input");
+  return issues;
+}
+
 // A list of possible error responses is not a mapping from a mutation to
 // one specific response. Leave those expectations for explicit review.
 export function oracle(op:Operation,specificationId:string,invalid:boolean,uncertain:boolean) {
@@ -31,6 +44,13 @@ export function oracle(op:Operation,specificationId:string,invalid:boolean,uncer
     {kind:"status",op:"eq",expected:Number(responseCode)});
   const schema = op.responses[responseCode].schema;
   if (schema) checks.push({kind:"schema",pointer:"",...reference});
+  const gate=op.review;
+  if (gate?.protectedInput || gate?.access==="required" || gate?.resourceFields.length)
+    return {checks,review:true,rationale:"Documented success candidate. "+[
+      gate.protectedInput && "Protected input omitted.",
+      gate.access==="required" && "Access required.",
+      gate.resourceFields.length>0 && "Resource existence is unverified."
+    ].filter(Boolean).join(" ")};
   const review = !!schema && incomplete(schema);
   return {checks,review,rationale:review ? "Documented response has unsupported constraints. Review before approval." :
     "Schema-valid input. Check the sole documented success selector"+(schema ? " and response schema." : ".")};
@@ -57,8 +77,7 @@ function* candidates(op:Operation,index:number,spec:SpecificationRevision,config
     gap(op.key+" · request outside fixture transport or storage limits");
     return;
   }
-  const uncertain = model.uncertain || !!spec.catalogue?.warnings.some(w =>
-    w.startsWith(op.key+" ·") || w.startsWith("Security definitions"));
+  const uncertain = inputIssues(op,spec,model.uncertain).length>0;
   const axes = fields.map(f => variations(f,config.seed,width[config.variance],msg => gap(op.key+" · "+msg)));
   const streams = enabled.map(strategy => ({strategy,
     iterator:strategies[strategy]({axes,mode:config.combinations})}));

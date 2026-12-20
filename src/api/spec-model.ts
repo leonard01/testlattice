@@ -25,6 +25,9 @@ export const statusSelector = z.string().regex(/^(?:[1-5]\d\d|[1-5]XX|default)$/
 export const operation = z.object({
   key:safeLabel, method:safeLabel, path:safeLabel, operationId:safeLabel.optional(),
   supported:z.boolean(), selected:z.boolean(),
+  // Missing on older snapshots. Only newly imported contracts carry scoped review evidence.
+  review:z.object({version:z.literal(1),access:z.enum(["none","optional","required"]),
+    protectedInput:z.boolean(),inputIssues:z.array(safeLabel),resourceFields:z.array(safeLabel)}).strict().optional(),
   parameters:z.array(z.object({
     in:z.enum(["path","query","header"]), name:safeLabel, required:z.boolean(), schema:shape,
   }).strict()),

@@ -149,6 +149,51 @@ try {
   assert.equal(report.ready+plan.unresolved,report.total);
   assert.equal(await p.locator(".metrics strong").nth(2).innerText(),String(plan.unresolved));
   assert.deepEqual(await store.listAudits(),[]);
+  assert.equal(report.generatedReview,report.unresolved);
+  assert.match(await text(),/External execution disabled/);
+  await p.locator("#reviewReasons summary").click();
+  await proof("petstore-reasons");
+  const first=(endpoint,kind)=>suite.tests.find(t=>t.generated.operation.path===endpoint &&
+    (kind==="invalid"?t.generated.rationale.startsWith("Violates"):t.generated.variations.some(v=>v.technique==="happy")));
+  for(const [path,label,codes] of [
+    ["/pet/{petId}","pet",["access","resource"]],
+    ["/user/login","login",["protected"]],
+    ["/store/order/{orderId}","order",["resource"]],
+    ["/user/logout","logout",[]]
+  ]) {
+    const test=first(path,"happy"),row=editor.inspect(test.id).context[0];
+    assert.deepEqual(row.reasonCodes,codes);
+    assert.equal(row.authored,200);
+    assert.equal(plan.ids.includes(test.id),!codes.length);
+    await by("endpoint").selectOption(path);await ready();
+    await p.locator('[data-do="inspect"][data-id="'+test.id+'"]').click();await ready();
+    await wait("#modalTitle");
+    await proof("petstore-"+label,{path,codes,expected:row.authored});
+    await go("close");
+  }
+  // Author one decision, then resolve equivalent unblocked cases on the same operation.
+  await by("endpoint").selectOption("/store/order");await ready();
+  const match=await p.locator("#cases tbody tr").filter({hasText:"Intentional violation"}).first();
+  const id=await match.locator("[data-case]").getAttribute("data-case");
+  await match.locator('[data-do="inspect"]').click();await ready();
+  await go("editStep");await by("override").fill("422");
+  await proof("petstore-individual",{id});
+  await go("saveEdit");await wait("#cases tbody");
+  const changed=await openSuite(store,entry.id,suite.id);
+  const options=changed.suggestions().reasonGroups;
+  const group=options.find(g=>g.label==="POST /store/order · Unmapped violation");
+  assert.ok(group.ids.length>1 && !group.ids.includes(id));
+  await by("suggest").selectOption("r"+options.indexOf(group));await by("status").fill("400");
+  await go("preview");await wait("#affected tbody");
+  await proof("petstore-bulk",{count:group.ids.length});
+  await go("apply");await wait("#cases tbody");
+  const final=await openSuite(store,entry.id,suite.id);
+  assert.equal(final.approval({}).unresolved,plan.unresolved-group.ids.length-1);
+  assert.equal(final.inspect(id).context[0].authored,422);
+  for(const item of group.ids) assert.equal(final.inspect(item).context[0].authored,400);
+  assert.deepEqual((await store.open(entry.id,saved.revision)).workspace,saved.workspace);
+  await proof("petstore-reviewed",{remaining:final.approval({}).unresolved});
+  assert.deepEqual(await store.listAudits(),[]);
   assert.deepEqual(await store.listApprovals(),[]);
   assert.equal(context.pages().length,1);
   assert.deepEqual(errors,[]);

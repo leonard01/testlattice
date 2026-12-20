@@ -87,6 +87,7 @@ const capture = z.object({id:apiId, pointer, type:valueType}).strict();
 export const scenario = z.enum(["unknown","valid","invalid","creation","processing","missing","conflict"]);
 const step = z.object({
   scenario:scenario.optional(),
+  resourceConfirmation:z.object({requestId:apiId,revision}).strict().optional(),
   observation:z.object({auditId:apiId,status,at:z.string().datetime(),requestId:apiId,
     specRevision:revision.optional(),durationMs:count,bytes:count}).strict().optional(),
   id:apiId, requestId:apiId, captures:z.array(capture).max(32), assertions:z.array(assertion).max(128),
