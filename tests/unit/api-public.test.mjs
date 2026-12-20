@@ -130,6 +130,28 @@ test("API public controlled wires, all-or-nothing selection, shared observation 
   assert.equal(calls.length,4);
 });
 
+test("Petstore design eligibility cannot authorise login, pet lookups or arbitrary orders",t=>{
+  const prior=process.env.TESTLATTICE_PETSTORE_READ;
+  t.after(()=>{if(prior===undefined) delete process.env.TESTLATTICE_PETSTORE_READ; else process.env.TESTLATTICE_PETSTORE_READ=prior;});
+  delete process.env.TESTLATTICE_PETSTORE_READ;
+  assert.throws(()=>publicGrant(petstoreBase));
+  process.env.TESTLATTICE_PETSTORE_READ="1";
+  const grant=publicGrant(petstoreBase);
+  // Preflight only. Never invoke the returned dispatch function.
+  const plan=(request,extra={})=>authorisePlan(grant,petstoreBase,[request],{...permit,target:petstoreBase,...extra},()=>{});
+  const order={...get,path:"/store/order/{orderId}",parameters:[{in:"path",name:"orderId",value:1}]};
+  assert.equal(typeof plan(order),"function");
+  for(const extra of [{allowPublic:false},{allowPost:true},{allowBulk:true},{count:2}])
+    assert.throws(()=>plan(order,extra));
+  for(const request of [
+    {...order,parameters:[{...order.parameters[0],value:2}]},
+    {...get,path:"/user/login",parameters:[{in:"query",name:"username",value:"sample"}]},
+    {...get,path:"/user/logout",parameters:[]},
+    {...get,path:"/pet/{petId}",parameters:[{in:"path",name:"petId",value:1}]},
+    {...post,path:"/store/order"}
+  ]) assert.throws(()=>plan(request));
+});
+
 test("API public original Petstore snapshot and provider-versioned JSON keep source and shape",async t=>{
   const {store}=await lab(t);
   const bytes=await readFile("examples/api-specifications/public/petstore-v3.json");

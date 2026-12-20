@@ -211,6 +211,10 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     if (!test || !step) throw new Error("Unknown test or step.");
     if (options.request) {
       const request = structuredClone(options.request);
+      if (test.generated && step===test.chain[0] &&
+          (request.operation?.specificationId!==test.generated.specificationId ||
+           request.operation?.key!==test.generated.operation.method+" "+test.generated.operation.path))
+        throw new Error("Keep the original specification and operation when editing a generated request.");
       request.id = stableId(id,step.id,revision,request);
       next.requests.push(request);
       step.requestId = request.id;

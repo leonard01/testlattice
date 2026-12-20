@@ -159,6 +159,8 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 
 ## Quick start
 
+Read the [draft v0.5.0 notes](docs/releases/v0.5.0.md) and [offline acceptance checklist](docs/manual-testing/api-final.md). A generated example can have a documented success status while its access or test data still needs review. Check **Why cases need review** before choosing individual or bulk expectations.
+
 For the **unreleased API preview**, use `release/v0.5.0` in a separate checkout instead of the published tag below. Open **API Testing → Read more** or **Example APIs and import help**. Try **Import warehouse demo** for the six local operations. To explore independent examples, choose the [Petstore snapshot](examples/api-specifications/public/README.md) or import an exact online JSON link. Automated generation requires Swagger/OpenAPI. Manual requests can start without a contract. Public execution is off by default and limited to [specific examples](docs/api-workspace.md#public-demonstration).
 
 - Fake REST API · [official project](https://github.com/kasuken/fakerestapi) · [Swagger UI](https://fakerestapi.azurewebsites.net/index.html) · [current JSON](https://fakerestapi.azurewebsites.net/swagger/v1/swagger.json)

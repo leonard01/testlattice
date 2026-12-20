@@ -19,6 +19,8 @@ The release branch contains an experimental [API workspace](docs/api-workspace.m
 - Limit execution to authorised targets with controls for requests that can change data. Report coverage and preserve the evidence needed to reproduce failures.
 - The controlled warehouse demonstrates 1,000 cases. A separate [recorded Authors exercise](docs/api-workspace.md#what-was-exercised) covers a public read and simulated POST. Broader compatibility remains unverified.
 
+The [candidate notes](docs/releases/v0.5.0.md) describe scoped review reasons, explicit approval, local POST-to-GET dependencies and historical results. Recheck the candidate against the [offline scenarios](docs/manual-testing/api-final.md) before regression. General-purpose execution against other authorised services remains future work.
+
 ## Subsequent API work
 
 The two objectives are deterministic intelligence and community-driven testing practices. First priority is discovery and test generation without requiring Swagger. Proposed sources include HAR and Postman imports, opt-in browser network discovery and framework-aware source scanning. Reconcile sources into a reviewable catalogue and optionally reconstruct a provisional OpenAPI document. Preserve provenance and require human confirmation of business expectations.

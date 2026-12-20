@@ -16,7 +16,7 @@ A hosted practice service for application testing. Its [Authors controller](http
 
 ## Swagger Petstore v3
 
-Swagger's sample pet store has a mutable shared environment. Records may be missing.
+Swagger's sample pet store has a mutable shared environment. Records may be missing. Try the [offline review exercise](../../../docs/manual-testing/api-final.md) with the local snapshot and both public opt-ins unset. A documented 200 for `GET /pet/{petId}` cannot establish access or resource existence. Login omits a protected input. Neither operation can run on the public target. A ready design also needs a separate execution grant.
 
 - Retrieved 20 December 2026 UTC. Version 1.0.27, OpenAPI 3.0.4.
 - SHA-256 `00441c05add60f28da55eb4563d3fb6bbda364ba8eb7b381e2e2c98613005c82`.

@@ -538,9 +538,9 @@ actions.inspect=async id=>{
   const fields=test.generated?.variations.map(v=>[v.field,v.constraint].filter(Boolean).join(" ")).filter(Boolean);
   dialog(test.name,caseSummary(editItem)+
     `<p>${esc([...new Set(fields)].join(" · "))}</p>`+
-    context.map(c=>notice(c)+c.reasons.map(reason=>`<p class="warn">${esc(reason)}</p>`).join("")).join("")+
+    context.map(notice).join("")+
     requests.map((r,i)=>`<details><summary>Advanced · step ${i+1} · request, assertions and provenance</summary>
-    ${pre({request:r,checks:test.chain[i].assertions,isolation:test.isolation,captures:test.chain[i].captures,generated:test.generated})}</details>
+    ${pre({request:r,checks:test.chain[i].assertions,isolation:test.isolation,captures:test.chain[i].captures,resourceConfirmation:test.chain[i].resourceConfirmation,generated:test.generated})}</details>
     ${btn("editStep","Configure step "+(i+1),"",i)}`).join("")+
     `<p>${esc(p.target)} · ${p.count} eligible · ${p.requests} requests · ${p.post?"POST included":"No eligible POST"}. Approval sends no requests.</p>
     ${p.deviations.high?box("singleAck","Acknowledge high contract deviations"):""}

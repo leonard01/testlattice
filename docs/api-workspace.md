@@ -16,9 +16,15 @@ Open **API Testing** in the current review tab. Return to Discovery, Test Manage
 - **Approve** pins the eligible selection. **Execute** separately requires the displayed target, count and any POST permission. One active suite per review server. Cancellation stops further work and retains available outcomes. There are no automatic retries. A process crash can leave an incomplete run without a published result. Check History before making a new execution decision.
 - **Results** uses the [historical report](api-results.md). Failure groups describe similar observations. Inspect the redacted evidence before inferring a cause. A selected rerun makes a separate selection on the historical revision and needs fresh permission. Exported JSON contains compact results. Preserve the original store for detailed inspection. An evidence-limit or publication error means a complete report cannot be assumed.
 
+## Resolving generated cases
+
+Open **Why cases need review** to see overlapping counts. Filter by endpoint and open **Review** to see the request, affected fields, documented alternatives and current blockers. In **Suggested group**, an endpoint's **Unmapped violation** or **Ambiguous success** group contains only cases waiting on that decision alone. Inspect the matched cases, exclude exceptions, preview an explicit status and apply only if the expectation fits every remaining case. The selection is a convenience. No error mapping is inferred. See [operation evidence](api-generation.md#operation-evidence) and the [offline checklist](manual-testing/api-final.md).
+
+Choosing **History** during a result filter waits for the outstanding read, then opens the saved runs. Repeated clicks during that read share a destination. Open the original run to inspect its pinned revision.
+
 ## Controlled item example
 
-**Import item demo** starts another loopback listener under the standard profile. Its two operations are POST /items and GET /items/{id}. The first valid creation saves item 17. A subsequent valid POST replaces it. Restart the review server to clear this synthetic record. Use the [walkthrough](manual-testing/api-workspace.md) to test the dependent read. File import never grants arbitrary network access.
+**Import item demo** starts another loopback listener under the standard profile. Its two operations are POST /items and GET /items/{id}. The first valid creation saves item 17. A subsequent valid POST replaces it. Restart the review server to clear this synthetic record. The saved literal GET stays selectable. Each dependent copy has its own request identity bound to the POST capture and appears only within the chain. A failed prerequisite suppresses the GET. Use the [walkthrough](manual-testing/api-workspace.md) to test the dependent read. File import never grants arbitrary network access.
 
 ## Public demonstration
 

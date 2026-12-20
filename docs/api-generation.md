@@ -33,6 +33,14 @@ The caller supplies a trusted local store. Choose the included endpoints on the 
 
 Representative mode varies one field at a time. Pairwise adds pairs of compatible field levels. Exhaustive traverses the finite chosen levels lazily up to the cap. A parent replacement cannot be combined with a child edit. For arrays the model varies cardinality and, where available, the first item. The pattern sampler supports a small set of bounded templates. Every candidate value is checked against the existing supported schema validator. Missing constraints cannot establish a rule. Unsupported features and unrepresentable inputs produce review flags or gaps.
 
+## Operation evidence
+
+An import records versioned review evidence on operations that need it. Security scheme definitions alone supply no access requirement. An operation inherits top-level security unless it overrides it. An empty list removes the requirement and an empty alternative permits anonymous access. Required access and omitted protected parameters remain independent blockers. Never supply secrets to resolve them.
+
+A documented success can remain a candidate while approval is blocked. A GET with path parameters and a documented 404 prompts for evidence that the resource exists on a positive case. This is a bounded signal. Other operations can also have implicit data dependencies. A sampled value tells you nothing about which records exist. Confirm known test data in **Configure step 1** only when you have independent evidence. Editing the request clears that confirmation.
+
+The catalogue retains advisory warnings about other formats and server configuration. Unknown request constraints and unsupported success schemas still block approval. Re-import the original file and generate a new suite to benefit from scoped review. Older catalogues with unclassified warnings stay conservative and historical revisions are never migrated in place.
+
 ## Reproduction and interpretation
 
 - The input digest covers the generator version, specification ID, revision, content digest, selected normalised operations, catalogue warnings and configuration including seed. Suite, test, request, step and assertion IDs are derived deterministically. Elapsed times are kept outside the definitions. A fresh import gets a separate revision identity.

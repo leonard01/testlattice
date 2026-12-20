@@ -64,6 +64,7 @@ test("Scoped review separates definitions, inherited access, overrides, inputs, 
   assert.deepEqual(confirmed.approval({ids:[id]}).ids,[id]);
   const pinned=await confirmed.approval({ids:[id]}).approve();
   const request=confirmed.inspect(id).requests[0];
+  assert.throws(()=>confirmed.edit(id,{request:{...request,operation:undefined}}),/original specification/);
   request.parameters[0].value=91;
   await confirmed.edit(id,{request}).apply();
   assert.deepEqual(one(await f.open(),"/lookup/{id}").reasonCodes,["resource"]);

@@ -4,6 +4,10 @@ TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROA
 
 ## Unreleased · API testing preview
 
+- Separate declarations of security schemes from operation requirements. Retain supported documented checks, group outstanding decisions and require confirmation of unknown resource preconditions. Existing drafts and approvals stay on their original revisions.
+- Honour History clicks during result filtering. Keep capture-bound GET copies inside the approved dependency and show the ordinary saved request once in the picker.
+- See the [draft notes and limitations](docs/releases/v0.5.0.md) and [offline acceptance checklist](docs/manual-testing/api-final.md).
+
 - Import OpenAPI or Swagger, generate bounded deterministic suites, review assertions and explicitly approve and execute a selection.
 - Compare contract warnings with actual verdicts. Review bulk decisions, edit individual cases, inspect historical results and author a local POST followed by a captured GET.
 - Use fresh observation consent, dismiss expired previews and recover from denied or unpublished attempts. Public execution remains disabled by default.
