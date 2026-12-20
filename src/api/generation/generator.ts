@@ -98,6 +98,9 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
   const suite:ApiSuite = {id:stableId(inputDigest,"suite"),name:config.name,tests:[],generation:summary};
   const requests:ApiRequest[] = [];
   const seen = new Map<string,ApiTest>();
+  // Count only omissions we actually witnessed. The bounded search cannot
+  // estimate the full size of streams it did not finish enumerating.
+  const omittedByBudget = new Set<string>();
   const active = operations.map((op,i) => ({op,stream:candidates(op,i,spec,config,enabled,gap)}));
   const coverage = new Map<string,Set<Technique>>();
   let bytes = 0;
@@ -127,6 +130,7 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
       continue;
     }
     if (suite.tests.length >= config.limit) {
+      omittedByBudget.add(op.key+" "+strategy);
       summary.truncated = true;
       remaining = Math.min(remaining,active.length*enabled.length);
       continue;
@@ -142,7 +146,12 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
       generated:{specificationId:spec.id,configurationId:config.id,generatorVersion,
         operation:{method:request.method,path:op.path},variations,rationale,oracle:review ? "review" : "documented"}};
     bytes += Buffer.byteLength(JSON.stringify([request,test]));
-    if (bytes > 26*1024*1024) { summary.truncated = true; gap("Generated definitions reached the storage budget."); break; }
+    if (bytes > 26*1024*1024) {
+      omittedByBudget.add(op.key+" "+strategy);
+      summary.truncated = true;
+      gap("Generated definitions reached the storage budget.");
+      break;
+    }
     if (review) summary.review++;
     suite.tests.push(test);
     requests.push(request);
@@ -168,7 +177,9 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
     if (missing.length) gap(op.key+" · not represented or inapplicable: "+missing.join(", "));
   }
   summary.gaps = [...issues];
-  const report = {...summary,coverage:generationCoverage(spec,suite,requests),generated:requests.length,covered:coverage.size,
+  const generationBudget = {incomplete:summary.truncated,omittedTechniques:[...omittedByBudget],
+    unfinishedOperations:active.map(a => a.op.key)};
+  const report = {...summary,budget:generationBudget,coverage:generationCoverage(spec,suite,requests),generated:requests.length,covered:coverage.size,
     uncovered:summary.selected.filter(key => !coverage.has(key)),
     catalogueWarnings:[...spec.catalogue.warnings],
     elapsedMs:Math.ceil(performance.now()-start)};

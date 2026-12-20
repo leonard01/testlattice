@@ -14,6 +14,11 @@ try {
   });
   const generate = () => generateSaved(f.store,w.id,revision,w.specifications[0].id,config.id);
   const batch = await generate();
+  const replay = await generateSaved(f.store,w.id,batch.revision,w.specifications[0].id,config.id);
+  assert.equal(replay.reused,true);
+  assert.deepEqual(replay.requests,batch.requests);
+  assert.deepEqual(replay.suite,batch.suite);
+  assert.deepEqual(replay.report.coverage,batch.report.coverage);
   const id = batch.suite.id;
   const fresh = () => openSuite(createApiStore(f.root),w.id,id);
   let editor = await fresh();
@@ -23,6 +28,7 @@ try {
   const unresolved = {state:"unresolved"};
   const missing = {...unresolved,violation:"required omission"};
   const known = editor.suggestions();
+  assert.equal(known.bulkEligible,544);
   const n = known.violations.find(v => v.violation === missing.violation).count;
   assert.ok(n > 1 && n < initial.unresolved);
   const override = editor.view(missing).page[0].id;
@@ -83,10 +89,10 @@ try {
   console.log("Suite preparation",JSON.stringify({generated:initial.total,awaiting:initial.unresolved,
     conflicts:clash.conflicts.length,cancelled:true,undo:true,required:first.count,endpoint:scoped.count,
     remaining:remainder.count,unresolved:plan.unresolved,approved:reopened.tests.length,tally,prepMs,
-    generationMs:batch.elapsedMs,requestsSent:f.calls.length}));
+    generationMs:batch.elapsedMs,reproduced:replay.reused,requestsSent:f.calls.length}));
   const {operations,fields,constraints,techniques,pairwise,truncated,awaitingReview} = batch.report.coverage;
   const counts = ({covered,total}) => [covered,total];
   console.log("Suite probes",JSON.stringify({operations:counts(operations),fields:counts(fields),
     constraints:counts(constraints),techniques:counts(techniques),pairs:counts(pairwise),
-    pairState:pairwise.state,truncated,awaitingReview}));
+    pairState:pairwise.state,truncated,awaitingReview,budget:batch.report.budget}));
 } finally { await f.close(); }

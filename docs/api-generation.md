@@ -1,6 +1,6 @@
 # Deterministic API generation · experimental
 
-Use the [offline walkthrough](manual-testing/api-generation.md) with Node 22. The public library surface consists of saved configuration and generation functions. The full GUI, bulk execution and community or domain profiles remain outside this increment.
+Use the [offline walkthrough](manual-testing/api-generation.md) with Node 22. Continue with [suite review and controlled execution](api-suites.md). The GUI and community or domain profiles remain outside this increment.
 
 ```ts
 import {saveConfiguration} from "./api/generation/config.js";
@@ -40,4 +40,4 @@ Representative mode varies one field at a time. Pairwise adds pairs of compatibl
 - A supported positive with one documented success selector receives a documented status assertion and a response schema check where available. Multiple successes, missing expectations or unsupported rules require review. A list of possible client errors cannot tell us which error a particular mutation must cause. Negative drafts therefore need explicit expectations before approval. Approval and authorisation are separate. See [execution safeguards](api-execution-policy.md).
 - Selection rotates across operations and techniques. A shared semantic key normalises JSON object order, header case, non-body wire values, parameter order and assertion order, while preserving JSON types, absent bodies and array order. Repeated cases merge technique and field tags. Distribution counts overlap. The duplicate count covers examined candidates only.
 - The case cap is 1 to 5,000. The search is bounded by field and sample budgets, at most 60,000 candidate visits and a 26 MiB generated-data budget. The store still enforces its 32 MiB workspace revision limit. Reported gaps distinguish missing or inapplicable combinations from covered operations. Generation never pads the suite to meet a quota.
-- A saved batch uses one atomic workspace append. Repeating it unchanged reuses the saved batch. A manual edit colliding with the same batch stops regeneration. A different configuration creates a distinct batch. No automatic overwrite or execution occurs. The 5,000-case capacity fixture measures generation and persistence only.
+- A saved batch uses one atomic workspace append. Repeating it unchanged reuses the saved batch. A manual edit colliding with the same batch stops regeneration. A different configuration creates a distinct batch. No automatic overwrite or execution occurs. The 5,000-case capacity fixture also measures suite loading and filtering. See [how to interpret the generation report](api-suites.md#reading-the-generation-report).

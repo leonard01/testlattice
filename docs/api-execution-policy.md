@@ -1,6 +1,6 @@
 # API execution safeguards · experimental
 
-The browser-independent API library accepts a saved observation or one approved test. The [controlled walkthrough](manual-testing/api-safeguards.md) exercises the policy with synthetic data.
+The browser-independent API library accepts a saved observation or [an approved test selection](api-suites.md). The [controlled walkthrough](manual-testing/api-safeguards.md) exercises the policy with synthetic data.
 
 ## Authority
 
@@ -14,7 +14,7 @@ Use `store.saveProfile(scope, options)`, `listProfiles()` and `openProfile(id)` 
 | public-demo | 5 | 10 | 10 | 20 |
 | controlled | 20 | 50 | 50 | 100 |
 
-The public-demo configuration can be validated but cannot be activated. Each profile defaults to 15 seconds per request, enforces cancellation and automatic suspension and disables retries. An operation needs a matching origin, allowed method and path template, exact planned count and explicit POST permission. Views should display the target and planned count before requesting that permit. No bulk execution or large-run approval is supported. Plans over two steps and multi-test selections are refused. Future suite and generator integrations must submit work to this same policy. Generation itself does not send HTTP traffic.
+The public-demo configuration can be validated but cannot be activated. Each profile defaults to 15 seconds per request, enforces cancellation and automatic suspension and disables retries. An operation needs a matching origin, allowed method and path template, exact planned count and explicit POST permission. Views should display the target and planned count before requesting that permit. Multi-test execution additionally requires explicit bulk permission and checks the entire approved selection before sending any request. Each plan remains a single request or a POST followed by GET. The 30-second plan deadline starts at the first send attempt and includes queue waits. Generation itself does not send HTTP traffic.
 
 Public specification reads are separate. They require exact HTTPS allowlisting, verified TLS hostname and a pinned public IPv4 address after all DNS answers pass screening. They share a conservative standard queue. Fixture documents use specific paths and the same target queue as operations. Import rejects redirects. Operation responses retain 3xx status and applicable headers. A Location never becomes a dispatch target or a credential destination.
 
@@ -37,7 +37,7 @@ Scheduling is process-local. Running multiple controller processes against the s
 
 ## Evidence and storage
 
-`store.listAudits()` and `store.audit(id)` expose immutable decisions. Approved runs use the same ID as the audit. Observations return an audit ID. Preflight denials are recorded even when the caller receives an exception. Each record includes the API revision and request IDs, live scope and profile when available, requested budget, POST permission, effective timeouts, times, dispatch counts, waits, response metadata and failure codes. The approved history carries redacted response data and assertion comparisons. Manual observation audits retain metadata only. Audit and result files publish individually. An interruption can leave an audit without a terminal run.
+`store.listAudits()` and `store.audit(id)` expose immutable decisions. Approved runs use the same ID as the audit. Observations return an audit ID. Preflight denials are recorded even when the caller receives an exception. Each record includes the API revision and request IDs, live scope and profile when available, requested budget, POST permission, effective timeouts, times, dispatch counts, waits, response metadata and failure codes. The approved history carries redacted response data and assertion comparisons. Manual observation audits retain metadata only. For new approved executions one immutable file publishes the whole result and its per-test audits together. An interruption before publication can lose both. Standalone observations, preflight denials and historical records remain readable.
 
 Basic values come from a transient resolver. No raw query values, body fields, credentials, resolved paths or cookie contents are copied to audit records. Use the profile's `sensitive` names for additional headers or fields. Authenticated values are withheld from response evidence and captures. Use synthetic data only. Heuristics cannot identify arbitrary secrets in free text. Saved request definitions are private input data, so never type credentials into request literals.
 

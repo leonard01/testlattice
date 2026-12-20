@@ -108,6 +108,8 @@ test("API F pairwise accounting separates incomplete, complete and non-pairwise 
   const c = batch.report.coverage;
   assert.equal(c.operations.covered,1);
   assert.equal(c.truncated,true);
+  assert.equal(batch.report.budget.incomplete,true);
+  assert.ok(batch.report.budget.omittedTechniques.includes("POST /options happy-variance"));
   assert.equal(c.pairwise.total,375);
   assert.equal(c.pairwise.state,"incomplete");
   assert.ok(c.pairwise.covered < 375 && c.pairwise.missing.length);
