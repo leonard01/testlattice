@@ -180,15 +180,35 @@ async function refresh(id=w.id) {
   w=await call("workspace",{api:id});
   suite=w.suites.find(s=>s.id===old);
 }
+function publicScope(base) {
+  const example=library.examples.find(e=>e.base===base);
+  if(!example) return "<p class=warn>Design only. External requests are disabled.</p>";
+  return `<p class="warn">${example.enabled?"External example enabled. Confirm each send.":"External execution disabled."}
+    ${esc(example.scope)} One at a time, at most one per second. No credentials or extra headers.</p>
+    ${example.body?`<code>${esc(JSON.stringify(example.body))}</code>`:""}`;
+}
+function exampleHelp() {
+  const link=(url,text)=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${text} ↗</a>`;
+  return `<details id="examples"><summary>Example APIs and import help</summary>
+    <div class="stack"><p>External links open in a new tab. Importing a contract grants no permission to send test requests.</p>
+    <p><strong>File</strong> · Find the snapshot in your checkout under <code>examples/api-specifications/public/</code> or open a current JSON link below and save it unchanged.
+    Choose <strong>Specification file</strong>, set <strong>Override base URL</strong> to the listed base and select <strong>Import specification</strong>.</p>
+    <p><strong>Online</strong> · Check <strong>Import from an authorised HTTPS URL</strong>, enter a listed JSON URL and import. This fetches one current document. A saved snapshot can differ.</p>
+    ${library.examples.map(e=>`<div class="stack"><h3>${esc(e.name)}</h3>
+      <div class="line">${link(e.site,"Official project")} ${link(e.ui,"Swagger UI")} ${link(e.document,"Current JSON")}</div>
+      <small>${e.snapshot?"Local snapshot · examples/api-specifications/public/"+esc(e.snapshot):"Download only · no bundled copy"}</small>
+      <span>Base · ${esc(e.base)}</span>${publicScope(e.base)}</div>`).join("")}</div></details>`;
+}
 actions.home=async()=>{
   library=await call("home");
   w=suite=runId=approvalId=generated=undefined;
   page("home",0,heading("API workspace","Import a contract or start with the controlled warehouse.",btn("manual","Register API"))+
     `<div class="cols"><section class="card stack"><h2>Import a specification</h2><p>Swagger 2.0 or OpenAPI 3.0 · JSON or YAML · up to 1 MiB</p>
+    ${exampleHelp()}
     <div class="line">${box("byUrl","Import from an authorised HTTPS URL")}</div>
     <label id="upload">Specification file<input type="file" accept=".json,.yaml,.yml" id="uploadFile"></label>
     <div id="remote" hidden>${field("Specification URL","url",library.documents[1],'list="urls"')}<datalist id="urls">${options(library.documents)}</datalist>
-    <p>Only the two Swagger Petstore specification URLs in this list are enabled. One document request.</p></div>
+    <p>Only listed Fake REST API and Petstore URLs are enabled. One document request.</p></div>
     <details><summary>Override base URL</summary>${field("Base URL","base")}</details>
     <div>${btn("upload","Import specification","primary")}</div></section>
     <section class="card stack">${tag("Controlled demo","ok")}<h2>Warehouse API</h2>
@@ -250,6 +270,9 @@ actions.open=async id=>{
     ${w.approvals.length?`<details><summary>Approved selections (${w.approvals.length})</summary>
     ${w.approvals.map(a=>btn("plan","Revision "+a.revision+" · "+a.count+" approved · "+date(a.at),"link",a.id)).join("")}</details>`:""}</section>`:""}
     ${c?`<div class="cols"><div class="card stack">
+    <details id="provenance"><summary>${w.spec.source.kind==="url"?"Online import · "+esc(w.spec.source.url):"File snapshot · "+esc(w.spec.source.name)}</summary>
+    <small>SHA-256 · ${esc(w.spec.digest)}</small></details>
+    ${library.examples.some(e=>e.base===w.base)?publicScope(w.base):""}
     ${field("Base URL","base",w.base)}
     <div class="line"><h2>Operations · ${c.operations.length}</h2>${btn("allOps","Select eligible","link right") +btn("noneOps","Clear","link")}</div>
     ${c.warnings.length?`<details class="banner"><summary>Import warnings (${c.warnings.length})</summary>${c.warnings.map(n=>`<p>${esc(n)}</p>`).join("")}</details>`:""}
@@ -442,7 +465,8 @@ actions.remove=async()=>{
   }
 };
 let decisionSource;
-const consent=r=>`<p>One request to ${esc(w.base)} · ${verb(r.method)} ${esc(r.path)}. Even GET may have effects. Warehouse is stateless. Item POST replaces the local record until server restart.</p>
+const consent=r=>`<p>One request to ${esc(w.base)} · ${verb(r.method)} ${esc(r.path)}. Even GET may have effects.</p>
+  ${w.base.startsWith("https://")?publicScope(w.base):"<p>Warehouse is stateless. Item POST replaces the local record until server restart.</p>"}
   ${box("allow","Authorise one request to "+w.base)}${r.method==="POST"?box("post","Allow POST for this observation"):""}
   ${btn("observe","Send once")} ${btn("stopObservation","Cancel observation")}<div id="observed"></div>`;
 actions.inspect=async id=>{
@@ -531,7 +555,7 @@ actions.plan=async id=>{
     ${deviations(p.deviations,!!p.acknowledged)}
     <section class="card stack"><h2>${esc(p.target)}</h2>
     ${p.reason?`<p class="bad">${esc(p.reason)}</p>`:`<p>Allow about ${Math.ceil(p.count/s.rps)} seconds at the rate limit, plus response time. Timeout up to ${s.timeoutMs/1000}s per request. No retries or redirect following.</p>
-      ${p.external?`<p class="warn">One external GET /store/order/1. No credentials or modifications.</p>`:!p.warehouse?"<p>Local item fixture · restart server to reset.</p>":select("Warehouse behaviour","mode",[["clean","Baseline · normal validation"],["defects","Synthetic defects · controlled demo"]])}
+      ${p.external?publicScope(p.target):!p.warehouse?"<p>Local item fixture · restart server to reset.</p>":select("Warehouse behaviour","mode",[["clean","Baseline · normal validation"],["defects","Synthetic defects · controlled demo"]])}
       ${box("allow","I authorise "+p.count+" requests to "+p.target)}
       ${p.post?box("post","Allow POST requests for this execution"):""}
       ${box("stop","Stop starting cases after the first non-pass")}
@@ -712,9 +736,7 @@ function requestForm(r={name:"New request",method:"GET",path:"/",parameters:[]},
   $("request").oninput=()=>{$("response").innerHTML="<p>Save the changed request first.</p>";};
 }
 function observationForm() {
-  const external=w.base.startsWith("https://");
-  const warning=external?"<p class=warn>"+(library.publicEnabled?"Only one external GET /store/order/1 on Petstore v3 is eligible. No credentials, POST or redirects.":"External operation execution is disabled.")+"</p>":"";
-  return warning+consent(requestItem)+`<hr><h2>Explicit checks</h2>${scenarioSelect()}${bodyForm("builder")}
+  return consent(requestItem)+`<hr><h2>Explicit checks</h2>${scenarioSelect()}${bodyForm("builder")}
     ${field("Expected status","expected","","type=number")}
     <div id="checkSummary"></div><details><summary>Advanced · additional assertions</summary><label>Other checks · JSON array<textarea rows="5" id="checks">[]</textarea></label></details>
     <details><summary>Assertion examples</summary>${pre([{kind:"body",pointer:"/id",op:"eq",expected:1},{kind:"exists",pointer:"/id",expected:true},

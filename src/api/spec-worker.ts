@@ -140,8 +140,9 @@ function extract(root:Dict):Catalogue {
   function content(owner:Dict, at:string) {
     if (!owner.content) return;
     const media = map(owner.content);
-    for (const type of Object.keys(media)) if (type !== "application/json") warn(at+" · unsupported media "+type);
-    return media["application/json"] ? schema(map(media["application/json"]).schema,at) : undefined;
+    const json = media["application/json"] ? "application/json" : "application/json; v=1.0";
+    for (const type of Object.keys(media)) if (type !== json) warn(at+" · unsupported media "+type);
+    return media[json] ? schema(map(media[json]).schema,at) : undefined;
   }
   const operations:Operation[] = [];
   for (const [path,raw] of entries(map(root.paths))) {

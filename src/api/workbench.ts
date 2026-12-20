@@ -11,8 +11,8 @@ import {digest,saveConfiguration,techniques} from "./generation/config.js";
 import {generateSaved} from "./generation/generator.js";
 import {decideSuggestion,type Proposal} from "./assertions.js";
 import {buildRequest,createTest} from "./requests.js";
-import {authoriseFixture,settingsFor,petstoreReadGrant,publicSpecifications,type Fixture} from "./transport.js";
-import {petstoreBase} from "./policy.js";
+import {authoriseFixture,settingsFor,publicGrant,publicLimit,publicWire,syntheticAuthor,fakeDocument,publicSpecifications,type Fixture} from "./transport.js";
+import {petstoreBase,fakeBase} from "./policy.js";
 import {inspectRequest,startExecution} from "./execution.js";
 import {openReport,type ResultFilter} from "./report.js";
 
@@ -20,7 +20,7 @@ type Suite = Awaited<ReturnType<typeof openSuite>>;
 type Report = Awaited<ReturnType<typeof openReport>>;
 type Preview = ReturnType<Suite["expectations"]>|ReturnType<Suite["edit"]>;
 type Warehouse = {access:Fixture;faults:Set<string>;close:()=>Promise<void>};
-const documents = ["https://petstore.swagger.io/v2/swagger.json",petstoreBase+"/openapi.json"];
+const documents = ["https://petstore.swagger.io/v2/swagger.json",petstoreBase+"/openapi.json",fakeDocument];
 const ids = z.array(apiId).min(1).max(5000);
 const filters = z.object({operation:z.string(),method:z.string(),endpoint:z.string(),technique:z.string(),
   field:z.string(),violation:z.string(),assertion:z.string(),expected:z.string(),observed:z.number(),
@@ -29,7 +29,17 @@ const approvalInput = z.object({target:z.string(),count:z.number().int().positiv
   allowBulk:z.boolean(),allowPost:z.boolean(),allowPublic:z.boolean()}).strict();
 const envelope = z.object({action:z.string(),api:apiId.optional(),suite:apiId.optional(),revision:z.number().int().optional(),
   offset:z.number().int().nonnegative().default(0),scope:suiteScope.default({})}).passthrough();
-const publicEnabled = () => process.env.TESTLATTICE_PETSTORE_READ === "1";
+function examples() {
+  return [
+    {name:"Fake REST API",base:fakeBase,site:"https://github.com/kasuken/fakerestapi",ui:fakeBase+"/index.html",
+      document:fakeDocument,enabled:process.env.TESTLATTICE_FAKEREST === "1",
+      scope:"GET /api/v1/Authors/{id} with numeric id 1–10 or simulated POST /api/v1/Authors with this exact synthetic JSON. No persistence. Maximum 20 independent requests.",
+      body:syntheticAuthor},
+    {name:"Swagger Petstore v3",base:petstoreBase,site:"https://github.com/swagger-api/swagger-petstore",ui:"https://petstore3.swagger.io/",
+      document:documents[1],enabled:process.env.TESTLATTICE_PETSTORE_READ === "1",
+      scope:"One GET /store/order/{orderId} with numeric orderId 1. No POST.",snapshot:"petstore-v3.json"},
+  ];
+}
 
 async function localWarehouse(root:string,items=false):Promise<Warehouse> {
   const {startWarehouse} = await import(new URL("../../demo/warehouse.mjs",import.meta.url).href);
@@ -72,9 +82,9 @@ export function workbench(root:string) {
     if (!username || !password || ref.credentialId !== basicId || ref.revision !== 1) throw new Error("Unavailable");
     return {username,password};
   };
-  const publicTarget = (base:string) => base === petstoreBase;
+  const publicTarget = (base:string) => publicLimit(base) > 0;
   async function grant(target:string) {
-    if (publicTarget(target)) return petstoreReadGrant();
+    if (publicTarget(target)) return publicGrant(target);
     const port=await readFile(join(root,"items.port"),"utf8").catch(()=>"");
     if(port && target==="http://127.0.0.1:"+port) return (await items()).access;
     const {access} = await warehouse();
@@ -90,10 +100,11 @@ export function workbench(root:string) {
     try { profile = settingsFor(await grant(target)); }
     catch { reason = "Target unavailable. Use the controlled warehouse or an enabled public example."; }
     if (publicTarget(target)) {
-      const r = planned[0],p = r.parameters[0];
-      if (planned.length !== 1 || r.path !== "/store/order/{orderId}" || r.method !== "GET" ||
-        r.parameters.length !== 1 || p.name !== "orderId" || p.in !== "path" || p.value !== 1 || r.auth || r.body !== undefined)
-        reason = "Only one public GET /store/order/1 without headers or credentials is allowed.";
+      const example = examples().find(e=>e.base===target)!;
+      if (!profile) reason = "Public execution disabled for "+example.name+".";
+      else if (planned.length > publicLimit(target) || planned.length !== tests.length) reason = example.scope;
+      else try { for (const r of planned) publicWire(target,r); }
+      catch { reason = example.scope+" No headers, credentials, chains or extra parameters."; }
     }
     return {id,revision:approval.revision,name:workspace.name,target,tests:tests.length,count:planned.length,
       deviations:reviewer(workspace).summary(tests),acknowledged:approval.acknowledgedHigh,
@@ -110,7 +121,7 @@ export function workbench(root:string) {
         entries.push({...item,name:w.name,base:w.baseUrl,suites:w.suites.length,
           operations:w.specifications.at(-1)?.catalogue?.operations.length ?? 0});
       }
-      return {entries,documents,techniques,latest:terminal?.runId,unpublished:!!terminal?.error,publicEnabled:publicEnabled(),running:!!task && !terminal};
+      return {entries,documents,techniques,latest:terminal?.runId,unpublished:!!terminal?.error,examples:examples(),running:!!task && !terminal};
     }
     if (action === "history") return store.executionHistory(offset,20);
     if (action === "import") {
@@ -132,7 +143,7 @@ export function workbench(root:string) {
       } else if (method === "url") {
         const url = z.string().parse(d.url);
         result = await importSpecification(store,{kind:"url",url,read:publicSpecifications(documents)},
-          {baseUrl:base || (url === documents[1] ? petstoreBase : undefined)});
+          {baseUrl:base || (examples().find(e=>e.document===url)?.base)});
       } else {
         const bytes = Buffer.from(z.string().parse(d.data),"base64");
         result = await importSpecification(store,{kind:"file",name:z.string().parse(d.name),bytes},{baseUrl:base||undefined});

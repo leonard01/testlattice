@@ -3,8 +3,8 @@ import {isDeepStrictEqual} from "node:util";
 import {stableId} from "./generation/config.js";
 import type {ApiTest,ApiExecutionEvidence, ApiRequest, ApiRun, ApiWorkspace, JsonValue} from "./contracts.js";
 import {maxBytes,ExecutionEvidenceLimitError,type createApiStore} from "./store.js";
-import {petstoreBase,safetyFault,type Audit,type Fault,type Note} from "./policy.js";
-import {authorisePlan, settingsFor, DispatchError, type Fixture, type Permit, type ResolveBasic} from "./transport.js";
+import {safetyFault,type Audit,type Fault,type Note} from "./policy.js";
+import {authorisePlan, publicLimit, settingsFor, DispatchError, type Fixture, type Permit, type ResolveBasic} from "./transport.js";
 import {checkShape,decode, evaluate, fieldAt, safeResponse, suggestions, valueType} from "./assertions.js";
 import {protect,privateField} from "./redaction.js";
 
@@ -77,7 +77,8 @@ async function prepare(store:Store,fixture:Fixture,workspace:ApiWorkspace,revisi
     const settings = settingsFor(fixture);
     audit.settings = settings;
     audit.scope = fixture.origin;
-    if (fixture.origin === petstoreBase && (plan?.bulk || permit?.allowPublic !== true))
+    const limit = publicLimit(fixture.origin);
+    if (limit && (ids.length !== 1 || (plan?.total ?? 1) > limit || permit?.allowPublic !== true))
       throw new DispatchError("scope");
     if (plan && (permit?.count !== plan.total || (plan.bulk && permit.allowBulk !== true)))
       throw new DispatchError("budget");
