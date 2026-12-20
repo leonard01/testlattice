@@ -47,6 +47,21 @@ test("API B01 B02 Swagger JSON and independent OpenAPI YAML URL imports survive 
   assert.deepEqual(f.calls.map(c => [c.method,c.path]),[["GET","/stock.yaml"]]);
 });
 
+test("API B04 invalid path declarations and duplicate parameters cannot replace saved assets",async t => {
+  const f = await fixture(t);
+  const saved = await importSpecification(f.store,await upload("catalog.json"));
+  const existing = {id:saved.workspace.id,revision:1};
+  const doc = await sample();
+  doc.paths["/search/{id}"] = doc.paths["/search"];
+  delete doc.paths["/search"];
+  await assert.rejects(importSpecification(f.store,file(JSON.stringify(doc)),{existing}),/path parameter/i);
+  const params = doc.paths["/search/{id}"].get.parameters;
+  params.push({name:"id",in:"path",type:"integer",required:true});
+  params.push({...params[0]});
+  await assert.rejects(importSpecification(f.store,file(JSON.stringify(doc)),{existing}),/duplicate parameter/i);
+  assert.deepEqual(await f.store.open(existing.id),saved);
+});
+
 test("API B03 OpenAPI JSON selection, overrides, reimport and stale writer isolation",async t => {
   const f = await fixture(t);
   const source = file(JSON.stringify({openapi:"3.0.1",info:{title:"JSON",version:"1"},

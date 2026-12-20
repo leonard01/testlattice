@@ -2,6 +2,7 @@ import {createHash, randomUUID} from "node:crypto";
 import {link, lstat, mkdir, readFile, readdir, unlink} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {type ZodType} from "zod";
+import {safeEvidence} from "./redaction.js";
 import {replaceDiscoveryJSON} from "../discovery-local-json.js";
 import {
   apiId, approvalRecord, revision, runRecord, unique, workspaceRecord,
@@ -37,7 +38,8 @@ function selection(record: WorkspaceRecord, approval: ApiApproval) {
   });
 }
 
-function checkEvidence(run: ApiRun, selected: ApiTest[]) {
+function checkEvidence(run: ApiRun, selected: ApiTest[], workspace:ApiWorkspace) {
+  const authenticated = new Set(workspace.requests.filter(r => r.auth).map(r => r.id));
   const byId = new Map(selected.map(t => [t.id,t]));
   if (run.results.length !== selected.length || !unique(run.results.map(r => r.testId))) throw invalid();
   for (const result of run.results) {
@@ -52,7 +54,7 @@ function checkEvidence(run: ApiRun, selected: ApiTest[]) {
     let failed = false;
     for (const [i,step] of result.steps.entries()) {
       const planned = test.chain[i];
-      if (step.stepId !== planned.id || failed) throw invalid();
+      if (step.stepId !== planned.id || failed || !safeEvidence(step,authenticated.has(planned.requestId))) throw invalid();
       if (step.error && (i < result.steps.length-1 || result.outcome === "passed")) throw invalid();
       const checks = new Set(planned.assertions.map(a => a.id));
       if (!unique(step.assertions.map(a => a.assertionId)) ||
@@ -181,8 +183,8 @@ export function createApiStore(root: string) {
 
   async function recordRun(input:ApiRun) {
     const run = parse(runRecord,input);
-    const {tests} = await approved(run.approvalId);
-    checkEvidence(run,tests);
+    const {tests,workspace} = await approved(run.approvalId);
+    checkEvidence(run,tests,workspace);
     await publish(runFile(run.id),run);
     return run;
   }
@@ -191,7 +193,7 @@ export function createApiStore(root: string) {
     const run = await read(runFile(id),runRecord);
     if (run.id !== id) throw invalid();
     const snapshot = await approved(run.approvalId);
-    checkEvidence(run,snapshot.tests);
+    checkEvidence(run,snapshot.tests,snapshot.workspace);
     const requests = new Map(snapshot.workspace.requests.map(r => [r.id,r]));
     const results = new Map(run.results.map(r => [r.testId,r]));
     const coverage:ApiCoverageRecord[] = snapshot.tests.flatMap(test => {

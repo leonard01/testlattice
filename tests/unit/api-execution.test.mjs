@@ -46,6 +46,38 @@ test("API C01 C02 C03 C05 C06 independently verify saved POST input, captured GE
   assert.equal(f.items.size,2);
 });
 
+test("API A C03 directly supplied evidence cannot bypass field and Basic redaction",async t => {
+  const f = await stock(t);
+  for (const auth of [false,true]) {
+    const request = manual("/private");
+    if (auth) request.auth = {kind:"basic",credentialId:id(),revision:2};
+    const approval = await f.approve([{request,assertions:[status(auth ? 200 : 401)]}]);
+    const run = await executeApproved(f.store,f.access,approval.id,f.permit(),{
+      basic:() => ({username:"example",password:f.server.synthetic}),
+    });
+    for (const modify of [
+      step => step.response.bodyText = JSON.stringify(auth ? {echo:"synthetic-marker"} : {token:"synthetic-marker"}),
+      step => step.response.headers["set-cookie"] = "synthetic-marker",
+      step => step.assertions[0].actual = auth ? "synthetic-marker" : "Bearer synthetic-marker",
+    ]) {
+      const changed = structuredClone(run);
+      changed.id = id();
+      modify(changed.results[0].steps[0]);
+      await assert.rejects(f.store.recordRun(changed),/Invalid/);
+    }
+  }
+  assert.equal((await f.store.listRuns()).length,2);
+});
+
+test("API C03 a dropped POST is attempted once and never replayed",async t => {
+  const f = await stock(t);
+  f.access = authoriseFixture(f.server,[],["POST /drop"]);
+  const result = await one(f,{...manual("/drop"),method:"POST",body:{item:"one"}},[status(201)]);
+  assert.equal(result.outcome,"execution-error");
+  assert.equal(result.steps[0].error,"transport");
+  assert.deepEqual(f.calls.slice(1).map(c => c.method),["POST"]);
+});
+
 test("API C02 C03 invalid, omitted and malformed bodies produce expected HTTP errors without writes",async t => {
   const f = await stock(t);
   for (const variant of [{body:{name:"abc",quantity:-3}},{body:{quantity:2}},{malformedJson:'{"name":'}]) {

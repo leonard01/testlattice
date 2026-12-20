@@ -1,5 +1,6 @@
 import {isDeepStrictEqual as equal} from "node:util";
 import {randomUUID} from "node:crypto";
+import {hidden,protect} from "./redaction.js";
 import {RE2JS} from "re2js";
 import type {ApiAssertion, ApiExecutionEvidence, ApiRequest, ApiResponse, SpecificationRevision} from "./contracts.js";
 import {sensitiveKey, type Shape} from "./spec-model.js";
@@ -62,15 +63,6 @@ function matches(value:unknown,s:Shape, budget={left:20000}):boolean {
   return !s.properties;
 }
 
-const hidden = "[redacted]";
-export function protect(value:unknown,depth=0):unknown {
-  if (depth > 24) return hidden;
-  if (typeof value === "string" && (sensitiveKey(value) || /\b(basic|bearer)\s+|https?:\/\/[^/]*@/i.test(value))) return hidden;
-  if (Array.isArray(value)) return value.map(v => protect(v,depth+1));
-  if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([k,v]) => [k,sensitiveKey(k) ? hidden : protect(v,depth+1)]));
-  return value;
-}
 export function decode(response:ApiResponse) {
   const text = Buffer.from(response.body).toString("utf8");
   if (!text.length) return missing;
@@ -126,13 +118,18 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
     case "header-exists": return result((header !== undefined) === c.expected,header ?? missing,c.expected);
     case "response-time": return result(response.durationMs <= c.maximumMs,response.durationMs,c);
     case "schema": {
+      // Text fallback is useful for body checks, but only actual JSON
+      // representations may satisfy a documented JSON response schema.
+      let json:unknown;
+      try { json = JSON.parse(new TextDecoder("utf8",{fatal:true}).decode(response.body)); }
+      catch { return result(false,"invalid JSON",c); }
       const key = request.method+" "+request.path;
       const op = spec?.catalogue?.operations.find(o => o.key === key);
       const code = String(response.status);
       const match = op?.responses[code] ? code : op?.responses[code[0]+"XX"] ? code[0]+"XX" : "default";
       const schema = op?.responses[match]?.schema;
       const valid = spec?.id === c.specificationId && (!c.operationKey || c.operationKey === key) &&
-        (!c.responseCode || c.responseCode === match) && !!schema && matches(value,schema);
+        (!c.responseCode || c.responseCode === match) && !!schema && matches(fieldAt(json,c.pointer),schema);
       return result(valid,valid ? "matched" : "mismatch or unsupported schema",c);
     }
   }

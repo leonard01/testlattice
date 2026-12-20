@@ -160,13 +160,22 @@ function extract(root:Dict):Catalogue {
       if (!supported) warn(label+" · unsupported method");
       const out:Operation = {key:label,method,path,supported,selected:supported,parameters:[],responses:{}};
       if (op.operationId !== undefined) out.operationId = string(op.operationId);
-      for (const feature of ["security","callbacks","servers","consumes","produces"]) {
+      for (const feature of Object.keys(op)) {
+        if (["summary","description","parameters","operationId","responses","tags"].includes(feature) ||
+            (!v2 && feature === "requestBody")) continue;
         if (op[feature] !== undefined) warn(label+" · review "+feature+" separately");
       }
-      for (const rawParameter of [...array(item.parameters),...array(op.parameters)]) {
+      const declared = new Set<string>();
+      const inherited = array(item.parameters);
+      let unresolved = false;
+      for (const [index,rawParameter] of [...inherited,...array(op.parameters)].entries()) {
+        if (index === inherited.length) declared.clear();
         const p = resolve(rawParameter,label+" parameter");
-        if (!p) continue;
+        if (!p) { unresolved = true; continue; }
         const location = string(p.in), name = string(p.name);
+        const identity = location+":"+name;
+        if (declared.has(identity)) fail("Duplicate parameter within a path or operation.");
+        declared.add(identity);
         if (p.required !== undefined && typeof p.required !== "boolean") fail("Parameter required must be boolean.");
         if (location === "body" && v2) {
           out.body = {required:p.required === true,schema:schema(p.schema,label+" body")}; continue;
@@ -174,7 +183,8 @@ function extract(root:Dict):Catalogue {
         if (location !== "query" && location !== "path" && location !== "header") {
           warn(label+" · unsupported parameter location "+location); continue;
         }
-        if (sensitiveKey(name)) { warn(label+" · protected parameter requires manual review"); continue; }
+        if (sensitiveKey(name)) { unresolved = true; warn(label+" · protected parameter requires manual review"); continue; }
+        if (location === "path" && !path.includes("{"+name+"}")) fail("Unexpected path parameter. Check the template.");
         if (location === "path" && p.required !== true) fail("Path parameters must be required.");
         const {name:_n,in:_i,required:_r,description:_d,...rest} = p;
         if (!v2) for (const extra of Object.keys(rest)) {
@@ -186,6 +196,11 @@ function extract(root:Dict):Catalogue {
         if (param.schema.type === "array" || param.schema.type === "object")
           warn(label+" · complex parameter needs manual serialisation");
         out.parameters.push(param);
+      }
+      if (/[{}]/.test(path.replace(/\{[^/{}]+\}/g,""))) fail("Malformed path parameter template.");
+      for (const match of path.matchAll(/\{([^/{}]+)\}/g)) {
+        if (!unresolved && !out.parameters.some(p => p.in === "path" && p.name === match[1]))
+          fail("Declare every path parameter as required.");
       }
       if (!v2 && op.requestBody !== undefined) {
         const body = resolve(op.requestBody,label+" body");

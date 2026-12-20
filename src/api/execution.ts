@@ -3,7 +3,8 @@ import {isDeepStrictEqual} from "node:util";
 import type {ApiExecutionEvidence, ApiRequest, ApiRun, ApiWorkspace, JsonValue} from "./contracts.js";
 import type {createApiStore} from "./store.js";
 import {authorisePlan, DispatchError, type Fixture, type Permit, type ResolveBasic} from "./transport.js";
-import {decode, evaluate, fieldAt, protect, safeResponse, suggestions, valueType} from "./assertions.js";
+import {decode, evaluate, fieldAt, safeResponse, suggestions, valueType} from "./assertions.js";
+import {protect} from "./redaction.js";
 import {sensitiveKey} from "./spec-model.js";
 
 type Store = ReturnType<typeof createApiStore>;

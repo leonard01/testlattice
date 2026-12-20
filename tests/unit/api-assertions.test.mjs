@@ -7,7 +7,7 @@ import {expectation} from "../fixtures/api/fixture.mjs";
 const body = {text:"stock",n:4,flag:false,object:{a:1},list:[1,"2"],empty:[],nil:null,"a/b":{"~":0}};
 const response = {status:201,headers:[["X-Value","Alpha beta"]],durationMs:17};
 const request = {method:"POST",path:"/items"};
-const run = (check,actual=body,spec) => evaluate(expectation(check),response,actual,request,spec);
+const run = (check,actual=body,spec) => evaluate(expectation(check),{...response,body:Buffer.from(JSON.stringify(actual))},actual,request,spec);
 const pair = (kind,base,yes,no) => [{kind,...base,expected:yes},{kind,...base,expected:no}];
 const cases = [
   pair("status",{op:"eq"},201,200),pair("status",{op:"ne"},200,201),
@@ -46,6 +46,16 @@ test("API C04 missing is distinct from null, inherited keys, wrong types and arr
   }
   assert.equal(run({kind:"body",pointer:"/nil",op:"eq",expected:null}).passed,true);
   assert.equal(run({kind:"number",pointer:"/text",op:"ne",expected:4}).passed,false);
+});
+
+test("API C04 a malformed JSON response cannot satisfy a string schema",() => {
+  const specificationId = randomUUID();
+  const spec = {id:specificationId,catalogue:{operations:[{key:"POST /items",responses:{201:{schema:{type:"string"}}}}]}};
+  const check = expectation({kind:"schema",specificationId,pointer:""});
+  for (const [text,valid] of [['"red"',true],['red',false]]) {
+    const actual = {...response,body:Buffer.from(text)};
+    assert.equal(evaluate(check,actual,"red",request,spec).passed,valid);
+  }
 });
 
 test("API C04 pinned schema rejects incorrect types, enums, bounds, missing fields, unsupported rules and wrong source",() => {
