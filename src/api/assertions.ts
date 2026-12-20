@@ -1,6 +1,6 @@
 import {isDeepStrictEqual as equal} from "node:util";
 import {randomUUID} from "node:crypto";
-import {hidden,protect} from "./redaction.js";
+import {hidden,protect,privateField} from "./redaction.js";
 import {validNumber} from "./numbers.js";
 import {RE2JS} from "re2js";
 import type {ApiAssertion, ApiExecutionEvidence, ApiRequest, ApiResponse, SpecificationRevision} from "./contracts.js";
@@ -70,10 +70,10 @@ export function decode(response:ApiResponse) {
   if (!text.length) return missing;
   try { return JSON.parse(text) as unknown; } catch { return text; }
 }
-export function safeResponse(response:ApiResponse, body:unknown, authenticated:boolean) {
+export function safeResponse(response:ApiResponse, body:unknown, authenticated:boolean,extra:string[]=[]) {
   const headers = Object.fromEntries(response.headers.map(([key,v]) =>
-    [key,authenticated || sensitiveKey(key) ? hidden : String(protect(v)).slice(0,4096)]));
-  const bodyText = authenticated ? hidden : body === missing ? "" : JSON.stringify(protect(body));
+    [key,authenticated || privateField(key,extra) || (key === "location" && /[?#@]/.test(v)) ? hidden : String(protect(v)).slice(0,4096)]));
+  const bodyText = authenticated ? hidden : body === missing ? "" : JSON.stringify(protect(body,0,extra));
   return {headers,bodyText:bodyText.length > 131072 ? hidden : bodyText};
 }
 function compare(value:unknown,op:string,expected:number) {
@@ -93,13 +93,13 @@ function display(v:unknown) {
 }
 
 export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unknown,
-  request:ApiRequest, spec?:SpecificationRevision):ApiExecutionEvidence["assertions"][number] {
+  request:ApiRequest, spec?:SpecificationRevision,extra:string[]=[]):ApiExecutionEvidence["assertions"][number] {
   const {check:c,id:assertionId} = assertion;
   const value = "pointer" in c ? fieldAt(body,c.pointer) : missing;
   const header = "name" in c ? response.headers.find(([k]) => k.toLowerCase() === c.name.toLowerCase())?.[1] : undefined;
-  const sensitive = !!request.auth || ("pointer" in c && sensitiveKey(c.pointer)) || ("name" in c && sensitiveKey(c.name));
+  const sensitive = !!request.auth || ("pointer" in c && privateField(c.pointer,extra)) || ("name" in c && (privateField(c.name,extra) || (c.name.toLowerCase() === "location" && /[?#@]/.test(header ?? ""))));
   function result(passed:boolean,actual:unknown,expected:unknown) {
-    return {assertionId,passed,outcome:passed ? "passed" as const : "failed" as const,expected:display(expected),actual:sensitive ? hidden : display(actual)};
+    return {assertionId,passed,outcome:passed ? "passed" as const : "failed" as const,expected:sensitive ? hidden : display(protect(expected,0,extra)),actual:sensitive ? hidden : display(protect(actual,0,extra))};
   }
   switch (c.kind) {
     case "status": return result(compare(response.status,c.op,c.expected),response.status,c);
@@ -148,7 +148,7 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
 
 export type Proposal = {origin:"documented"|"observed"|"inferred"} &
   ({check:ApiAssertion["check"]} | {followUp:string; capturePointer:string});
-export function suggestions(request:ApiRequest, spec:SpecificationRevision | undefined, response:ApiResponse):Proposal[] {
+export function suggestions(request:ApiRequest, spec:SpecificationRevision | undefined, response:ApiResponse,extra:string[]=[]):Proposal[] {
   const proposals:Proposal[] = [];
   const key = request.method+" "+request.path;
   const op = spec?.catalogue?.operations.find(o => o.key === key);
@@ -165,7 +165,7 @@ export function suggestions(request:ApiRequest, spec:SpecificationRevision | und
   const body = decode(response);
   if (body && typeof body === "object" && !Array.isArray(body)) {
     for (const name of Object.keys(body).slice(0,32)) {
-      if (!sensitiveKey(name) && name.length <= 160) proposals.push({origin:"observed",check:{kind:"exists",
+      if (!privateField(name,extra) && name.length <= 160) proposals.push({origin:"observed",check:{kind:"exists",
         pointer:"/"+name.replaceAll("~","~0").replaceAll("/","~1"),expected:true}});
     }
     const candidate = "GET "+request.path+"/{id}";

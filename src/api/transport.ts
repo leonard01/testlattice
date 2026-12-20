@@ -8,13 +8,10 @@ import type {ApiRequest, ApiResponse, JsonValue} from "./contracts.js";
 
 export const documentLimit = 1024 * 1024;
 type Wire = {method:"GET"|"POST"; path:string; headers:Record<string,string>; body?:string};
-export class DispatchError extends Error {
-  constructor(readonly code:"redirect"|"response-limit"|"timeout"|"transport"|"cancelled"|"invalid-request") {
-    super(code);
-  }
-}
+import {profile,TargetGate,DispatchError,type Configuration,type Note} from "./policy.js";
+export {DispatchError};
 function transfer(address:string, port:number, wire:Wire, max:number, ms:number, signal?:AbortSignal,
-                  tlsHost?:string):Promise<ApiResponse> {
+                  tlsHost?:string,sent?:()=>void):Promise<ApiResponse> {
   const start = performance.now();
   return new Promise((resolve,reject) => {
     if (signal?.aborted) return reject(new DispatchError("cancelled"));
@@ -51,6 +48,7 @@ function transfer(address:string, port:number, wire:Wire, max:number, ms:number,
     request.on("error",() => stop(signal?.aborted ? "cancelled" : "transport"));
     request.on("upgrade",(_response,socket) => { socket.destroy(); stop("transport"); });
     request.end(wire.body);
+    sent?.();
   });
 }
 
@@ -64,6 +62,7 @@ export type SpecificationReader = (raw:string) => Promise<Uint8Array>;
 
 // Host configuration, never derived from the uploaded document. Pin the
 // checked IP for the socket while retaining certificate validation and SNI.
+const publicDocuments = new TargetGate(profile());
 export function publicSpecifications(allowed:readonly string[]):SpecificationReader {
   const urls = new Set(allowed);
   return async raw => {
@@ -79,8 +78,10 @@ export function publicSpecifications(allowed:readonly string[]):SpecificationRea
         new Promise<never>((_,reject) => { timer = setTimeout(() => reject(new DispatchError("timeout")),2000); }),
       ]);
       const ip = publicAddress(addresses.map(a => a.address));
-      const result = await transfer(ip,443,{method:"GET",path:url.pathname,headers:{host:url.hostname}},
-        documentLimit,5000,undefined,url.hostname);
+      const signal = AbortSignal.timeout(5000);
+      const result = await publicDocuments.schedule(signal,() => {},sent =>
+        transfer(ip,443,{method:"GET",path:url.pathname,headers:{host:url.hostname}},
+          documentLimit,5000,signal,url.hostname,sent));
       if (result.status >= 300 && result.status < 400) throw new DispatchError("redirect");
       if (result.status !== 200) throw new Error("Specification download requires HTTP 200.");
       return result.body;
@@ -92,7 +93,8 @@ export interface Fixture {
   readonly origin:string;
   readSpecification:SpecificationReader;
 }
-type Policy = {server:Server; port:number; allowed:Set<string>};
+const targets = new WeakMap<Server,TargetGate>();
+type Policy = {gate:TargetGate; server:Server; port:number; allowed:Set<string>};
 const grants = new WeakMap<Fixture,Policy>();
 function requirePolicy(fixture:Fixture) {
   const grant = grants.get(fixture);
@@ -104,11 +106,20 @@ function requirePolicy(fixture:Fixture) {
 
 // Only a trusted embedding harness holding the actual listening server can
 // grant access. No URL string, workspace or approval can mint a capability.
-export function authoriseFixture(server:Server, specPaths:string[], operations:string[]):Fixture {
+export function authoriseFixture(server:Server, specPaths:string[], operations:string[],
+  config?:Partial<Configuration>, expectedOrigin?:string):Fixture {
   const bound = server.address();
   if (!(server instanceof Server) || !bound || typeof bound === "string" || bound.address !== "127.0.0.1")
     throw new Error("Bind a controlled HTTP fixture to 127.0.0.1.");
   const origin = "http://127.0.0.1:"+bound.port;
+  if (expectedOrigin !== undefined && expectedOrigin !== origin) throw new Error("Target scope changed.");
+  const previous = targets.get(server);
+  const settings = profile(config ?? previous?.settings);
+  if (settings.profile === "public-demo") throw new Error("No public provider permission configured.");
+  if (previous && JSON.stringify(previous.settings) !== JSON.stringify(settings))
+    throw new Error("A different profile is already bound to this target.");
+  const gate = previous ?? new TargetGate(settings);
+  targets.set(server,gate);
   const documents = new Set(specPaths.map(path => {
     if (!/^\/[\w./-]+$/.test(path) || new URL(path,origin).pathname !== path || operations.includes("GET "+path))
       throw new Error("Use dedicated specification paths.");
@@ -117,16 +128,21 @@ export function authoriseFixture(server:Server, specPaths:string[], operations:s
   const fixture:Fixture = Object.freeze({origin, async readSpecification(raw:string) {
     const {port} = requirePolicy(fixture);
     if (!documents.has(raw)) throw new Error("Unauthorised specification URL.");
-    const response = await transfer("127.0.0.1",port,
-      {method:"GET",path:new URL(raw).pathname,headers:{}},documentLimit,5000);
+    const signal = AbortSignal.timeout(5000);
+    const response = await gate.schedule(signal,() => {},sent => {
+      requirePolicy(fixture);
+      return transfer("127.0.0.1",port,{method:"GET",path:new URL(raw).pathname,headers:{}},
+        documentLimit,5000,signal,undefined,sent);
+    });
     if (response.status >= 300 && response.status < 400) throw new DispatchError("redirect");
     if (response.status !== 200) throw new Error("Specification download requires HTTP 200.");
     return response.body;
   }});
-  grants.set(fixture,{server,port:bound.port,allowed:new Set(operations)});
+  grants.set(fixture,{gate,server,port:bound.port,allowed:new Set(operations)});
   return fixture;
 }
 
+export function settingsFor(fixture:Fixture) { return requirePolicy(fixture).gate.settings; }
 export type Permit = {target:string; count:number; allowPost:boolean};
 export type ResolveBasic = (reference:NonNullable<ApiRequest["auth"]>) => {username:string; password:string};
 function invalid():never { throw new DispatchError("invalid-request"); }
@@ -158,7 +174,8 @@ function encode(request:ApiRequest, variables:ReadonlyMap<string,JsonValue>, bas
   if (query.size) path += "?"+query;
   const body = request.malformedJson ?? JSON.stringify(request.body);
   if (body !== undefined) {
-    if ((request.body !== undefined && request.malformedJson !== undefined) || request.method !== "POST" || Buffer.byteLength(body) > 65536) invalid();
+    if ((request.body !== undefined && request.malformedJson !== undefined) || request.method !== "POST") invalid();
+    if (Buffer.byteLength(body) > 65536) throw new DispatchError("request-limit");
     headers["content-type"] ??= "application/json";
     headers["content-length"] = String(Buffer.byteLength(body));
   }
@@ -171,23 +188,54 @@ function encode(request:ApiRequest, variables:ReadonlyMap<string,JsonValue>, bas
   return {method:request.method,path,headers,body};
 }
 
+function checkContent(response:ApiResponse) {
+  if (!response.body.length) return;
+  const headers = Object.fromEntries(response.headers);
+  if ((headers["content-encoding"] && headers["content-encoding"] !== "identity") ||
+      (headers["content-type"] && !/^(application\/([\w.-]+\+)?json|text\/[\w.-]+)(;|$)/i.test(headers["content-type"])))
+    throw new DispatchError("unsupported-content");
+  let text;
+  try { text = new TextDecoder("utf8",{fatal:true}).decode(response.body); }
+  catch { throw new DispatchError("unsupported-content"); }
+  let body:unknown;
+  try { body = JSON.parse(text); } catch { return; }
+  let nodes = 0;
+  function visit(value:unknown,depth:number) {
+    if (++nodes > 10000 || depth > 24 || (typeof value === "number" && !Number.isFinite(value)))
+      throw new DispatchError("unsupported-content");
+    if (value && typeof value === "object")
+      for (const child of Object.values(value)) visit(child,depth+1);
+  }
+  visit(body,0);
+}
+
 // Preflight the entire plan, then spend one slot before each attempt.
-export function authorisePlan(fixture:Fixture, target:string, requests:ApiRequest[], permit:Permit) {
-  const {allowed} = requirePolicy(fixture);
+export function authorisePlan(fixture:Fixture, target:string, requests:ApiRequest[], permit:Permit, note:Note) {
+  const {allowed,gate} = requirePolicy(fixture);
   const plan = structuredClone(requests.map(r => requestSchema.parse(r)));
   if (target !== fixture.origin || permit?.target !== target || permit.count !== plan.length ||
       !plan.length || plan.length > 2 || (plan.length === 2 && (plan[0].method !== "POST" || plan[1].method !== "GET")) ||
       plan.some(r => !allowed.has(r.method+" "+r.path) || (r.method === "POST" && permit.allowPost !== true)))
     throw new Error("Unauthorised API plan. Review the fixture, paths, count and POST permission.");
+  const deadline = AbortSignal.timeout(30000);
   let index = 0;
   return async (variables:ReadonlyMap<string,JsonValue>, signal?:AbortSignal, basic?:ResolveBasic) => {
     const request = plan[index++];
-    if (!request) invalid();
+    if (!request) throw new DispatchError("budget");
     try {
       const wire = encode(request,variables,basic);
-      const {port} = requirePolicy(fixture);
-      return await transfer("127.0.0.1",port,wire,65536,request.timeoutMs ?? 5000,signal);
+      const abort = signal ? AbortSignal.any([deadline,signal]) : deadline;
+      const response = await gate.schedule(abort,note,sent => {
+        let port:number;
+        try { port = requirePolicy(fixture).port; }
+        catch { throw new DispatchError("scope"); }
+        const timeout = Math.min(request.timeoutMs ?? 15000,gate.settings.timeoutMs);
+        return transfer("127.0.0.1",port,wire,65536,timeout,abort,undefined,sent);
+      });
+      checkContent(response);
+      return response;
     } catch (error) {
+      if (deadline.aborted && !signal?.aborted) throw new DispatchError("deadline");
       if (error instanceof DispatchError) throw error;
       invalid();
     }

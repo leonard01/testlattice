@@ -3,6 +3,7 @@ import {link, lstat, mkdir, readFile, readdir, unlink} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {sensitiveKey} from "./spec-model.js";
 import {z,type ZodType} from "zod";
+import {auditRecord,profileRecord,profile,type Audit,type Configuration} from "./policy.js";
 import {safeEvidence} from "./redaction.js";
 import {replaceDiscoveryJSON} from "../discovery-local-json.js";
 import {
@@ -252,11 +253,31 @@ export function createApiStore(root: string) {
     return {...snapshot,run,coverage};
   }
 
-  async function identifiers(kind:"approval" | "run") {
+  async function saveProfile(scope:string,options:Partial<Configuration>) {
+    const data = parse(profileRecord,{id:randomUUID(),scope,settings:profile(options)});
+    await publish("profile-"+data.id+".json",data);
+    return data;
+  }
+  async function openProfile(id:string) {
+    const record = await read("profile-"+key(id)+".json",profileRecord);
+    if (record.id !== id) throw invalid();
+    return record;
+  }
+  async function recordAudit(input:Audit) {
+    const data = parse(auditRecord,input);
+    await publish("audit-"+data.id+".json",data);
+  }
+  async function audit(id:string) {
+    const record = await read("audit-"+key(id)+".json",auditRecord);
+    if (record.id !== id) throw invalid();
+    return record;
+  }
+  async function identifiers(kind:"approval" | "run" | "audit" | "profile") {
     const prefix = kind + "-";
     return (await files()).filter(f => f.startsWith(prefix) && f.endsWith(".json"))
       .map(f => key(f.slice(prefix.length,-5)));
   }
   return {list,open,original,save,appendGeneration,approve,approved,recordRun,history,
+    saveProfile,openProfile,recordAudit,audit,listAudits:() => identifiers("audit"),listProfiles:() => identifiers("profile"),
     listApprovals:() => identifiers("approval"), listRuns:() => identifiers("run")};
 }

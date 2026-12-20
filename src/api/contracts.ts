@@ -1,3 +1,4 @@
+import {errors} from "./policy.js";
 import { z } from "zod";
 import {catalogue, sensitiveKey, statusSelector} from "./spec-model.js";
 
@@ -199,7 +200,7 @@ const outcome = z.enum(["passed","assertion-failed","unverified","safety-blocked
 const stepEvidence = z.object({
   stepId:apiId, durationMs:count, statusCode:status.optional(), responseBytes:count.optional(),
   response:z.object({headers:z.record(z.string().max(4096)), bodyText:z.string().max(131072)}).strict().optional(),
-  error:z.enum(["timeout","response-limit","redirect","transport","capture","invalid-request","cancelled"]).optional(),
+  error:z.union([errors,z.literal("capture")]).optional(),
   assertions:z.array(z.object({assertionId:apiId, passed:z.boolean(),
     outcome:z.enum(["passed","failed","unverified"]).optional(), reason:z.string().max(512).optional(),
     selector:statusSelector.optional(),

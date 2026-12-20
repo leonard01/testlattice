@@ -3,12 +3,16 @@ import {sensitiveKey} from "./spec-model.js";
 import type {ApiExecutionEvidence} from "./contracts.js";
 
 export const hidden = "[redacted]";
-export function protect(value:unknown,depth=0):unknown {
+export function privateField(name:string,extra:string[]=[]) {
+  return sensitiveKey(name) || name.split("/").some(token =>
+    extra.some(key => token.toLowerCase() === key.toLowerCase()));
+}
+export function protect(value:unknown,depth=0,extra:string[]=[]):unknown {
   if (depth > 24) return hidden;
   if (typeof value === "string" && (sensitiveKey(value) || /\b(basic|bearer)\s+|https?:\/\/[^/]*@/i.test(value))) return hidden;
-  if (Array.isArray(value)) return value.map(v => protect(v,depth+1));
+  if (Array.isArray(value)) return value.map(v => protect(v,depth+1,extra));
   if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([k,v]) => [k,sensitiveKey(k) ? hidden : protect(v,depth+1)]));
+    return Object.fromEntries(Object.entries(value).map(([k,v]) => [k,privateField(k,extra) ? hidden : protect(v,depth+1,extra)]));
   return value;
 }
 function safeText(text:string):boolean {
