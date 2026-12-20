@@ -43,11 +43,17 @@ function checkEvidence(run: ApiRun, selected: ApiTest[]) {
   for (const result of run.results) {
     const test = byId.get(result.testId);
     if (!test || result.steps.length > test.chain.length) throw invalid();
-    if (["blocked","skipped"].includes(result.outcome) && result.steps.length) throw invalid();
+    if (result.outcome === "skipped" && result.steps.length) throw invalid();
+    if (result.outcome === "blocked" && result.steps.length &&
+        (result.steps.length >= test.chain.length || !result.steps.at(-1)?.error)) throw invalid();
+    if (result.blockedStepId && (test.chain.length !== 2 || result.steps.length !== 1 ||
+        result.blockedStepId !== test.chain[1].id || (!result.steps[0].error &&
+        !result.steps[0].assertions.some(a => !a.passed)))) throw invalid();
     let failed = false;
     for (const [i,step] of result.steps.entries()) {
       const planned = test.chain[i];
       if (step.stepId !== planned.id || failed) throw invalid();
+      if (step.error && (i < result.steps.length-1 || result.outcome === "passed")) throw invalid();
       const checks = new Set(planned.assertions.map(a => a.id));
       if (!unique(step.assertions.map(a => a.assertionId)) ||
           step.assertions.some(a => !checks.has(a.assertionId))) throw invalid();

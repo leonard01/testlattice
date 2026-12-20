@@ -1,0 +1,228 @@
+import {parentPort,workerData} from "node:worker_threads";
+import {parseDocument} from "yaml";
+import {RE2JS} from "re2js";
+import {catalogue, sensitiveKey, type Catalogue, type Operation, type Shape} from "./spec-model.js";
+
+type Dict = Record<string,unknown>;
+function fail(message:string):never { throw new Error(message); }
+function object(v:unknown): v is Dict { return v !== null && typeof v === "object" && !Array.isArray(v); }
+function map(v:unknown):Dict {
+  return object(v) ? v : fail("Expected a mapping in the specification.");
+}
+function entries(v:unknown) { return Object.entries(v === undefined ? {} : map(v)); }
+function array(v:unknown):unknown[] {
+  return v === undefined ? [] : Array.isArray(v) ? v : fail("Expected a parameter or server list.");
+}
+function string(v:unknown) {
+  return typeof v === "string" && v.trim() ? v : fail("Expected a nonempty name, path or URL.");
+}
+function parseSource(text:string, json:boolean):Dict {
+  if (json || text.trimStart().startsWith("{")) {
+    try { JSON.parse(text); } catch { fail("Malformed JSON. Check quotes, braces and commas."); }
+  }
+  const doc = parseDocument(text,{schema:"core",strict:true,uniqueKeys:true,stringKeys:true});
+  if (doc.errors.length || doc.warnings.length) fail("Invalid YAML or JSON. Check duplicate keys, indentation and tags.");
+  let root;
+  try { root = doc.toJS({maxAliasCount:0}); } catch { fail("YAML aliases are disabled."); }
+  let nodes = 0;
+  function inspect(v:unknown, depth:number) {
+    if (depth > 48 || ++nodes > 50000) fail("Specification nesting or node limit exceeded.");
+    if (Array.isArray(v)) for (const item of v) inspect(item,depth+1);
+    else if (object(v)) for (const [key,item] of Object.entries(v)) {
+      if (["__proto__","constructor","prototype"].includes(key)) fail("Unsupported mapping key.");
+      inspect(item,depth+1);
+    }
+  }
+  inspect(root,0);
+  return map(root);
+}
+
+function extract(root:Dict):Catalogue {
+  const v2 = root.swagger === "2.0";
+  if (v2 ? root.openapi !== undefined : root.swagger !== undefined ||
+      typeof root.openapi !== "string" || !/^3\.0\.\d+$/.test(root.openapi)) {
+    fail("Choose a Swagger 2.0 or OpenAPI 3.0.x document.");
+  }
+  const info = map(root.info);
+  const title = string(info.title), version = string(info.version);
+  const warnings = new Set<string>();
+  function warn(message:string) {
+    warnings.add(message.slice(0,1024));
+    if (warnings.size > 1000) fail("Too many unsupported features. Reduce the specification.");
+  }
+  let expansions = 0;
+  function resolve(v:unknown, at:string, depth=0):Dict | undefined {
+    if (++expansions > 15000 || depth > 24) fail("Reference expansion limit exceeded.");
+    const obj = map(v);
+    if (!Object.hasOwn(obj,"$ref")) return obj;
+    const ref = string(obj.$ref);
+    if (Object.keys(obj).length > 1) warn(at + " · reference siblings ignored");
+    if (!ref.startsWith("#/")) { warn(at + " · external reference disabled"); return; }
+    let target:unknown = root;
+    for (const part of ref.slice(2).split("/")) {
+      const key = part.replaceAll("~1","/").replaceAll("~0","~");
+      if (!object(target) || !Object.hasOwn(target,key)) { warn(at+" · unresolved reference"); return; }
+      target = target[key];
+    }
+    if (depth === 16) { warn(at+" · cyclic or excessively chained reference"); return; }
+    return resolve(target,at,depth+1);
+  }
+  const annotations = new Set(["description","title","example","default","deprecated","readOnly","writeOnly",
+    "xml","externalDocs"]);
+  const keywords = new Set(["type","enum","nullable","format","minimum","maximum","exclusiveMinimum",
+    "exclusiveMaximum","minLength","maxLength","pattern","minItems","maxItems","additionalProperties"]);
+  function schema(input:unknown, at:string, depth=0):Shape {
+    if (input === undefined) { warn(at+" · missing schema"); return {unsupported:["missing schema"]}; }
+    if (depth > 16) { warn(at+" · recursive or deeply nested schema"); return {unsupported:["depth"]}; }
+    const data = resolve(input,at);
+    if (!data) return {unsupported:["unresolved reference"]};
+    const result:Shape = {};
+    const unsupported = (key:string) => {
+      (result.unsupported ??= []).push(key);
+      warn(at+" · unsupported "+key);
+    };
+    for (const [key,value] of Object.entries(data)) {
+      if (annotations.has(key)) {
+        if (key === "readOnly" || key === "writeOnly") warn(at+" · "+key+" annotation only");
+        continue;
+      }
+      if (key === "properties") {
+        result.properties = {};
+        for (const [k,s] of entries(value)) {
+          if (sensitiveKey(k)) { unsupported("sensitive property"); continue; }
+          result.properties[k] = schema(s,at+"/"+k,depth+1);
+        }
+      } else if (key === "items") result.items = schema(value,at+"/items",depth+1);
+      else if (key === "required") {
+        result.required = array(value).map(string);
+        if (new Set(result.required).size !== result.required.length) fail("Duplicate required field.");
+      } else if (key === "pattern") {
+        if (string(value).length > 256) { unsupported(key); continue; }
+        try { RE2JS.compile(string(value)); result.pattern = string(value); } catch { unsupported(key); }
+      } else if (key === "format") {
+        result.format = string(value);
+        if (!["int32","int64","float","double","date","date-time","uuid","email"].includes(result.format)) unsupported(key);
+      } else if (key === "additionalProperties" && object(value)) unsupported(key);
+      else if (key === "enum" && Array.isArray(value) && value.some(x => object(x) || Array.isArray(x))) unsupported(key);
+      else if (keywords.has(key)) Object.assign(result,{[key]:value});
+      else unsupported(key);
+    }
+    if (result.type === "array" && !result.items) unsupported("array without items");
+    if (!result.type && !result.properties && !result.enum) warn(at+" · incomplete schema");
+    if ((result.minimum ?? -Infinity) > (result.maximum ?? Infinity) ||
+        (result.minLength ?? 0) > (result.maxLength ?? Infinity) ||
+        (result.minItems ?? 0) > (result.maxItems ?? Infinity) || result.enum?.length === 0)
+      fail("Invalid schema bounds or empty enumeration.");
+    return result;
+  }
+
+  const bases:string[] = [];
+  function addBase(raw:string) {
+    if (!/^https?:\/\//i.test(raw)) { warn("Relative or templated server needs an explicit base URL"); return; }
+    if (/[{}]/.test(raw)) { warn("Server variables require a base URL override"); return; }
+    let url;
+    try { url = new URL(raw); } catch { fail("Invalid server URL."); }
+    if (url.username || url.password || /[?#\\\s]/.test(raw)) fail("Remove credentials, query strings and fragments from server URLs.");
+    bases.push(url.href.replace(/\/$/,""));
+  }
+  for (const key of ["consumes","produces","externalDocs"]) {
+    if (root[key]) warn("Review document-level "+key+" separately");
+  }
+  if (v2 && root.host) {
+    for (const scheme of root.schemes === undefined ? ["https"] : array(root.schemes)) {
+      addBase(string(scheme)+"://"+string(root.host)+(root.basePath === undefined ? "" : string(root.basePath)));
+    }
+    if (root.schemes === undefined) warn("No scheme documented. Confirm the suggested HTTPS base.");
+  } else if (!v2) for (const server of array(root.servers)) addBase(string(map(server).url));
+  if (!bases.length) warn("Set a base URL before building requests.");
+  if (root.security || map(root.components ?? {}).securitySchemes || root.securityDefinitions)
+    warn("Security definitions require explicit credential configuration.");
+  function content(owner:Dict, at:string) {
+    if (!owner.content) return;
+    const media = map(owner.content);
+    for (const type of Object.keys(media)) if (type !== "application/json") warn(at+" · unsupported media "+type);
+    return media["application/json"] ? schema(map(media["application/json"]).schema,at) : undefined;
+  }
+  const operations:Operation[] = [];
+  for (const [path,raw] of entries(map(root.paths))) {
+    if (path.startsWith("x-")) { warn("Path extension ignored"); continue; }
+    if (!/^\/(?!\/)[^?#\\\s]*$/.test(path)) fail("Operation paths must start with a single slash.");
+    const item = resolve(raw,path);
+    if (!item) continue;
+    for (const [key,definition] of Object.entries(item)) {
+      if (["parameters","summary","description"].includes(key)) continue;
+      if (!["get","post","put","patch","head","delete","options","trace"].includes(key)) {
+        warn(path+" · unsupported path feature "+key); continue;
+      }
+      if (operations.length >= 1000) fail("Operation limit exceeded.");
+      const op = map(definition), method = key.toUpperCase(), label = method+" "+path;
+      const supported = method === "GET" || method === "POST";
+      if (!supported) warn(label+" · unsupported method");
+      const out:Operation = {key:label,method,path,supported,selected:supported,parameters:[],responses:{}};
+      if (op.operationId !== undefined) out.operationId = string(op.operationId);
+      for (const feature of ["security","callbacks","servers","consumes","produces"]) {
+        if (op[feature] !== undefined) warn(label+" · review "+feature+" separately");
+      }
+      for (const rawParameter of [...array(item.parameters),...array(op.parameters)]) {
+        const p = resolve(rawParameter,label+" parameter");
+        if (!p) continue;
+        const location = string(p.in), name = string(p.name);
+        if (p.required !== undefined && typeof p.required !== "boolean") fail("Parameter required must be boolean.");
+        if (location === "body" && v2) {
+          out.body = {required:p.required === true,schema:schema(p.schema,label+" body")}; continue;
+        }
+        if (location !== "query" && location !== "path" && location !== "header") {
+          warn(label+" · unsupported parameter location "+location); continue;
+        }
+        if (sensitiveKey(name)) { warn(label+" · protected parameter requires manual review"); continue; }
+        if (location === "path" && p.required !== true) fail("Path parameters must be required.");
+        const {name:_n,in:_i,required:_r,description:_d,...rest} = p;
+        if (!v2) for (const extra of Object.keys(rest)) {
+          if (!["schema","example","examples"].includes(extra)) warn(label+" · unsupported parameter feature "+extra);
+        }
+        const param = {in:location as "path"|"query"|"header",name,required:p.required === true,
+          schema:schema(v2 ? rest : p.schema,label+" "+name)};
+        out.parameters = out.parameters.filter(x => x.in !== location || x.name !== name);
+        if (param.schema.type === "array" || param.schema.type === "object")
+          warn(label+" · complex parameter needs manual serialisation");
+        out.parameters.push(param);
+      }
+      if (!v2 && op.requestBody !== undefined) {
+        const body = resolve(op.requestBody,label+" body");
+        if (body) {
+          if (body.required !== undefined && typeof body.required !== "boolean") fail("Body required must be boolean.");
+          const bodyShape = content(body,label+" body");
+          if (bodyShape) out.body = {required:body.required === true,schema:bodyShape};
+          else warn(label+" · no supported JSON body schema");
+        }
+      }
+      if (out.method === "GET" && out.body) warn(label+" · GET bodies are not dispatched");
+      for (const [code,response] of entries(map(op.responses))) {
+        if (!/^(?:[1-5]\d\d|default|[1-5]XX)$/.test(code)) fail("Invalid documented response code.");
+        const at = label+" "+code, definition = resolve(response,at);
+        const body = !definition ? undefined : v2
+          ? (definition.schema !== undefined ? schema(definition.schema,at) : undefined) : content(definition,at);
+        if (definition && typeof definition.description !== "string") fail("Document each response with a description.");
+        if (definition?.headers || definition?.links) warn(at+" · response headers or links require review");
+        out.responses[code] = body ? {schema:body} : {};
+      }
+      if (!Object.keys(out.responses).length) fail("An operation needs documented responses.");
+      operations.push(out);
+    }
+  }
+  if (!operations.length && !warnings.size) fail("No operations found under paths.");
+  const parsed = catalogue.safeParse({version,title,bases,operations,warnings:[...warnings]});
+  if (!parsed.success) fail("Invalid or unsupported field at "+parsed.error.issues[0].path.join(".").slice(0,200));
+  if (Buffer.byteLength(JSON.stringify(parsed.data)) > 4*1024*1024) fail("Expanded catalogue exceeds 4 MiB.");
+  return parsed.data;
+}
+
+if (parentPort) {
+  try {
+    const root = parseSource(workerData.text,workerData.json);
+    parentPort.postMessage({catalogue:extract(root),dialect:root.swagger ? "swagger-2.0" : "openapi-3.0"});
+  } catch (error) {
+    parentPort.postMessage({error:error instanceof Error && error.constructor === Error
+      ? error.message.slice(0,256) : "Invalid specification. Check the document structure and size."});
+  }
+}

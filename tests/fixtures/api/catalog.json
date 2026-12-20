@@ -1,0 +1,79 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Catalog",
+    "version": "2.4"
+  },
+  "host": "catalog.example.invalid",
+  "basePath": "/v2",
+  "schemes": [
+    "https",
+    "http"
+  ],
+  "paths": {
+    "/search": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "min",
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 19
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matches",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Row"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rows": {
+      "post": {
+        "parameters": [
+          {
+            "in": "body",
+            "name": "row",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/Row"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created"
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "Row": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    }
+  }
+}

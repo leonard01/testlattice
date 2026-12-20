@@ -1,4 +1,5 @@
 import { z } from "zod";
+import {catalogue, sensitiveKey} from "./spec-model.js";
 
 // Storage contracts only. A valid address or approved test never authorises I/O.
 export const apiId = z.string().uuid().regex(/^[a-f0-9-]{36}$/);
@@ -7,8 +8,7 @@ const unsafeText = /\b(?:basic|bearer)\s+\S+|-----BEGIN .*PRIVATE KEY-----|https
 const name = z.string().min(1).max(160).regex(/^[^\x00-\x1f]+$/).refine(s => !unsafeText.test(s));
 const count = z.number().int().nonnegative().safe();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const secretName = /authorization|cookie|password|passwd|passphrase|apikey|secret|token|privatekey|credential|sessionid/i;
-const field = name.refine(s => !secretName.test(s.replace(/[^a-z0-9]/gi, "")));
+const field = name.refine(s => !sensitiveKey(s));
 const literal = z.string().max(8192).refine(s => !unsafeText.test(s));
 const scalar = z.union([literal, z.number().finite(), z.boolean(), z.null()]);
 type Scalar = z.infer<typeof scalar>;
@@ -42,12 +42,18 @@ const parameter = z.object({
   in: z.enum(["path","query","header"]), name: field,
   value: z.union([scalar, z.object({captureId: apiId}).strict()]),
 }).strict();
-const request = z.object({
+export const requestSchema = z.object({
   id: apiId, name, method, path, parameters: z.array(parameter).max(256),
+  operation:z.object({specificationId:apiId,key:z.string().max(2048)}).strict().optional(),
   body: example.optional(),
+  malformedJson: literal.refine(value => {
+    if (/password|authorization|cookie|secret|api.?key|token|credential|\\u/i.test(value)) return false;
+    try { JSON.parse(value); return false; } catch { return true; }
+  }).optional(),
+  timeoutMs:z.number().int().min(25).max(15000).optional(),
   auth: z.object({kind: z.literal("basic"), credentialId: apiId, revision}).strict().optional(),
 }).strict();
-export type ApiRequest = z.infer<typeof request>;
+export type ApiRequest = z.infer<typeof requestSchema>;
 
 const status = z.number().int().min(100).max(599);
 const pointer = z.string().max(1024).regex(/^(\/([^~/]|~[01])*)*$/);
@@ -59,12 +65,16 @@ const check = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("exists"), pointer, expected:z.boolean()}).strict(),
   z.object({kind:z.literal("type"), pointer, expected:valueType}).strict(),
   z.object({kind:z.literal("number"), pointer, op:comparison, expected:z.number().finite()}).strict(),
+  z.object({kind:z.literal("number-range"), pointer, min:z.number().finite(), max:z.number().finite()}).strict(),
   z.object({kind:z.literal("length"), pointer, op:comparison, expected:count}).strict(),
-  z.object({kind:z.literal("header"), name:field, expected:literal}).strict(),
-  z.object({kind:z.literal("schema"), specificationId:apiId, pointer}).strict(),
+  z.object({kind:z.literal("header"), name:field, op:z.enum(["eq","contains"]).optional(), expected:literal}).strict(),
+  z.object({kind:z.literal("header-exists"), name:field, expected:z.boolean()}).strict(),
+  z.object({kind:z.literal("schema"), specificationId:apiId, pointer,
+    operationKey:name.optional(), responseCode:z.string().regex(/^(?:[1-5]\d\d|default)$/).optional()}).strict(),
   z.object({kind:z.literal("response-time"), maximumMs:revision}).strict(),
 ]);
 const assertion = z.object({
+  suggestedFrom:z.enum(["observed","inferred","documented"]).optional(),
   id: apiId, origin: z.enum(["documented","human-confirmed","inferred","observed"]), check,
 }).strict();
 export type ApiAssertion = z.infer<typeof assertion>;
@@ -80,6 +90,7 @@ const configuration = z.object({
 }).strict();
 export type GenerationConfiguration = z.infer<typeof configuration>;
 const specification = z.object({
+  catalogue:catalogue.optional(),
   id:apiId, revision, digest, dialect:z.enum(["swagger-2.0","openapi-3.0"]),
   source:z.discriminatedUnion("kind", [
     z.object({kind:z.literal("file"), name:name.refine(s => !/[/\\:]/.test(s))}).strict(),
@@ -108,7 +119,7 @@ export function unique(ids: string[]) {
 const workspace = z.object({
   id:apiId, name, baseUrl:address,
   specifications:z.array(specification).max(256), configurations:z.array(configuration).max(256),
-  requests:z.array(request).max(20000), suites:z.array(suite).max(256),
+  requests:z.array(requestSchema).max(20000), suites:z.array(suite).max(256),
 }).strict();
 export type ApiWorkspace = z.infer<typeof workspace>;
 
@@ -118,6 +129,13 @@ function validReferences(w: ApiWorkspace) {
   const requests = new Map(w.requests.map(r => [r.id,r]));
   if (specs.size !== w.specifications.length || configs.size !== w.configurations.length ||
       requests.size !== w.requests.length || !unique(w.suites.map(s => s.id))) return false;
+  if (w.requests.some(r => r.body !== undefined && r.malformedJson !== undefined)) return false;
+  for (const r of w.requests) {
+    if (!r.operation) continue;
+    const spec = w.specifications.find(s => s.id === r.operation!.specificationId);
+    if (r.operation.key !== r.method+" "+r.path ||
+        !spec?.catalogue?.operations.some(op => op.key === r.operation!.key && op.supported)) return false;
+  }
   const tests = new Set<string>();
   for (const suite of w.suites) for (const t of suite.tests) {
     if (tests.has(t.id) || !unique(t.chain.map(s => s.id))) return false;
@@ -139,7 +157,7 @@ function validReferences(w: ApiWorkspace) {
       }
       for (const {check} of s.assertions) {
         if (check.kind === "schema" && !specs.has(check.specificationId)) return false;
-        if (check.kind === "status-range" && check.min > check.max) return false;
+        if ((check.kind === "status-range" || check.kind === "number-range") && check.min > check.max) return false;
       }
     }
   }
@@ -159,7 +177,7 @@ export const approvalRecord = z.object({
 }).strict();
 export type ApiApproval = z.infer<typeof approvalRecord>;
 
-// Transient values never enter the serialised evidence. A future transport
+// Transient values never enter the serialised evidence. The transport
 // supplies a fresh context per test, including when a suite is rerun.
 export interface ApiRunContext {
   runId:string;
@@ -176,14 +194,18 @@ export interface ApiResponse {
 const outcome = z.enum(["passed","assertion-failed","execution-error","blocked","skipped","cancelled"]);
 const stepEvidence = z.object({
   stepId:apiId, durationMs:count, statusCode:status.optional(), responseBytes:count.optional(),
-  assertions:z.array(z.object({assertionId:apiId, passed:z.boolean()}).strict()).max(128),
+  response:z.object({headers:z.record(z.string().max(4096)), bodyText:z.string().max(131072)}).strict().optional(),
+  error:z.enum(["timeout","response-limit","redirect","transport","capture","invalid-request","cancelled"]).optional(),
+  assertions:z.array(z.object({assertionId:apiId, passed:z.boolean(),
+    expected:z.string().max(512).optional(),actual:z.string().max(512).optional(),
+  }).strict()).max(128),
 }).strict();
 export type ApiExecutionEvidence = z.infer<typeof stepEvidence>;
 export const runRecord = z.object({
   schemaVersion:z.literal(1), kind:z.literal("api-run"), id:apiId, approvalId:apiId,
   startedAt:z.string().datetime(), durationMs:count,
   results:z.array(z.object({
-    testId:apiId, outcome, steps:z.array(stepEvidence).max(2),
+    testId:apiId, outcome, blockedStepId:apiId.optional(), steps:z.array(stepEvidence).max(2),
   }).strict()).min(1).max(5000),
 }).strict();
 export type ApiRun = z.infer<typeof runRecord>;

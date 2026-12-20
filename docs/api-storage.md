@@ -1,6 +1,6 @@
 # API definitions and local history
 
-The first API development increment is a TypeScript library. It adds no browser page, HTTP route, importer, generator, credential resolver or traffic. The [graphical testing workflow](manual-testing/graphical-library.md) remains available. No API feature is part of the v0.4.0 release.
+The experimental TypeScript library now supports [specification import and controlled fixture requests](manual-testing/api-import-and-requests.md). It adds no browser page, public HTTP route or generator. The [graphical testing workflow](manual-testing/graphical-library.md) remains available. No API feature is part of the v0.4.0 release.
 
 ## What gets saved
 
@@ -15,7 +15,7 @@ The first API development increment is a TypeScript library. It adds no browser 
 | `listApprovals()`, `approved(id)` | Resolve the original definitions. Only the returned selection is approved. Approval gives no permission to contact a target. |
 | `recordRun(result)`, `listRuns()`, `history(id)` | Store a terminal result once. Reopen the pinned definitions and recorded observations, even after later edits. The caller must supply one verdict for each selected test. |
 
-A workspace pins specification identity, source metadata and digest, generation settings and seed, requests, suites and per-test provenance. The specification document itself belongs to the later import increment. The current chain contract permits one step or a POST followed by a GET. Capture references may only refer to earlier steps in the same test. Raw responses, resolved secrets and captured values belong to the transient context. Evidence retains approved IDs, status codes, timings, sizes and assertion outcomes. Coverage rows distinguish a planned step from a recorded status. They do not calculate coverage percentages.
+A workspace pins specification identity, source metadata and digest, generation settings and seed, requests, suites and per-test provenance. Imports retain a normalised catalogue, warnings, revision and source digest. Original files remain with the caller. The current chain contract permits one step or a POST followed by a GET. Capture references may only refer to earlier steps in the same test. Raw responses, resolved secrets and captured values belong to the transient context. Evidence retains approved IDs, status codes, timings, sizes and assertion outcomes. Fixture runs also retain redacted response data, expected and actual values, typed errors and the dependent step ID when blocked. Coverage rows distinguish a planned step from a recorded status. They do not calculate coverage percentages.
 
 ## Persistence and limits
 
@@ -25,4 +25,4 @@ Use synthetic values only. Basic authentication is represented by a credential I
 
 ## Contract checks
 
-See the [storage checklist](manual-testing/api-storage.md) and [automated examples](../tests/unit/api-storage.test.mjs). The examples supply synthetic terminal outcomes directly. A future runner must independently authorise targets, execute requests, evaluate assertions and redact evidence. The storage checks establish structural consistency only.
+See the [storage checklist](manual-testing/api-storage.md) and [automated examples](../tests/unit/api-storage.test.mjs). The examples supply synthetic terminal outcomes directly. The [fixture integration tests](../tests/unit/api-execution.test.mjs) check target authorisation, HTTP calls, assertions, persisted outcomes and redaction. The storage checks establish structural consistency only.
