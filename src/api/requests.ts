@@ -3,7 +3,7 @@ import {randomUUID} from "node:crypto";
 import {requestSchema, type ApiRequest, type ApiTest, type JsonValue, type SpecificationRevision} from "./contracts.js";
 import {sensitiveKey, type Shape} from "./spec-model.js";
 
-function representative(s:Shape, budget:{left:number}):JsonValue {
+export function representative(s:Shape, budget:{left:number}):JsonValue {
   if (--budget.left < 0) throw new Error("Populate this large schema manually.");
   if (s.type === "integer" || s.type === "number") return sampleNumber(s);
   if (s.enum?.length) return s.enum[0];

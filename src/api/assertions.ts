@@ -65,6 +65,13 @@ function matches(value:unknown,s:Shape, budget:{left:number;unknown:Set<string>}
   return !s.properties;
 }
 
+// Use the same supported constraints for response checks and offline samples.
+export function checkShape(value:unknown,schema:Shape) {
+  const budget = {left:20000,unknown:new Set<string>()};
+  if (!matches(value,schema,budget)) return "invalid";
+  return budget.unknown.size ? "unknown" : "valid";
+}
+
 export function decode(response:ApiResponse) {
   const text = Buffer.from(response.body).toString("utf8");
   if (!text.length) return missing;

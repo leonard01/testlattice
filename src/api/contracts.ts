@@ -85,8 +85,8 @@ const capture = z.object({id:apiId, pointer, type:valueType}).strict();
 const step = z.object({
   id:apiId, requestId:apiId, captures:z.array(capture).max(32), assertions:z.array(assertion).max(128),
 }).strict();
-const technique = z.enum(["happy","negative","happy-variance","negative-variance","boundary","status","focused-negative"]);
-const configuration = z.object({
+export const technique = z.enum(["happy","negative","happy-variance","negative-variance","boundary","status","focused-negative"]);
+export const configuration = z.object({
   id:apiId, name, seed:count, limit:revision.max(5000),
   techniques:z.union([z.literal("complete"),z.array(technique).nonempty().max(7)]),
   variance:z.enum(["low","medium","high"]), combinations:z.enum(["representative","pairwise","exhaustive"]),
@@ -106,6 +106,8 @@ export type SpecificationRevision = z.infer<typeof specification>;
 const provenance = z.object({
   specificationId:apiId, configurationId:apiId, generatorVersion:name,
   operation: z.object({method, path}).strict(),
+  rationale:name.optional(),
+  oracle:z.enum(["documented","review"]).optional(),
   variations:z.array(z.object({technique, field:field.optional(), constraint:name.optional()}).strict()).min(1).max(256),
 }).strict();
 export type GenerationProvenance = z.infer<typeof provenance>;
@@ -115,7 +117,14 @@ const test = z.object({
 }).strict();
 export type ApiTest = z.infer<typeof test>;
 export type ApiChain = ApiTest["chain"];
-const suite = z.object({id:apiId, name, tests:z.array(test).max(5000)}).strict();
+const generation = z.object({
+  specificationId:apiId, specificationRevision:revision, sourceDigest:digest,
+  generatorVersion:name, configuration, inputDigest:digest,
+  selected:z.array(z.string().max(2048)).max(1000),
+  considered:count, duplicates:count, review:count, truncated:z.boolean(),
+  distribution:z.record(technique,count), gaps:z.array(z.string().max(512)).max(512),
+}).strict();
+const suite = z.object({id:apiId, name, tests:z.array(test).max(5000), generation:generation.optional()}).strict();
 export type ApiSuite = z.infer<typeof suite>;
 
 export function unique(ids: string[]) {

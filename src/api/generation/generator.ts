@@ -1,0 +1,194 @@
+import {requestSchema,type ApiRequest,type ApiSuite,type ApiTest,type ApiAssertion,
+  type GenerationConfiguration,type GenerationProvenance,type SpecificationRevision} from "../contracts.js";
+import type {Operation,Shape} from "../spec-model.js";
+import type {createApiStore} from "../store.js";
+import {canonical,digest,generatorVersion,selection,stableId,type Technique} from "./config.js";
+import {applyEdits,strategies,type Edit} from "./strategies.js";
+import {describe,variations,type Problem} from "./values.js";
+
+type Summary = NonNullable<ApiSuite["generation"]>;
+type Check = ApiAssertion["check"];
+type Candidate = {request:ApiRequest; edits:Edit[]; strategy:Technique; uncertain:boolean};
+const width = {low:1,medium:3,high:6};
+
+function incomplete(s:Shape):boolean {
+  return !!s.unsupported?.length || (!s.type && !s.enum && !s.properties) ||
+    !!(s.items && incomplete(s.items)) || Object.values(s.properties ?? {}).some(incomplete);
+}
+
+// A list of possible error responses is not a mapping from a mutation to
+// one specific response. Leave those expectations for explicit review.
+export function oracle(op:Operation,specificationId:string,invalid:boolean,uncertain:boolean) {
+  const checks:Check[] = [];
+  const success = Object.keys(op.responses).filter(code => code.startsWith("2"));
+  if (invalid) return {checks,review:true,rationale:"Violates a request constraint. No documented mapping to a specific error response."};
+  if (uncertain) return {checks,review:true,rationale:"Input constraints require review before choosing an expectation."};
+  if (success.length !== 1) return {checks,review:true,rationale:"No unique documented success selector. Confirm the expected response."};
+  const responseCode = success[0];
+  const reference = {specificationId,operationKey:op.key,responseCode};
+  checks.push(responseCode.endsWith("XX") ? {kind:"documented-status",...reference} :
+    {kind:"status",op:"eq",expected:Number(responseCode)});
+  const schema = op.responses[responseCode].schema;
+  if (schema) checks.push({kind:"schema",pointer:"",...reference});
+  const review = !!schema && incomplete(schema);
+  return {checks,review,rationale:review ? "Documented response has unsupported constraints. Review before approval." :
+    "Schema-valid input. Check the sole documented success selector"+(schema ? " and response schema." : ".")};
+}
+
+// Values on the wire have string semantics outside the JSON body. Object
+// order, parameter order, header case, IDs and labels carry no test meaning.
+export function semanticKey(request:ApiRequest,checks:Check[]) {
+  const params = request.parameters.map(p => [p.in,p.in === "header" ? p.name.toLowerCase() : p.name,
+    typeof p.value === "object" && p.value !== null ? p.value : String(p.value)]).map(canonical).sort();
+  return canonical([request.method,request.path,params,{body:request.body,raw:request.malformedJson,
+    auth:request.auth,timeout:request.timeoutMs},[...new Set(checks.map(canonical))].sort()]);
+}
+
+function* candidates(op:Operation,index:number,spec:SpecificationRevision,config:GenerationConfiguration,
+  enabled:Technique[],gap:Problem):Generator<Candidate> {
+  let model;
+  try { model = describe(op,spec.id); }
+  catch { gap(op.key+" · no safe representative within supported field and value limits"); return; }
+  const {base,fields} = model;
+  if (!requestSchema.safeParse(base).success || Buffer.byteLength(JSON.stringify(base)) > 65536 ||
+      fields.some(f => f.location === "header" && (!/^(accept|content-type|if-match|if-none-match|x-[a-z0-9-]+)$/i.test(f.name)
+        || /forward|proxy|override|original|rewrite|real-ip|host/i.test(f.name)))) {
+    gap(op.key+" · request outside fixture transport or storage limits");
+    return;
+  }
+  const uncertain = model.uncertain || !!spec.catalogue?.warnings.some(w =>
+    w.startsWith(op.key+" ·") || w.startsWith("Security definitions"));
+  const axes = fields.map(f => variations(f,config.seed,width[config.variance],msg => gap(op.key+" · "+msg)));
+  const streams = enabled.map(strategy => ({strategy,
+    iterator:strategies[strategy]({axes,mode:config.combinations})}));
+  // Stagger the first strategy to share a small cap across techniques.
+  streams.push(...streams.splice(0,index%streams.length));
+  while (streams.length) {
+    const stream = streams.shift()!;
+    const item = stream.iterator.next();
+    if (item.done) continue;
+    streams.push(stream);
+    yield {request:applyEdits(base,item.value),strategy:stream.strategy,edits:item.value,uncertain};
+  }
+}
+
+function tags(strategy:Technique,edits:Edit[]):GenerationProvenance["variations"] {
+  return edits.length ? edits.map(({field,change}) => ({technique:strategy,field:field.label,constraint:change.constraint}))
+    : [{technique:strategy,constraint:"representative input"}];
+}
+
+export function generate(spec:SpecificationRevision,config:GenerationConfiguration) {
+  const start = performance.now();
+  const {enabled} = selection(config);
+  if (!spec.catalogue) throw new Error("Import a catalogue before generation.");
+  const operations = spec.catalogue.operations.filter(o => o.selected && o.supported &&
+    (o.method === "GET" || o.method === "POST")).sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  if (!operations.length) throw new Error("Select at least one supported operation.");
+  const inputDigest = digest([generatorVersion,spec.id,spec.revision,spec.digest,operations,config,spec.catalogue.warnings]);
+  const issues = new Set<string>();
+  function gap(message:string) {
+    if (issues.size < 511) issues.add(message.slice(0,512));
+    else issues.add("Additional gaps omitted. Inspect the source catalogue.");
+  }
+  for (const warning of spec.catalogue.warnings) gap(warning);
+  const summary:Summary = {specificationId:spec.id,specificationRevision:spec.revision,sourceDigest:spec.digest,
+    generatorVersion,configuration:structuredClone(config),inputDigest,selected:operations.map(o => o.key),
+    considered:0,duplicates:0,review:0,truncated:false,distribution:{},gaps:[]};
+  const suite:ApiSuite = {id:stableId(inputDigest,"suite"),name:config.name,tests:[],generation:summary};
+  const requests:ApiRequest[] = [];
+  const seen = new Map<string,ApiTest>();
+  const active = operations.map((op,i) => ({op,stream:candidates(op,i,spec,config,enabled,gap)}));
+  const coverage = new Map<string,Set<Technique>>();
+  let bytes = 0;
+  // Lazily interleave endpoint streams. Never materialise the Cartesian
+  // product. Once full, finish a short pass to retain overlapping tags.
+  const budget = Math.min(60000,Math.max(2000,config.limit*12,operations.length*enabled.length));
+  let remaining = Infinity;
+  while (active.length && summary.considered < budget && remaining > 0) {
+    const turn = active.shift()!;
+    const next = turn.stream.next();
+    if (next.done) continue;
+    active.push(turn);
+    remaining--;
+    summary.considered++;
+    const {op} = turn;
+    const {request,edits,strategy,uncertain} = next.value;
+    const invalid = edits.some(e => e.change.invalid);
+    const {checks,review,rationale} = oracle(op,spec.id,invalid,uncertain);
+    const key = semanticKey(request,checks);
+    const prior = seen.get(key);
+    const variations = tags(strategy,edits);
+    if (prior) {
+      summary.duplicates++;
+      const list = prior.generated!.variations;
+      for (const tag of variations) if (!list.some(t => t.technique === tag.technique &&
+          t.field === tag.field && t.constraint === tag.constraint)) list.push(tag);
+      continue;
+    }
+    if (suite.tests.length >= config.limit) {
+      summary.truncated = true;
+      remaining = Math.min(remaining,active.length*enabled.length);
+      continue;
+    }
+    if (key.length > 65536 || !requestSchema.safeParse(request).success) {
+      gap(op.key+" · variation outside storage limits"); continue;
+    }
+    const id = stableId(inputDigest,key);
+    request.id = stableId(id,"request");
+    const assertions:ApiAssertion[] = checks.map(check => ({id:stableId(id,check),check,origin:"documented"}));
+    const test:ApiTest = {id,name:(op.key+" · "+strategy+" · "+id.slice(0,8)).slice(0,160),
+      reviewRequired:review,chain:[{id:stableId(id,"step"),requestId:request.id,assertions,captures:[]}],
+      generated:{specificationId:spec.id,configurationId:config.id,generatorVersion,
+        operation:{method:request.method,path:op.path},variations,rationale,oracle:review ? "review" : "documented"}};
+    bytes += Buffer.byteLength(JSON.stringify([request,test]));
+    if (bytes > 26*1024*1024) { summary.truncated = true; gap("Generated definitions reached the storage budget."); break; }
+    if (review) summary.review++;
+    suite.tests.push(test);
+    requests.push(request);
+    seen.set(key,test);
+  }
+  if (active.length && summary.considered >= budget) {
+    summary.truncated = true;
+    gap("Candidate exploration limit reached.");
+  }
+  if (summary.truncated && requests.length === config.limit) gap("Additional cases exceed the selected cap.");
+  for (const test of suite.tests) {
+    const {operation,variations} = test.generated!;
+    const key = operation.method+" "+operation.path;
+    const covered = coverage.get(key) ?? new Set<Technique>();
+    for (const technique of new Set(variations.map(v => v.technique))) {
+      summary.distribution[technique] = (summary.distribution[technique] ?? 0)+1;
+      covered.add(technique);
+    }
+    coverage.set(key,covered);
+  }
+  for (const op of operations) {
+    const missing = enabled.filter(k => !coverage.get(op.key)?.has(k));
+    if (missing.length) gap(op.key+" · not represented or inapplicable: "+missing.join(", "));
+  }
+  summary.gaps = [...issues];
+  const report = {...summary,generated:requests.length,covered:coverage.size,
+    elapsedMs:Math.ceil(performance.now()-start)};
+  return {suite,requests,report};
+}
+
+export async function generateSaved(store:ReturnType<typeof createApiStore>,apiId:string,
+  revision:number,specificationId:string,configurationId:string) {
+  const start = performance.now();
+  const {workspace} = await store.open(apiId,revision);
+  const spec = workspace.specifications.find(s => s.id === specificationId);
+  const config = workspace.configurations.find(c => c.id === configurationId);
+  if (!spec || !config) throw new Error("Reopen the pinned specification and configuration.");
+  const batch = generate(spec,config);
+  const prior = workspace.suites.find(s => s.id === batch.suite.id);
+  let savedRevision = revision;
+  if (prior) {
+    const byId = new Map(workspace.requests.map(r => [r.id,r]));
+    if (canonical(prior) !== canonical(batch.suite) ||
+        batch.requests.some(r => canonical(byId.get(r.id)) !== canonical(r)))
+      throw new Error("This batch has been edited. Preserve it and choose another configuration.");
+  } else if (batch.suite.tests.length) {
+    savedRevision = (await store.appendGeneration(apiId,revision,batch.suite,batch.requests)).revision;
+  }
+  return {...batch,revision:savedRevision,reused:!!prior,elapsedMs:Math.ceil(performance.now()-start)};
+}
