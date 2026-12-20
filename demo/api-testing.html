@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>API Testing · TestLattice</title>
+<link rel="stylesheet" href="/api-testing.css">
+<script type="module" src="/api-testing.js"></script>
+</head>
+<body>
+<header><div class="wrap line">
+<a class="brand" href="/" aria-label="TestLattice home"><svg viewBox="0 0 36 36" aria-hidden="true">
+<path d="M18 4 30 11v14l-12 7L6 25V11ZM18 4v28M6 11l24 14M30 11 6 25" fill="none" stroke="currentColor" stroke-width="1.5"/>
+<g fill="currentColor"><circle cx="18" cy="4" r="2.5"/><circle cx="30" cy="11" r="2.5"/><circle cx="30" cy="25" r="2.5"/>
+<circle cx="18" cy="32" r="2.5"/><circle cx="6" cy="25" r="2.5"/><circle cx="6" cy="11" r="2.5"/><circle cx="18" cy="18" r="3"/></g></svg>TestLattice</a>
+<b>API Testing</b><span class="tag">Preview</span>
+<nav class="right"><button data-do="home">APIs</button><button data-do="history">History</button></nav>
+<select id="theme" aria-label="Appearance"><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select>
+</div></header>
+<div class="wrap">
+<nav id="steps" aria-label="API workflow"></nav>
+<div id="notice" role="alert" hidden></div>
+<main id="main" tabindex="-1"></main>
+</div>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div id="busy" role="status" hidden></div>
+</body></html>

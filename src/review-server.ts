@@ -1212,6 +1212,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   await syncPageGroups().catch(error => {
     if (!(error instanceof TestSuiteStoreError || error instanceof DiscoveryElementStoreError)) throw error;
   });
+  let portal:ReturnType<typeof import("./api/workbench.js").workbench>|undefined;
   const reviewServer=createServer((req, res) => {
     if(transferring){json(res,409,{error:"An import is in progress. Retry when it finishes."});return;}
     requests++;
@@ -1220,6 +1221,34 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
       if (path.startsWith("/api/") && !localOrigin(req)) {
         json(res, 403, { error: "Requests must come from this loopback review interface" });
+        return;
+      }
+      if (["/api-testing","/api-testing.js","/api-testing.css","/api/workbench"].includes(path)) {
+        if (!localOrigin(req)) {json(res,403,{error:"Local access only."});return;}
+        if (path === "/api/workbench") {
+          if (req.method !== "POST" || req.headers.origin !== "http://"+req.headers.host ||
+              req.headers["x-testlattice"] !== "workspace") {
+            json(res,403,{error:"Use the local API workspace."});return;
+          }
+          try {
+            const {workbench} = await import("./api/workbench.js");
+            portal ??= workbench(outputDir);
+            const result = await portal.handle(await readJSON(req,2*1024*1024));
+            json(res,200,result ?? {});
+          } catch (e) {
+            const message = e instanceof Error && e.constructor === Error && !("code" in e) ?
+              e.message.slice(0,300) : "Check the submitted fields and saved revision.";
+            json(res,400,{error:message});
+          }
+          return;
+        }
+        if (req.method !== "GET") {json(res,405,{});return;}
+        const ext = path.endsWith(".js") ? "js" : path.endsWith(".css") ? "css" : "html";
+        const data = await readFile(new URL("../demo/api-testing."+ext,import.meta.url));
+        res.writeHead(200,{"Content-Type":(ext==="js"?"text/javascript":"text/"+ext)+"; charset=utf-8",
+          "Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
+          "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
+        res.end(data);
         return;
       }
       if (req.method === "GET" && path === "/") {
@@ -3429,6 +3458,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   reviewServer.on("close",()=>{void guidedDiscovery.close();});
   reviewServer.once("close", () => previews.clear());
   reviewServer.once("close",verification.close);
+  reviewServer.once("close",()=>portal?.close());
   return reviewServer;
 }
 

@@ -42,6 +42,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - run: npx --no-install playwright install --with-deps chromium
+      - name: Walk the controlled API workspace
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]')
+        run: node scripts/demo-api-workspace.mjs
+      - name: Save synthetic API browser evidence
+        if: always() && github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-${{ github.sha }}
+          path: qa-audit/api-workspace/
+          if-no-files-found: error
+          retention-days: 14
       - name: Six core smoke cases
         run: node scripts/qa-smoke.mjs
       - name: Existing editor and persistence compatibility
