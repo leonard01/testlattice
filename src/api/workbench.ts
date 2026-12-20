@@ -8,6 +8,7 @@ import {openSuite} from "./suite.js";
 import {importSpecification,selectEndpoints} from "./import.js";
 import {saveConfiguration,techniques} from "./generation/config.js";
 import {generateSaved} from "./generation/generator.js";
+import {decideSuggestion,type Proposal} from "./assertions.js";
 import {buildRequest,createTest} from "./requests.js";
 import {authoriseFixture,settingsFor,petstoreReadGrant,publicSpecifications,type Fixture} from "./transport.js";
 import {petstoreBase} from "./policy.js";
@@ -58,6 +59,7 @@ export function workbench(root:string) {
   let task:ReturnType<typeof startExecution>|undefined;
   let terminal:{runId?:string;error?:string}|undefined;
   let busy = false;
+  let observed:{requestId:string;suggestions:Proposal[]}|undefined;
   const basicId = randomUUID();
   const basic = (ref:NonNullable<ApiRequest["auth"]>) => {
     const username = process.env.TESTLATTICE_FIXTURE_USER,password = process.env.TESTLATTICE_FIXTURE_PASSWORD;
@@ -177,7 +179,7 @@ export function workbench(root:string) {
         }
         return {id:api,name:w.name,revision,base:w.baseUrl,configurations:w.configurations,spec,
           requests:w.requests.filter(r => !generatedRequests.has(r.id))
-            .map(r => ({id:r.id,name:r.name})),
+            .map(r => ({id:r.id,name:r.name,method:r.method})),
           basic:!!(process.env.TESTLATTICE_FIXTURE_USER && process.env.TESTLATTICE_FIXTURE_PASSWORD),
           suites:w.suites.map(s => ({name:s.name,id:s.id,count:s.tests.length,generated:!!s.generation})),approvals:approvals.sort((a,b)=>b.at.localeCompare(a.at))};
       }
@@ -204,7 +206,9 @@ export function workbench(root:string) {
         if (task && !terminal) throw new Error("Wait for the active execution.");
         const permit = approvalInput.parse(d.permit);
         if (permit.count !== 1 || w.baseUrl !== permit.target) throw new Error("Confirm the saved target.");
-        return inspectRequest(store,await grant(w.baseUrl),{apiId:api,revision,requestId:apiId.parse(d.id)},permit,{basic});
+        const result = await inspectRequest(store,await grant(w.baseUrl),{apiId:api,revision,requestId:apiId.parse(d.id)},permit,{basic});
+        observed={requestId:result.requestId,suggestions:result.suggestions};
+        return result;
       }
       if (action === "saveRequest") {
         const r = requestSchema.parse({...z.record(z.unknown()).parse(d.request),id:randomUUID(),
@@ -215,9 +219,33 @@ export function workbench(root:string) {
       }
       const request = w.requests.find(r => r.id === apiId.parse(d.id));
       if (!request) throw new Error("Save the request first.");
-      const checks = z.array(check).min(1).parse(d.checks);
-      const test = createTest(request.name,[{request,assertions:checks.map(c =>
-        ({id:randomUUID(),origin:"human-confirmed",check:c}))}]);
+      const assertions = z.array(check).max(128).parse(d.checks).map(c => {
+        const proposal = observed?.requestId === request.id && observed.suggestions.find(p =>
+          "check" in p && JSON.stringify(p.check) === JSON.stringify(c));
+        const accepted = proposal && decideSuggestion(proposal,true);
+        if (accepted && "check" in accepted) return accepted;
+        return {id:randomUUID(),origin:"human-confirmed" as const,check:c};
+      });
+      if (!assertions.length) throw new Error("Add at least one explicit assertion.");
+      const steps:Parameters<typeof createTest>[1] = [{request,assertions}];
+      if (d.follow) {
+        const follow = z.object({requestId:apiId,pointer:z.string(),parameter:z.string(),
+          type:z.enum(["number","string","boolean"]),status:z.number().int().min(100).max(599)}).parse(d.follow);
+        const saved = w.requests.find(r => r.id === follow.requestId);
+        if (request.method !== "POST" || request.auth || saved?.method !== "GET")
+          throw new Error("Choose a POST without credentials and a saved GET.");
+        const get = structuredClone(saved);
+        const parameter = get.parameters.find(p => p.name === follow.parameter && p.in === "path");
+        if (!parameter) throw new Error("Choose the exact path parameter on the saved GET.");
+        const capture = {id:randomUUID(),pointer:follow.pointer,type:follow.type};
+        get.id=randomUUID();
+        parameter.value={captureId:capture.id};
+        w.requests.push(get);
+        steps[0].captures=[capture];
+        steps.push({request:get,assertions:[{id:randomUUID(),origin:"human-confirmed",
+          check:{kind:"status",op:"eq",expected:follow.status}}]});
+      }
+      const test = createTest(request.name,steps);
       test.reviewRequired = false;
       const id = randomUUID();
       w.suites.push({name:test.name,id,tests:[test]});
@@ -227,7 +255,7 @@ export function workbench(root:string) {
     if (!editor || editor.key !== key || editor.model.revision !== latest)
       editor = {key,model:await openSuite(store,api,suite)};
     const model = editor.model;
-    if (preview && preview.change && preview.key === key && action === 'review') preview = undefined;
+    if (preview?.key === key && action === "review") preview = undefined;
     if (action === "review") return {facets:model.facets(),suggestions:model.suggestions(),
       coverage:d.generated === true ? model.coverage() : undefined,undo:undo.at(-1)?.key === key};
     if (action === "view") return model.view(scope,{limit:25,offset,collapsed:z.array(z.string()).optional().parse(d.collapsed)});

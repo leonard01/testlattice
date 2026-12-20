@@ -536,6 +536,10 @@ function observationForm() {
     <label>Other checks · JSON array<textarea rows="5" id="checks">[]</textarea></label>
     <details><summary>Assertion examples</summary>${pre([{kind:"body",pointer:"/id",op:"eq",expected:1},{kind:"exists",pointer:"/id",expected:true},
       {kind:"header",name:"content-type",op:"contains",expected:"json"},{kind:"response-time",maximumMs:1000}])}</details>
+    ${requestItem.method==="POST"&&!requestItem.auth?`<details><summary>Verify with a saved GET</summary>
+    <div class="stack"><p>One additional request per test. Save a GET with a path parameter first.</p>
+    ${select("Follow-up request","follow",[["","No follow-up"],...w.requests.filter(r=>r.method==="GET").map(r=>[r.id,r.name])])}
+    <div class="grid">${field("Capture pointer","pointer","/id")+select("Captured type","captureType",["number","string","boolean"])+field("GET path parameter","parameter","id")+field("Expected GET status","getStatus","","type=number")}</div></div></details>`:""}
     ${btn("createTest","Create test","primary")}`;
 }
 actions.saveRequest=async()=>{
@@ -551,13 +555,15 @@ actions.observe=async()=>{
   const r=await call("observe",{id:requestItem.id,permit:permit(w.base,1,false,w.base.startsWith("https://"))});
   proposals=r.suggestions.filter(x=>x.check);
   $("observed").innerHTML=`<p>HTTP ${r.status} · ${r.durationMs} ms · ${r.responseBytes} bytes</p>${pre(r.response)}
+  ${r.suggestions.filter(x=>x.followUp).map(x=>`<p>Suggested follow-up · ${esc(x.followUp)} using ${esc(x.capturePointer)}. No extra request has been sent.</p>`).join("")}
   <h3>Select a suggestion to add it</h3>${proposals.map((p,i)=>btn("suggestion",p.origin+" · "+p.check.kind+" "+(p.check.pointer??p.check.expected??""),"link",i)).join("")}`;
 };
 actions.suggestion=i=>{$("checks").value=JSON.stringify([...parse("checks",[]),proposals[i].check],null,2);};
 actions.createTest=async()=>{
   const checks=parse("checks",[]);
   if(value("expected")) checks.unshift({kind:"status",op:"eq",expected:+value("expected")});
-  const x=await call("createTest",{id:requestItem.id,checks});
+  const follow=value("follow")?{requestId:value("follow"),pointer:value("pointer"),parameter:value("parameter"),type:value("captureType"),status:+value("getStatus")}:undefined;
+  const x=await call("createTest",{id:requestItem.id,checks,follow});
   await refresh();await actions.suite(x.id);
 };
 act(async()=>{

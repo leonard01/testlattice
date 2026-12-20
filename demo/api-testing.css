@@ -78,7 +78,11 @@ th {font-size:12px;font-weight:600;color:var(--muted);background:var(--soft)}
 tr:last-child td {border-bottom:0}
 tr:hover {background:color-mix(in srgb,var(--soft),transparent 40%)}
 td button {font-size:13px}
-td:first-child:has(input) {width:28px}
+td:first-child:has(input) {width:52px}
+th {white-space:nowrap}
+#cases table,#results table {min-width:800px}
+#cases .link {min-width:160px}
+#groups td:last-child {min-width:110px}
 .banner,#notice,#error {background:var(--soft);border-radius:8px;padding:13px 16px;overflow-wrap:anywhere}
 #notice,#error {color:var(--bad);margin:12px 0}
 #busy {position:fixed;bottom:20px;left:50%;transform:translateX(-50%);color:var(--ink);background:var(--primary);border-radius:20px;padding:10px 20px;font-weight:650;box-shadow:0 5px 30px #0003}

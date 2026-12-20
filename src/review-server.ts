@@ -1233,7 +1233,10 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           try {
             const {workbench} = await import("./api/workbench.js");
             portal ??= workbench(outputDir);
-            const result = await portal.handle(await readJSON(req,2*1024*1024));
+            const body = await readJSON(req,2*1024*1024);
+            const start=performance.now();
+            const result = await portal.handle(body);
+            res.setHeader("Server-Timing","workbench;dur="+(performance.now()-start).toFixed(2));
             json(res,200,result ?? {});
           } catch (e) {
             const message = e instanceof Error && e.constructor === Error && !("code" in e) ?
