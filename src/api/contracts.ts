@@ -1,5 +1,5 @@
 import { z } from "zod";
-import {catalogue, sensitiveKey} from "./spec-model.js";
+import {catalogue, sensitiveKey, statusSelector} from "./spec-model.js";
 
 // Storage contracts only. A valid address or approved test never authorises I/O.
 export const apiId = z.string().uuid().regex(/^[a-f0-9-]{36}$/);
@@ -60,6 +60,8 @@ const pointer = z.string().max(1024).regex(/^(\/([^~/]|~[01])*)*$/);
 const comparison = z.enum(["eq","ne","lt","lte","gt","gte"]);
 const check = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("status"), op:z.enum(["eq","ne"]), expected:status}).strict(),
+  z.object({kind:z.literal("documented-status"),specificationId:apiId,operationKey:z.string().max(2048),
+    responseCode:statusSelector}).strict(),
   z.object({kind:z.literal("status-range"), min:status, max:status}).strict(),
   z.object({kind:z.literal("body"), pointer, op:z.enum(["eq","contains","array-contains"]), expected:example}).strict(),
   z.object({kind:z.literal("exists"), pointer, expected:z.boolean()}).strict(),
@@ -70,7 +72,7 @@ const check = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("header"), name:field, op:z.enum(["eq","contains"]).optional(), expected:literal}).strict(),
   z.object({kind:z.literal("header-exists"), name:field, expected:z.boolean()}).strict(),
   z.object({kind:z.literal("schema"), specificationId:apiId, pointer,
-    operationKey:name.optional(), responseCode:z.string().regex(/^(?:[1-5]\d\d|default)$/).optional()}).strict(),
+    operationKey:z.string().max(2048).optional(), responseCode:statusSelector.optional()}).strict(),
   z.object({kind:z.literal("response-time"), maximumMs:revision}).strict(),
 ]);
 const assertion = z.object({
@@ -91,6 +93,8 @@ const configuration = z.object({
 export type GenerationConfiguration = z.infer<typeof configuration>;
 const specification = z.object({
   catalogue:catalogue.optional(),
+  retention:z.object({state:z.enum(["retained","sensitive","quota"]),format:z.enum(["json","yaml"]),
+    bytes:revision.max(1048576),workspaceRevision:revision}).strict().optional(),
   id:apiId, revision, digest, dialect:z.enum(["swagger-2.0","openapi-3.0"]),
   source:z.discriminatedUnion("kind", [
     z.object({kind:z.literal("file"), name:name.refine(s => !/[/\\:]/.test(s))}).strict(),
@@ -156,7 +160,7 @@ function validReferences(w: ApiWorkspace) {
         captures.add(c.id);
       }
       for (const {check} of s.assertions) {
-        if (check.kind === "schema" && !specs.has(check.specificationId)) return false;
+        if ((check.kind === "schema" || check.kind === "documented-status") && !specs.has(check.specificationId)) return false;
         if ((check.kind === "status-range" || check.kind === "number-range") && check.min > check.max) return false;
       }
     }
@@ -191,12 +195,14 @@ export interface ApiResponse {
   body:Uint8Array;
   durationMs:number;
 }
-const outcome = z.enum(["passed","assertion-failed","execution-error","blocked","skipped","cancelled"]);
+const outcome = z.enum(["passed","assertion-failed","unverified","safety-blocked","execution-error","blocked","skipped","cancelled"]);
 const stepEvidence = z.object({
   stepId:apiId, durationMs:count, statusCode:status.optional(), responseBytes:count.optional(),
   response:z.object({headers:z.record(z.string().max(4096)), bodyText:z.string().max(131072)}).strict().optional(),
   error:z.enum(["timeout","response-limit","redirect","transport","capture","invalid-request","cancelled"]).optional(),
   assertions:z.array(z.object({assertionId:apiId, passed:z.boolean(),
+    outcome:z.enum(["passed","failed","unverified"]).optional(), reason:z.string().max(512).optional(),
+    selector:statusSelector.optional(),
     expected:z.string().max(512).optional(),actual:z.string().max(512).optional(),
   }).strict()).max(128),
 }).strict();

@@ -1,9 +1,11 @@
+import {sampleNumber} from "./numbers.js";
 import {randomUUID} from "node:crypto";
 import {requestSchema, type ApiRequest, type ApiTest, type JsonValue, type SpecificationRevision} from "./contracts.js";
 import {sensitiveKey, type Shape} from "./spec-model.js";
 
 function representative(s:Shape, budget:{left:number}):JsonValue {
   if (--budget.left < 0) throw new Error("Populate this large schema manually.");
+  if (s.type === "integer" || s.type === "number") return sampleNumber(s);
   if (s.enum?.length) return s.enum[0];
   if (s.type === "object" || s.properties) {
     return Object.fromEntries(Object.entries(s.properties ?? {}).filter(([name]) => !sensitiveKey(name))
@@ -16,12 +18,6 @@ function representative(s:Shape, budget:{left:number}):JsonValue {
   }
   if (s.type === "boolean") return true;
   if (s.type === "null") return null;
-  if (s.type === "integer" || s.type === "number") {
-    const min = (s.minimum ?? -Infinity)+(s.exclusiveMinimum ? 1 : 0);
-    const max = (s.maximum ?? Infinity)-(s.exclusiveMaximum ? 1 : 0);
-    const value = Math.min(max,Math.max(1,min));
-    return s.type === "integer" ? Math.ceil(value) : value;
-  }
   const samples:Record<string,string> = {date:"2001-01-01","date-time":"2001-01-01T00:00:00Z",
     email:"sample@example.invalid",uuid:"00000000-0000-4000-8000-000000000001"};
   const sample = s.format && Object.hasOwn(samples,s.format) ? samples[s.format] : "sample";

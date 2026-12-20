@@ -24,7 +24,7 @@ function transfer(address:string, port:number, wire:Wire, max:number, ms:number,
       headers:wire.headers, agent:false, maxHeaderSize:16384, signal,
     }, response => {
       const status = response.statusCode!;
-      if (status >= 300 && status < 400) return stop("redirect");
+      // Node returns the original response. No redirect is ever dispatched.
       const chunks:Buffer[] = [];
       let bytes = 0;
       response.on("error",() => stop("transport"));
@@ -81,6 +81,7 @@ export function publicSpecifications(allowed:readonly string[]):SpecificationRea
       const ip = publicAddress(addresses.map(a => a.address));
       const result = await transfer(ip,443,{method:"GET",path:url.pathname,headers:{host:url.hostname}},
         documentLimit,5000,undefined,url.hostname);
+      if (result.status >= 300 && result.status < 400) throw new DispatchError("redirect");
       if (result.status !== 200) throw new Error("Specification download requires HTTP 200.");
       return result.body;
     } finally { clearTimeout(timer); }
@@ -118,6 +119,7 @@ export function authoriseFixture(server:Server, specPaths:string[], operations:s
     if (!documents.has(raw)) throw new Error("Unauthorised specification URL.");
     const response = await transfer("127.0.0.1",port,
       {method:"GET",path:new URL(raw).pathname,headers:{}},documentLimit,5000);
+    if (response.status >= 300 && response.status < 400) throw new DispatchError("redirect");
     if (response.status !== 200) throw new Error("Specification download requires HTTP 200.");
     return response.body;
   }});

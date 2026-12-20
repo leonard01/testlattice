@@ -28,7 +28,8 @@ export function safeEvidence(step:ApiExecutionEvidence,authenticated:boolean) {
       if ((authenticated || sensitiveKey(key)) ? value !== hidden : !safeText(value)) return false;
     }
   }
-  return step.assertions.every(({expected,actual}) =>
+  return step.assertions.every(({expected,actual,reason}) =>
+    (reason === undefined || safeText(reason)) &&
     (expected === undefined || safeText(expected)) &&
     (actual === undefined || (authenticated ? actual === hidden : safeText(actual))));
 }

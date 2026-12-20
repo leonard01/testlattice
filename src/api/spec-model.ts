@@ -10,6 +10,7 @@ const base = z.object({
   type:z.enum(["object","array","integer","number","string","boolean","null"]).optional(),
   nullable:z.boolean().optional(), format:safeLabel.optional(),
   enum:z.array(scalar).max(1000).optional(), required:z.array(safeLabel).optional(),
+  multipleOf:z.number().positive().finite().optional(),
   minimum:z.number().finite().optional(), maximum:z.number().finite().optional(),
   exclusiveMinimum:z.boolean().optional(), exclusiveMaximum:z.boolean().optional(),
   minLength:limit.optional(), maxLength:limit.optional(), pattern:safeLabel.refine(pattern => pattern.length <= 256).optional(),
@@ -20,6 +21,7 @@ export type Shape = z.infer<typeof base> & {properties?:Record<string,Shape>; it
 export const shape:z.ZodType<Shape> = z.lazy(() => base.extend({
   properties:z.record(safeLabel,shape).optional(), items:shape.optional(),
 }).strict());
+export const statusSelector = z.string().regex(/^(?:[1-5]\d\d|[1-5]XX|default)$/);
 export const operation = z.object({
   key:safeLabel, method:safeLabel, path:safeLabel, operationId:safeLabel.optional(),
   supported:z.boolean(), selected:z.boolean(),
@@ -27,7 +29,7 @@ export const operation = z.object({
     in:z.enum(["path","query","header"]), name:safeLabel, required:z.boolean(), schema:shape,
   }).strict()),
   body:z.object({required:z.boolean(),schema:shape}).strict().optional(),
-  responses:z.record(z.object({schema:shape.optional()}).strict()),
+  responses:z.record(statusSelector,z.object({schema:shape.optional()}).strict()),
 }).strict();
 export type Operation = z.infer<typeof operation>;
 export const catalogue = z.object({

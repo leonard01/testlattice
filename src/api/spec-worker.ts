@@ -69,7 +69,7 @@ function extract(root:Dict):Catalogue {
   }
   const annotations = new Set(["description","title","example","default","deprecated","readOnly","writeOnly",
     "xml","externalDocs"]);
-  const keywords = new Set(["type","enum","nullable","format","minimum","maximum","exclusiveMinimum",
+  const keywords = new Set(["type","enum","nullable","format","multipleOf","minimum","maximum","exclusiveMinimum",
     "exclusiveMaximum","minLength","maxLength","pattern","minItems","maxItems","additionalProperties"]);
   function schema(input:unknown, at:string, depth=0):Shape {
     if (input === undefined) { warn(at+" · missing schema"); return {unsupported:["missing schema"]}; }

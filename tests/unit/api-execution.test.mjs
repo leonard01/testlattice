@@ -194,7 +194,11 @@ test("API C01 C03 unsafe path and header changes fail before transport",async t 
 test("API C03 transport errors, timeout, response cap, redirects and cancellation never retry or follow",async t => {
   const f = await stock(t);
   f.access = authoriseFixture(f.server,[],["GET /redirect","GET /slow","GET /big","GET /drop"]);
-  for (const [path,error] of [["/redirect","redirect"],["/slow","timeout"],["/big","response-limit"],["/drop","transport"]]) {
+  const redirect = await one(f,manual("/redirect"),[status(200)]);
+  assert.equal(redirect.outcome,"assertion-failed");
+  assert.equal(redirect.steps[0].statusCode,302);
+  assert.equal(redirect.steps[0].response.headers.location,"/items/17");
+  for (const [path,error] of [["/slow","timeout"],["/big","response-limit"],["/drop","transport"]]) {
     const result = await one(f,{...manual(path),timeoutMs:path === "/slow" ? 80 : 5000},[status(200)]);
     assert.equal(result.outcome,"execution-error");
     assert.equal(result.steps[0].error,error);

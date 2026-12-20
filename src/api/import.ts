@@ -61,5 +61,5 @@ export async function importSpecification(store:ReturnType<typeof createApiStore
   const revision = (workspace.specifications.at(-1)?.revision ?? 0)+1;
   workspace.specifications.push({...parsed, id:randomUUID(),revision,source:location,
     digest:createHash("sha256").update(bytes).digest("hex")});
-  return store.save(workspace,previous?.revision ?? 0);
+  return store.save(workspace,previous?.revision ?? 0,bytes);
 }

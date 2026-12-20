@@ -1,6 +1,7 @@
 import {isDeepStrictEqual as equal} from "node:util";
 import {randomUUID} from "node:crypto";
 import {hidden,protect} from "./redaction.js";
+import {validNumber} from "./numbers.js";
 import {RE2JS} from "re2js";
 import type {ApiAssertion, ApiExecutionEvidence, ApiRequest, ApiResponse, SpecificationRevision} from "./contracts.js";
 import {sensitiveKey, type Shape} from "./spec-model.js";
@@ -37,24 +38,25 @@ function formatted(value:unknown,format:string):boolean {
   }
 }
 
-function matches(value:unknown,s:Shape, budget={left:20000}):boolean {
-  if (--budget.left < 0 || s.unsupported?.length || value === missing) return false;
+function matches(value:unknown,s:Shape, budget:{left:number;unknown:Set<string>}):boolean {
+  if (--budget.left < 0) { budget.unknown.add("validation budget"); return true; }
+  for (const key of s.unsupported ?? []) budget.unknown.add(
+    !sensitiveKey(key) && /^[a-z0-9 _-]{1,48}$/i.test(key) ? key : "unsupported keyword");
+  if (value === missing) return false;
   if (s.enum && !s.enum.some(item => item === value)) return false;
   if (s.nullable && value === null) return true;
   if (s.type === "integer" ? !Number.isSafeInteger(value) : s.type && valueType(value) !== s.type) return false;
-  if (!s.type && !s.enum && !s.properties) return false;
+  if (!s.type && !s.enum && !s.properties) budget.unknown.add("incomplete schema");
   if (s.properties && valueType(value) !== "object") return false;
-  if (s.format && !formatted(value,s.format)) return false;
-  if (typeof value === "number") return Number.isFinite(value) &&
-    (s.minimum === undefined || (s.exclusiveMinimum ? value > s.minimum : value >= s.minimum)) &&
-    (s.maximum === undefined || (s.exclusiveMaximum ? value < s.maximum : value <= s.maximum));
+  if (s.format && !s.unsupported?.includes("format") && !formatted(value,s.format)) return false;
+  if (typeof value === "number") return validNumber(value,s);
   if (typeof value === "string") {
     const size = [...value].length;
     return size >= (s.minLength ?? 0) && size <= (s.maxLength ?? Infinity) &&
       (!s.pattern || RE2JS.compile(s.pattern).matcher(value).find());
   }
   if (Array.isArray(value)) return value.length >= (s.minItems ?? 0) && value.length <= (s.maxItems ?? Infinity)
-    && !!s.items && value.every(x => matches(x,s.items!,budget));
+    && (!s.items || value.every(x => matches(x,s.items!,budget)));
   if (value && typeof value === "object") {
     if (s.required?.some(key => !Object.hasOwn(value,key))) return false;
     return Object.entries(value).every(([key,v]) => s.properties && Object.hasOwn(s.properties,key)
@@ -97,7 +99,7 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
   const header = "name" in c ? response.headers.find(([k]) => k.toLowerCase() === c.name.toLowerCase())?.[1] : undefined;
   const sensitive = !!request.auth || ("pointer" in c && sensitiveKey(c.pointer)) || ("name" in c && sensitiveKey(c.name));
   function result(passed:boolean,actual:unknown,expected:unknown) {
-    return {assertionId,passed,expected:display(expected),actual:sensitive ? hidden : display(actual)};
+    return {assertionId,passed,outcome:passed ? "passed" as const : "failed" as const,expected:display(expected),actual:sensitive ? hidden : display(actual)};
   }
   switch (c.kind) {
     case "status": return result(compare(response.status,c.op,c.expected),response.status,c);
@@ -117,20 +119,29 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
       header ?? missing,c);
     case "header-exists": return result((header !== undefined) === c.expected,header ?? missing,c.expected);
     case "response-time": return result(response.durationMs <= c.maximumMs,response.durationMs,c);
+    case "documented-status":
     case "schema": {
-      // Text fallback is useful for body checks, but only actual JSON
-      // representations may satisfy a documented JSON response schema.
-      let json:unknown;
-      try { json = JSON.parse(new TextDecoder("utf8",{fatal:true}).decode(response.body)); }
-      catch { return result(false,"invalid JSON",c); }
       const key = request.method+" "+request.path;
       const op = spec?.catalogue?.operations.find(o => o.key === key);
       const code = String(response.status);
-      const match = op?.responses[code] ? code : op?.responses[code[0]+"XX"] ? code[0]+"XX" : "default";
-      const schema = op?.responses[match]?.schema;
-      const valid = spec?.id === c.specificationId && (!c.operationKey || c.operationKey === key) &&
-        (!c.responseCode || c.responseCode === match) && !!schema && matches(fieldAt(json,c.pointer),schema);
-      return result(valid,valid ? "matched" : "mismatch or unsupported schema",c);
+      const match = [code,code[0]+"XX","default"].find(k => op && Object.hasOwn(op.responses,k));
+      const report = (outcome:"passed"|"failed"|"unverified",reason:string) => ({
+        ...result(outcome === "passed",response.status,c),outcome,reason:reason.slice(0,512),selector:match,
+      });
+      if (spec?.id !== c.specificationId || !op || (c.operationKey && c.operationKey !== key))
+        return report("unverified","Specification or operation unavailable");
+      if (c.responseCode && c.responseCode !== match) return report("failed","Different documented status selector");
+      if (c.kind === "documented-status") return report("passed","Documented status matched");
+      const schema = match && op.responses[match]?.schema;
+      if (!schema) return report("unverified","No documented schema for this status");
+      let json:unknown;
+      try { json = JSON.parse(new TextDecoder("utf8",{fatal:true}).decode(response.body)); }
+      catch { return report("failed","Invalid JSON"); }
+      const budget = {left:20000,unknown:new Set<string>()};
+      const valid = matches(fieldAt(json,c.pointer),schema,budget);
+      const detail = budget.unknown.size ? "Unsupported rules include "+[...budget.unknown].join(", ") : "";
+      if (!valid) return report("failed",["Schema violation",detail].filter(Boolean).join(". "));
+      return detail ? report("unverified",detail) : report("passed","Schema matched");
     }
   }
 }
@@ -143,11 +154,10 @@ export function suggestions(request:ApiRequest, spec:SpecificationRevision | und
   const op = spec?.catalogue?.operations.find(o => o.key === key);
   if (op && spec) {
     for (const [code,definition] of Object.entries(op.responses)) {
-      if (/^\d{3}$/.test(code)) {
-        proposals.push({origin:"documented",check:{kind:"status",op:"eq",expected:Number(code)}});
-        if (definition.schema) proposals.push({origin:"documented",check:{kind:"schema",
-          specificationId:spec.id,operationKey:key,responseCode:code,pointer:""}});
-      }
+      const source = {specificationId:spec.id,operationKey:key,responseCode:code};
+      proposals.push({origin:"documented",check:/^\d{3}$/.test(code)
+        ? {kind:"status",op:"eq",expected:Number(code)} : {kind:"documented-status",...source}});
+      if (definition.schema) proposals.push({origin:"documented",check:{kind:"schema",...source,pointer:""}});
     }
   }
   proposals.push({origin:"observed",check:{kind:"status",op:"eq",expected:response.status}});

@@ -68,7 +68,8 @@ export async function executeApproved(store:Store, fixture:Fixture, approvalId:s
     };
     steps.push(evidence);
     if (evidence.assertions.some(a => !a.passed)) {
-      outcome = "assertion-failed";
+      outcome = evidence.assertions.some(a => !a.passed && a.outcome !== "unverified")
+        ? "assertion-failed" : "unverified";
       break;
     }
     for (const capture of step.captures) {

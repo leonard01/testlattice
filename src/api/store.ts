@@ -1,7 +1,8 @@
 import {createHash, randomUUID} from "node:crypto";
 import {link, lstat, mkdir, readFile, readdir, unlink} from "node:fs/promises";
 import {join, resolve} from "node:path";
-import {type ZodType} from "zod";
+import {sensitiveKey} from "./spec-model.js";
+import {z,type ZodType} from "zod";
 import {safeEvidence} from "./redaction.js";
 import {replaceDiscoveryJSON} from "../discovery-local-json.js";
 import {
@@ -10,6 +11,10 @@ import {
   type ApiTest, type ApiWorkspace, type WorkspaceRecord,
 } from "./contracts.js";
 
+// Only the immutable import record carries the private original. It is not
+// copied through ordinary open/save, approvals, execution or history.
+const storedWorkspace = workspaceRecord.extend({originalBytes:z.string().max(1398104).optional()});
+const sourceDigest = (bytes:Buffer) => createHash("sha256").update(bytes).digest("hex");
 const maxBytes = 32 * 1024 * 1024;
 const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const invalid = () => new Error("Invalid or sensitive API record. No changes were made.");
@@ -65,7 +70,12 @@ function checkEvidence(run: ApiRun, selected: ApiTest[], workspace:ApiWorkspace)
       failed = step.assertions.some(a => !a.passed);
     }
     if (result.outcome === "passed" && (failed || result.steps.length !== test.chain.length)) throw invalid();
-    if (result.outcome === "assertion-failed" && !failed) throw invalid();
+    const assertions = result.steps.flatMap(s => s.assertions);
+    if (assertions.some(a => (a.outcome && (a.outcome === "passed") !== a.passed) ||
+        (a.outcome === "unverified" && !a.reason))) throw invalid();
+    const violation = assertions.some(a => !a.passed && a.outcome !== "unverified");
+    if (result.outcome === "assertion-failed" && !violation) throw invalid();
+    if (result.outcome === "unverified" && (violation || !assertions.some(a => a.outcome === "unverified"))) throw invalid();
   }
 }
 
@@ -134,20 +144,55 @@ export function createApiStore(root: string) {
     const wanted = key(id);
     const rev = at ?? (await list()).find(w => w.id === wanted)?.revision;
     if (!rev) throw invalid();
-    const record = await read(workspaceFile(wanted,rev),workspaceRecord);
+    const {originalBytes:_,...record} = await read(workspaceFile(wanted,rev),storedWorkspace);
     if (record.workspace.id !== wanted || record.revision !== rev) throw invalid();
     return record;
   }
 
-  async function save(workspace:ApiWorkspace, expectedRevision:number) {
+  async function original(id:string,rev:number,specificationId:string) {
+    const record = await open(id,rev);
+    const spec = record.workspace.specifications.find(s => s.id === specificationId);
+    if (spec?.retention?.state !== "retained") throw new Error("Original not retained for this revision.");
+    const file = await read(workspaceFile(id,spec.retention.workspaceRevision),storedWorkspace);
+    const pinned = file.workspace.specifications.at(-1);
+    const bytes = Buffer.from(file.originalBytes ?? "","base64");
+    if (file.workspace.id !== id || pinned?.id !== spec.id || pinned.digest !== spec.digest ||
+        file.revision !== spec.retention.workspaceRevision || bytes.length !== spec.retention.bytes ||
+        sourceDigest(bytes) !== spec.digest) throw invalid();
+    return bytes;
+  }
+
+  async function save(workspace:ApiWorkspace, expectedRevision:number, source?:Buffer) {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw invalid();
     const record = parse(workspaceRecord, {
       schemaVersion:1, kind:"api-workspace", revision:expectedRevision + 1, workspace,
     });
     // Detach JSON examples that were supplied by the caller before any await.
     const snapshot: WorkspaceRecord = structuredClone(record);
-    if (expectedRevision) await open(snapshot.workspace.id,expectedRevision);
-    await publish(workspaceFile(snapshot.workspace.id,snapshot.revision),snapshot);
+    const bytes = source && Buffer.from(source);
+    const previous = expectedRevision ? await open(snapshot.workspace.id,expectedRevision) : undefined;
+    const specs = snapshot.workspace.specifications;
+    const prior = previous?.workspace.specifications ?? [];
+    for (const old of prior.filter(s => s.retention)) {
+      const current = specs.find(s => s.id === old.id);
+      if (current?.digest !== old.digest || sha(current.retention) !== sha(old.retention) ||
+          current.revision !== old.revision || sha(current.source) !== sha(old.source)) throw invalid();
+    }
+    if (specs.some(s => s.retention && !prior.some(old => old.id === s.id && old.retention))) throw invalid();
+    let originalBytes:string|undefined;
+    if (bytes) {
+      const spec = specs.at(-1);
+      if (!spec || prior.some(s => s.id === spec.id) || sourceDigest(bytes) !== spec.digest ||
+          !bytes.length || bytes.length > 1048576) throw invalid();
+      const text = bytes.toString("utf8");
+      const sensitive = sensitiveKey(text) || /examples?["']?\s*:|\\u[0-9a-f]{4}|\b(basic|bearer)\s+|https?:\/\/[^/\s]*@/i.test(text);
+      const used = prior.reduce((n,s) => n+(s.retention?.state === "retained" ? s.retention.bytes : 0),0);
+      const state = sensitive ? "sensitive" : used+bytes.length > 8*1024*1024 ? "quota" : "retained";
+      spec.retention = {state,format:text.trimStart().startsWith("{") ? "json" : "yaml",
+        bytes:bytes.length,workspaceRevision:snapshot.revision};
+      if (state === "retained") originalBytes = bytes.toString("base64");
+    }
+    await publish(workspaceFile(snapshot.workspace.id,snapshot.revision),{...snapshot,originalBytes});
     return snapshot;
   }
 
@@ -212,6 +257,6 @@ export function createApiStore(root: string) {
     return (await files()).filter(f => f.startsWith(prefix) && f.endsWith(".json"))
       .map(f => key(f.slice(prefix.length,-5)));
   }
-  return {list,open,save,appendGeneration,approve,approved,recordRun,history,
+  return {list,open,original,save,appendGeneration,approve,approved,recordRun,history,
     listApprovals:() => identifiers("approval"), listRuns:() => identifiers("run")};
 }
