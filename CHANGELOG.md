@@ -1,12 +1,18 @@
 # Changelog
 
-TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
+TestLattice is a pre-1.0 browser and API testing prototype. See the [public roadmap](ROADMAP.md) for future work.
 
-## Unreleased · API testing preview
+## [0.5.0] — Experimental API Testing POC (release candidate)
+
+### Review and execution safeguards
+
+- Block observations and execution for operation-bound requests with unavailable required access or omitted protected parameters. Keep unsupported response formats and unresolved references visible. An omitted optional input no longer inherits the constraints of an absent value.
 
 - Separate declarations of security schemes from operation requirements. Retain supported documented checks, group outstanding decisions and require confirmation of unknown resource preconditions. Existing drafts and approvals stay on their original revisions.
 - Honour History clicks during result filtering. Keep capture-bound GET copies inside the approved dependency and show the ordinary saved request once in the picker.
-- See the [draft notes and limitations](docs/releases/v0.5.0.md) and [offline acceptance checklist](docs/manual-testing/api-final.md).
+- See the [candidate notes and limitations](docs/releases/v0.5.0.md) and [offline acceptance checklist](docs/manual-testing/api-final.md).
+
+### API workspace
 
 - Import OpenAPI or Swagger, generate bounded deterministic suites, review assertions and explicitly approve and execute a selection.
 - Compare contract warnings with actual verdicts. Review bulk decisions, edit individual cases, inspect historical results and author a local POST followed by a captured GET.

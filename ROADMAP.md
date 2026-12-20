@@ -10,16 +10,16 @@ The [graphical builder](docs/examples/06-graphical-stock.md) brings actions, reu
 
 The quality objective remains at least 95% compatibility across eligible websites and at least 95% of eligible site functionality testable. Neither has been demonstrated. Both require a separate benchmark with independent checks of application outcomes.
 
-## Next major capability · v0.5.0
+## Release candidate · v0.5.0
 
-The release branch contains an experimental [API workspace](docs/api-workspace.md) for deterministic testing. Independent targeted retesting is pending. The [public practice examples](examples/api-specifications/public/README.md) have narrow opt-in permissions. Full regression and release approval remain separate gates.
+The release branch contains an experimental [API workspace](docs/api-workspace.md) for deterministic testing. The API candidate awaits final maintainer review. The [public practice examples](examples/api-specifications/public/README.md) have narrow opt-in permissions. The authorised regression covers the API module and targeted UI compatibility. Full browser regression and publication require separate decisions.
 
 - Read OpenAPI/Swagger definitions and support GET and POST operations.
 - Configure happy paths, negative cases, boundaries and expected status checks. Offer adjustable variance and a mode covering every supported generation combination within a hard limit of 5,000 tests.
 - Limit execution to authorised targets with controls for requests that can change data. Report coverage and preserve the evidence needed to reproduce failures.
 - The controlled warehouse demonstrates 1,000 cases. A separate [recorded Authors exercise](docs/api-workspace.md#what-was-exercised) covers a public read and simulated POST. Broader compatibility remains unverified.
 
-The [candidate notes](docs/releases/v0.5.0.md) describe scoped review reasons, explicit approval, local POST-to-GET dependencies and historical results. Recheck the candidate against the [offline scenarios](docs/manual-testing/api-final.md) before regression. General-purpose execution against other authorised services remains future work.
+The [candidate notes](docs/releases/v0.5.0.md) describe scoped review reasons, explicit approval, local POST-to-GET dependencies and historical results. Recheck the candidate against the [offline scenarios](docs/manual-testing/api-final.md) when verifying a checkout. General-purpose execution against other authorised services remains future work.
 
 ## Subsequent API work
 

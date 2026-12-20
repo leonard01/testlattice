@@ -20,7 +20,9 @@ Open **API Testing** in the current review tab. Return to Discovery, Test Manage
 
 Open **Why cases need review** to see overlapping counts. Filter by endpoint and open **Review** to see the request, affected fields, documented alternatives and current blockers. In **Suggested group**, an endpoint's **Unmapped violation** or **Ambiguous success** group contains only cases waiting on that decision alone. Inspect the matched cases, exclude exceptions, preview an explicit status and apply only if the expectation fits every remaining case. The selection is a convenience. No error mapping is inferred. See [operation evidence](api-generation.md#operation-evidence) and the [offline checklist](manual-testing/api-final.md).
 
-Choosing **History** during a result filter waits for the outstanding read, then opens the saved runs. Repeated clicks during that read share a destination. Open the original run to inspect its pinned revision.
+Operation details show whether security is inherited or declared directly. A public case outside the allowlist is labelled design only. Bound requests with a required access scheme or omitted protected parameter cannot use observation or execution. Where several violations need the same status, use an endpoint group or a narrower group for a field and violation. Check the preview before applying.
+
+Choosing **History** during a result filter shows **Opening history…** while it waits for the outstanding read, then opens the saved runs. Repeated clicks during that read share a destination. Open the original run to inspect its pinned revision.
 
 ## Controlled item example
 

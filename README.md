@@ -14,7 +14,15 @@ The first aim is to make testing easier through observed page state, contextual 
 
 I want developers, QA engineers and domain specialists to be able to share how they test a problem. A domain profile could eventually describe useful examples, generation strategies and verification methods. For now, you can propose a rule, a fixture or an example through [GitHub Issues](https://github.com/leonard01/testlattice/issues).
 
-## New in v0.4.0
+## v0.5.0 release candidate · experimental API Testing
+
+Use **API Testing → Import warehouse demo** to generate a repeatable GET and POST suite from six local operations. Review the proposed checks, configure individual or bulk expectations and approve a fixed revision. Run the same approval against a clean fixture and then with synthetic defects enabled. Inspect the failed checks and reopen the clean run in History.
+
+[Release notes](docs/releases/v0.5.0.md) · [Local walkthrough](docs/manual-testing/api-workspace.md) · [API execution limits](docs/api-execution-policy.md)
+
+The proof of concept supports a subset of Swagger 2.0 and OpenAPI 3.0. Public execution is off by default. Import and approval alone grant no access to a target. Use the controlled fixtures for volume testing.
+
+## Graphical builder · v0.4.0
 
 The **Visual Test Builder (Experimental)** lets you combine individual actions, checks and reusable flows on one canvas. I wanted to be able to ask a simple question like “What happens when the item is out of stock?” and see the evidence for each answer.
 
@@ -159,9 +167,19 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 
 ## Quick start
 
-Read the [draft v0.5.0 notes](docs/releases/v0.5.0.md) and [offline acceptance checklist](docs/manual-testing/api-final.md). A generated example can have a documented success status while its access or test data still needs review. Check **Why cases need review** before choosing individual or bulk expectations.
+Read the [v0.5.0 candidate notes](docs/releases/v0.5.0.md) and [offline acceptance checklist](docs/manual-testing/api-final.md). A generated example can have a documented success status while its access or test data still needs review. Check **Why cases need review** before choosing individual or bulk expectations.
 
-For the **unreleased API preview**, use `release/v0.5.0` in a separate checkout instead of the published tag below. Open **API Testing → Read more** or **Example APIs and import help**. Try **Import warehouse demo** for the six local operations. To explore independent examples, choose the [Petstore snapshot](examples/api-specifications/public/README.md) or import an exact online JSON link. Automated generation requires Swagger/OpenAPI. Manual requests can start without a contract. Public execution is off by default and limited to [specific examples](docs/api-workspace.md#public-demonstration).
+For the **API preview**, use Node 22 in a separate checkout.
+
+```sh
+git clone --depth 1 --branch release/v0.5.0 https://github.com/leonard01/testlattice.git testlattice-api
+cd testlattice-api
+npm ci --include=dev
+npx playwright install chromium
+npm start
+```
+
+Use the printed loopback URL. Open **API Testing → Read more** or **Example APIs and import help**. Try **Import warehouse demo** for the six local operations. To explore independent examples, choose the [Petstore snapshot](examples/api-specifications/public/README.md) or import an exact online JSON link. Automated generation requires Swagger/OpenAPI. Manual requests can start without a contract. Public execution is off by default and limited to [specific examples](docs/api-workspace.md#public-demonstration).
 
 - Fake REST API · [official project](https://github.com/kasuken/fakerestapi) · [Swagger UI](https://fakerestapi.azurewebsites.net/index.html) · [current JSON](https://fakerestapi.azurewebsites.net/swagger/v1/swagger.json)
 - Swagger Petstore v3 · [official project](https://github.com/swagger-api/swagger-petstore) · [Swagger UI](https://petstore3.swagger.io/) · [current JSON](https://petstore3.swagger.io/api/v3/openapi.json)

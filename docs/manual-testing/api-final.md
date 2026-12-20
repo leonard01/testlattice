@@ -13,8 +13,8 @@ Use Node 22 and a fresh isolated checkout of the candidate. Keep `TESTLATTICE_FA
 
 1. Select **APIs → Import item demo → Request builder**. Choose GET `/items/{id}` with numeric ID 17 and **Save request**. Select POST `/items`, enter `{"name":"sample"}`, save, choose **Create**, expect 201 and expand **Verify with a saved GET**. Select the saved GET, pointer `/id`, number, parameter `id` and 200.
 2. **Create test → Review approval**. Approve the one test, check that it plans two local requests, authorise the loopback target and POST, then **Run approved tests**. Verify POST 201 and GET `/items/17` 200 in evidence.
-3. Change **Verdict** and immediately click **History** twice. After the read completes verify the history list stays visible. **Open results** for the same run. Compare revision, outcome and request counts. Repeat in both themes.
-4. Reopen the API and request builder. The saved GET appears once in the follow-up list. Repeat the POST with `{"name":"rejected"}` and unchanged expectations. Expect only one dispatch, POST 400, a failed assertion and no dependent GET. Reopen the original run and confirm both successful steps remain.
+3. Change **Verdict** and immediately click **History** twice. Repeat by typing `items` into **Search results** and clicking **History** directly. If the read is still pending, expect **Opening history…**. After the read completes verify the history list stays visible. **Open results** for the same run. Compare revision, outcome and request counts. Repeat in both themes.
+4. Reopen the API and request builder. Choose the saved GET under **Start from** and check the fixed numeric ID is still 17. The saved GET appears once in the follow-up list. Repeat the POST with `{"name":"rejected"}` and unchanged expectations. Expect only one dispatch, POST 400, a failed assertion and no dependent GET. Reopen the original run and confirm both successful steps remain.
 
 ## Warehouse
 
