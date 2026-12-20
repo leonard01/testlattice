@@ -4,7 +4,7 @@ The browser-independent API library accepts a saved observation or [an approved 
 
 ## Authority
 
-A specification supplies metadata only. The trusted harness binds an HTTP server on 127.0.0.1 and calls `authoriseFixture(server, documentPaths, operations, settings, expectedOrigin)`. The actual listening server, bound IPv4 address and port are checked again before dispatch. A copied object, a URL or an imported server definition cannot grant permission. No public operation target is enabled. No provider agreement for elevated public use is recorded.
+A specification supplies metadata only. The trusted harness binds an HTTP server on 127.0.0.1 and calls `authoriseFixture(server, documentPaths, operations, settings, expectedOrigin)`. The actual listening server, bound IPv4 address and port are checked again before dispatch. A copied object, a URL or an imported server definition cannot grant permission. The sole separate public grant is the opt-in [Petstore read](api-workspace.md#public-demonstration). It uses a standard profile capped at one request per second, concurrency one and five seconds per request. No provider agreement for elevated public use is recorded.
 
 Use `store.saveProfile(scope, options)`, `listProfiles()` and `openProfile(id)` to save and reopen validated configuration. To reapply a saved record, pass its settings and scope as the fourth and fifth arguments to the trusted fixture binding. A new process must explicitly authorise its own live server. Stored settings never grant network access. Only the harness controlling the fixture can select the controlled profile. The first binding fixes target limits for the lifetime of that server. A second grant cannot raise them.
 

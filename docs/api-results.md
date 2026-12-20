@@ -1,6 +1,6 @@
 # API execution and reporting · experimental
 
-Use [suite review](api-suites.md) to pin an eligible selection. The [controlled walkthrough](manual-testing/api-results.md) uses synthetic requests only. These TypeScript services have no browser routes. They use the existing [execution safeguards](api-execution-policy.md). A stored approval grants no permission to send requests.
+Use [suite review](api-suites.md) to pin an eligible selection. The [controlled walkthrough](manual-testing/api-results.md) uses synthetic requests only. The [API workspace](api-workspace.md) presents these reports. They use the existing [execution safeguards](api-execution-policy.md). A stored approval grants no permission to send requests.
 
 ## Execution controls
 

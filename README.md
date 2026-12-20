@@ -350,7 +350,7 @@ See the [changelog](CHANGELOG.md) for previous validation results and known issu
 
 ## What's next
 
-v0.4.0 delivers the graphical workflow. Next I plan to explore deterministic API testing in v0.5.0, starting with OpenAPI/Swagger, GET and POST, bounded generation and reproducible failure evidence. Later ideas include explainable domain profiles, configurable business rules and chained journeys.
+v0.4.0 delivers the graphical workflow. On the v0.5.0 branch, open **API Testing** for the [experimental API workspace](docs/api-workspace.md). Try the [two warehouse demonstrations](docs/manual-testing/api-workspace.md) with synthetic data. Later ideas include explainable domain profiles, configurable business rules and chained journeys.
 
 The [roadmap](ROADMAP.md) also keeps manual recording, richer verification, reviewed sign-in, application memory and optional specialist assistance visible. Authentication and advanced memory remain paused.
 

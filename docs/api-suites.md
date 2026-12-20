@@ -1,6 +1,6 @@
 # Review and run API suites · experimental
 
-The TypeScript service works with [saved generation batches](api-generation.md). Use the [controlled checklist](manual-testing/api-suites.md) to reproduce the review and isolation checks. There is no API editor screen or HTTP endpoint in this preview.
+The TypeScript service works with [saved generation batches](api-generation.md). Use the [controlled checklist](manual-testing/api-suites.md) to reproduce the review and isolation checks. Open [API Testing](api-workspace.md) to review suites in the browser.
 
 ## Review path
 
@@ -12,7 +12,7 @@ Open the latest definition with `openSuite(store, apiId, suiteId)` from `src/api
 4. Reopen and narrow by method and endpoint for exceptions. Use an explicit remaining-case decision only if the same expectation is justified for every remaining match. Resolve protected cases individually.
 5. Preview `approval(scope)`. Show ready IDs, unresolved count, target, request count and whether POST is needed. Calling `approve()` pins only the ready IDs, rejecting an empty selection. The lower-level store rejects any explicit approval containing unresolved cases. Execution requires a separate permission.
 
-For the later GUI, put these actions in order from generation summary to review, approval and run. Default to unresolved cases during configuration. Keep field, technique, selection and exclusions under advanced filters. Show the decision source, conflicts and retained values before confirmation. Keep the target, request total and modifying actions visible at execution. Never infer a status from a field or endpoint name.
+In the browser, choose a suggested group, filter or explicit selection. Use All unresolved to review remaining decisions. Never infer a status from a field or endpoint name.
 
 ## Selection and history
 
@@ -41,7 +41,7 @@ Pairwise measurement reports complete, incomplete, unknown, not requested or not
 
 See [execution and reporting](api-results.md) for live counts, cancellation, history, filtering, coverage, reruns and explicit evidence-limit handling.
 
-Use `executeApproved(store, fixture, approval.id, permit, options)` under the [existing safeguards](api-execution-policy.md). Require the exact target and sum of chain lengths. Require `allowPost: true` for POST and `allowBulk: true` for multiple tests. A shorter filtered run needs its own approval. No public operations, automatic retries or external cleanup.
+Use `executeApproved(store, fixture, approval.id, permit, options)` under the [existing safeguards](api-execution-policy.md). Require the exact target and sum of chain lengths. Require `allowPost: true` for POST and `allowBulk: true` for multiple tests. A shorter filtered run needs its own approval. No public bulk execution, automatic retries or external cleanup.
 
 Independent workers share the target rate and concurrency gate. Within one test, captures are typed, private to the chain and available only after successful checks. A failed prerequisite stops its dependent step. The result keeps the original failure and identifies the blocked step. Missing captures, assertion failures, unverified checks, execution errors, safety decisions, skipped results and cancellations cannot pass.
 

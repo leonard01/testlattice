@@ -235,8 +235,15 @@ async function openReview(fresh=false) {
     ${filter("state","Approval",[["eligible","Ready"],["unresolved","Requires review"],["approved","Approved"]])}
     ${filter("source","Expectation",["documented","unresolved","bulk","individual","human-confirmed"])}</div>
     <div id="cases" class="stack"></div></section></div>`);
-  $("filters").onchange=e=>{if(e.target.id!=="search") act(()=>list());};
-  $("search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(screen==="review") act(()=>list());},220);};
+  const filters=$("filters");
+  function updateFilters(delay=0) {
+    clearTimeout(searchTimer);
+    if ($("filters")!==filters) return;
+    if (working || delay) searchTimer=setTimeout(()=>updateFilters(),delay||50);
+    else act(()=>list());
+  }
+  filters.onchange=e=>{if(e.target.id!=="search") updateFilters();};
+  $("search").oninput=()=>updateFilters(220);
   await list();
 }
 function selectedLabel() {
@@ -361,7 +368,7 @@ actions.approval=async()=>{
 actions.backReview=()=>openReview();
 actions.approve=async()=>{const a=await call("approve",{scope:approvalScope,confirm:approvalPlan.count});await actions.plan(a.id);};
 
-let plan,groupFilter={},failedIds=new Set(),activeRun;
+let plan,groupFilter={},failedIds=new Set();
 actions.plan=async id=>{
   approvalId=id;
   plan=await call("plan",{id});
@@ -413,6 +420,8 @@ actions.history=async offset=>{
 actions.results=async id=>{
   runId=id;groupFilter={};failedIds.clear();
   report=await call("summary",{run:id});
+  if (suite?.id !== report.suiteId) w=suite=generated=undefined;
+  approvalId=report.approvalId;
   const {dimensions:d,totals:t,generation:g,catalogue:c}=report;
   const operation=Object.entries(d.operation);
   const errorCount=d.verdict["execution-error"]?.planned||0;
@@ -424,6 +433,7 @@ actions.results=async id=>{
     `<div class="stack">
     ${metrics([["Planned",t.approved],["Executed",t.executed],["Passed",t.passed,"ok"],["Failed tests",t.failed,"bad"],["Failed assertions",failures,"bad"],
       ["Errors",errorCount],["Cancelled",cancelled],["Unexecuted",t.unexecuted]])}
+    <progress aria-label="Passed tests out of planned tests" max="${t.approved}" value="${t.passed}"></progress>
     <div class="line"><b>${(duration/1000).toFixed(2)} s · ${duration?(1000*report.steps.executed/duration).toFixed(1):"—"} requests/s</b>
       <p>${d.error?.suspended?.planned||0} suspended · ${d.verdict.blocked?.planned||0} blocked · ${d.verdict["safety-blocked"]?.planned||0} policy blocks · ${d.verdict.unverified?.planned||0} unverified · ${d.verdict.skipped?.planned||0} skipped</p></div>
     <div class="cols"><section class="card stack"><h2>Endpoint results</h2>
@@ -434,6 +444,7 @@ actions.results=async id=>{
     <details><summary>Warnings and omissions</summary>${pre(c)}</details></section></div>
     <section class="card stack"><div class="line"><h2>Failure groups</h2>
     ${t.failed?btn("rerunAll","Review rerun of "+t.failed+" failures","right"):""}</div>
+    <div class="line">${Object.entries(d.assertionIssue||{}).map(([category,x])=>tag(category+" · "+x.planned,"bad")).join("")}</div>
     <p>Cases with similar evidence are grouped together. A shared cause has not been established.</p>
     <div id="groups" class="stack"></div></section>
     <section class="card stack" id="records"><div class="line"><h2>Individual results</h2>${btn("resetRows","All results","link")+btn("rerunSelected","Rerun selected failures","right")}</div>
@@ -530,7 +541,9 @@ function requestForm(r={name:"New request",method:"GET",path:"/",parameters:[]},
   $("request").oninput=()=>{$("response").innerHTML="<p>Save the changed request first.</p>";};
 }
 function observationForm() {
-  return box("allow","Authorise one request to "+w.base)+(requestItem.method==="POST"?box("post","Allow POST for this observation"):"")+
+  const external=w.base.startsWith("https://");
+  const warning=external?"<p class=warn>"+(library.publicEnabled?"Only one external GET /store/order/1 on Petstore v3 is eligible. No credentials, POST or redirects.":"External operation execution is disabled.")+"</p>":"";
+  return warning+box("allow","Authorise one request to "+w.base)+(requestItem.method==="POST"?box("post","Allow POST for this observation"):"")+
     btn("observe","Send once")+`<div id="observed"></div><hr><h2>Explicit checks</h2>
     ${field("Expected status","expected","","type=number")}
     <label>Other checks · JSON array<textarea rows="5" id="checks">[]</textarea></label>

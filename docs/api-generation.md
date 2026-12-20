@@ -1,6 +1,6 @@
 # Deterministic API generation · experimental
 
-Use the [offline walkthrough](manual-testing/api-generation.md) with Node 22. Continue with [suite review and controlled execution](api-suites.md). The GUI and community or domain profiles remain outside this increment.
+Use the [offline walkthrough](manual-testing/api-generation.md) with Node 22. Continue with [suite review and controlled execution](api-suites.md). See the [API workspace](api-workspace.md) for the browser workflow. Community and domain profiles remain outside this increment.
 
 ```ts
 import {saveConfiguration} from "./api/generation/config.js";

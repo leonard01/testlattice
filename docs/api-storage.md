@@ -1,6 +1,6 @@
 # API definitions and local history
 
-The experimental TypeScript library now supports [specification import and controlled fixture requests](manual-testing/api-import-and-requests.md). The [offline generator](api-generation.md) builds suites from selected operations. [Suite review](api-suites.md) records scoped decisions and protects approved versions. It adds no browser page or public HTTP route. The [graphical testing workflow](manual-testing/graphical-library.md) remains available. No API feature is part of the v0.4.0 release.
+The experimental TypeScript library now supports [specification import and controlled fixture requests](manual-testing/api-import-and-requests.md). The [offline generator](api-generation.md) builds suites from selected operations. [Suite review](api-suites.md) records scoped decisions and protects approved versions. The [API workspace](api-workspace.md) delegates to these services on the local review server. The [graphical testing workflow](manual-testing/graphical-library.md) remains available. No API feature is part of the v0.4.0 release.
 
 ## What gets saved
 
