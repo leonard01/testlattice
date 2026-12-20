@@ -1,0 +1,28 @@
+# API definitions and local history
+
+The first API development increment is a TypeScript library. It adds no browser page, HTTP route, importer, generator, credential resolver or traffic. The [graphical testing workflow](manual-testing/graphical-library.md) remains available. No API feature is part of the v0.4.0 release.
+
+## What gets saved
+
+`createApiStore(root)` takes a trusted application data directory. It stores schema version 1 JSON in a separate `api-workspaces` directory. Existing browser definitions contain UI steps, page identities and browser evidence. The browser catalogue cannot safely interpret HTTP request graphs. There is no conversion of saved browser tests, no rewrite of their history and no mixed-suite execution.
+
+| Operation | Contract |
+|---|---|
+| `save(workspace, expectedRevision)` | Explicit author edit. Use zero for a new API and the exact stored revision for a replacement. IDs are lower-case UUIDs. Each revision contains a complete coherent API definition. |
+| `list()`, `open(id, revision?)` | Discover current IDs and revisions. Omit the revision for the latest one. A corrupt or unknown version fails closed. |
+| `appendGeneration(id, revision, suite, requests)` | Commit a new generated suite and its requests together. Supply new identities for the new batch. A collision rejects the whole operation. Existing manual edits survive. This method accepts definitions prepared by a caller. |
+| `approve(id, revision, suiteId, testIds)` | Bind a nonempty selection to the exact immutable revision and its digest. Missing assertions, pending reviews and unconfirmed inferences or observations block approval. |
+| `listApprovals()`, `approved(id)` | Resolve the original definitions. Only the returned selection is approved. Approval gives no permission to contact a target. |
+| `recordRun(result)`, `listRuns()`, `history(id)` | Store a terminal result once. Reopen the pinned definitions and recorded observations, even after later edits. The caller must supply one verdict for each selected test. |
+
+A workspace pins specification identity, source metadata and digest, generation settings and seed, requests, suites and per-test provenance. The specification document itself belongs to the later import increment. The current chain contract permits one step or a POST followed by a GET. Capture references may only refer to earlier steps in the same test. Raw responses, resolved secrets and captured values belong to the transient context. Evidence retains approved IDs, status codes, timings, sizes and assertion outcomes. Coverage rows distinguish a planned step from a recorded status. They do not calculate coverage percentages.
+
+## Persistence and limits
+
+Each write uses a unique staging name, flushes the complete JSON and publishes via a same-directory hard link. Competing writes to the same immutable name cannot replace one another. An interruption can leave an ignored staging file. Use a local filesystem with hard-link support. Unsupported filesystems fail the write. There is no automatic pruning or cross-machine synchronisation. Each record is limited to 32 MiB, with up to 5,000 tests per suite. These are storage bounds, not throughput measurements.
+
+Use synthetic values only. Basic authentication is represented by a credential ID and revision. The schema rejects common credential fields and inline authorisation values. It cannot identify every possible secret in user text. Treat the workspace as private. A digest checks consistency with an approval, without protecting against deliberate rewriting of the whole store.
+
+## Contract checks
+
+See the [storage checklist](manual-testing/api-storage.md) and [automated examples](../tests/unit/api-storage.test.mjs). The examples supply synthetic terminal outcomes directly. A future runner must independently authorise targets, execute requests, evaluate assertions and redact evidence. The storage checks establish structural consistency only.

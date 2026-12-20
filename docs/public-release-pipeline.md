@@ -4,7 +4,7 @@ Use the [release workflow](../.github/workflows/public-release-regression.yml) o
 
 ## Development branch
 
-Work directly on `release/v0.4.0`. Pushes there run typecheck, build, unit tests and the six core smoke cases. Manual dispatch is available once the workflow exists on the default branch. Development CI cannot approve a release. Open a release PR only when ready to validate it.
+The API development branch is `release/v0.5.0`. The `[test:api-storage]` marker also checks graphical persistence and editor switching there. Pushes to this branch and `release/v0.4.0` run typecheck, build, unit tests and the six core smoke cases. Manual dispatch is available once the workflow exists on the default branch. Development CI cannot approve a release. Open a release PR only when ready to validate it.
 
 ## Deterministic developer checks
 

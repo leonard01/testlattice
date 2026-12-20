@@ -1,6 +1,6 @@
 # Working on TestLattice
 
-This is a personal experiment in browser testing. Use `release/v0.4.0` for development. Check the branch and local changes first. Keep commits focused on real decisions, fixes or experiments. Explain the reason and any limitations in plain language.
+This is a personal experiment in browser testing. Use `release/v0.5.0` for API development. Keep API contracts browser-independent and leave UI workspaces compatible. Check the branch and local changes first. Keep commits focused on real decisions, fixes or experiments. Explain the reason and any limitations in plain language.
 
 ## Code and evidence
 
