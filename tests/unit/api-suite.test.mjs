@@ -42,8 +42,8 @@ test("API review status cannot clear a simultaneous uncertain input and missing 
   assert.ok(proposal.count>0);
   await proposal.apply();
   const guarded=await openSuite(store,w.id,suite.id);
-  assert.equal(guarded.approval().ids.length,0);
-  await assert.rejects(guarded.approval().approve(),/resolved/);
+  assert.equal(guarded.approval({}).ids.length,0);
+  await assert.rejects(guarded.approval({}).approve(),/resolved/);
 });
 
 test("API adding a body check retains individual status and timing checks",async t=>{
