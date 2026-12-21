@@ -32,9 +32,11 @@ export async function projectSteps(graph:Graph, sources:Sources, id:string, vers
   const roundTrip = {...graph,blocks,links:keys.slice(1).map((to,i)=>({from:keys[i],to}))};
   const checked = await reviewVisual(roundTrip,sources,id,version);
   check(sameSnapshot(result,checked.result),"The ordered steps or dependencies changed. Review the draft and retry.");
+  check(isDeepStrictEqual(roundTrip.iterations,graph.iterations),"The dataset selection changed. Review the draft and retry.");
   if (approved) {
     const prior = orderedBlocks(approved.graph);
-    if (isDeepStrictEqual(prior,blocks) && graph.page === approved.graph.page && graph.name === approved.graph.name)
+    if (isDeepStrictEqual(prior,blocks) && isDeepStrictEqual(graph.iterations,approved.graph.iterations) &&
+        graph.page === approved.graph.page && graph.name === approved.graph.name)
       check(sameSnapshot(approved,result),"The approved source bindings have changed. Inspect the saved revision.");
   }
   const {definition} = result;

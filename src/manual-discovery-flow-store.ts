@@ -335,6 +335,7 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
         canTriggerTransition: !!item.canReuseAcrossPages && !item.crossOriginLink &&
           ["button", "link"].includes(item.type) && item.actions.some(action => action.id === "click"),
         selectOptions: item.selectOptions, selector: ordinary[index].locator.selector,
+        textFieldFacts: ordinary[index].identityFingerprint && ordinary[index].textFieldFacts,
       }));
       return { url, elementRevision: saved.revision, elements: targets };
     },

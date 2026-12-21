@@ -4,6 +4,7 @@ import { branchPlan } from "../demo/conditional-graph.js";
 import { inspectGraph } from "../demo/visual-graph.js";
 import { sensitiveDraft } from "../demo/visual-model.js";
 import { canonicalDiscoveryPageURL } from "./discovery-element-store.js";
+import { iterationSelectionSchema } from "./iteration-contract.js";
 
 import type {VisualDiagnostic} from "../demo/visual-diagnostics.js";
 
@@ -61,12 +62,13 @@ const coordinate = z.number().finite().min(-1e7).max(1e7);
 const card = z.string().min(1).max(2000);
 export const visualGraph = z.object({
   schemaVersion:z.union([z.literal(1),z.literal(2)]), suiteId:id, name:label.min(1), description:field, page:page.optional(),
+  iterations:iterationSelectionSchema.optional(),
   blocks:z.array(block).max(500), links:z.array(z.object({ from:endpoint, to:endpoint, arm:z.enum(["TRUE","FALSE"]).optional() }).strict()).max(751),
   grouping:z.boolean(), expanded:z.array(key).max(500), closedVisits:z.array(card).max(10000),
   moved:z.array(z.tuple([card, z.object({ x:coordinate, y:coordinate }).strict()])).max(10000),
 }).strict().refine(graph => !sensitiveDraft(graph) &&
   graph.blocks.every(b=>b.kind==="IF" ? b.condition && leafCount(b.condition)<=10 : !b.join && !b.condition) &&
-  (graph.schemaVersion===2 ? graph.blocks.some(b=>b.kind==="IF") && !graph.grouping :
+  (graph.schemaVersion===2 ? !graph.iterations && graph.blocks.some(b=>b.kind==="IF") && !graph.grouping :
     graph.links.length<=501 && graph.links.every(e=>!e.arm) && graph.blocks.every(b=>b.kind!=="IF" && b.kind!=="Join")));
 export type Graph = z.infer<typeof visualGraph>;
 export type Block = Graph["blocks"][number];

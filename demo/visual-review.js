@@ -8,6 +8,7 @@ function invalidateCheck() {
   ++checkEpoch;
   clearTimeout(expiryTimer);
   validation = checkedIssues = knownSteps = undefined;
+  vb("iteration-preview").replaceChildren();
   validating = false;
   vb("ack").checked = false;
   vb("consent").hidden = true;
@@ -111,6 +112,25 @@ async function validateTest() {
     if (!response.ok || !payload.ticket || !payload.definition || !Array.isArray(checkedIssues) ||
         checkedIssues.some(i => i.severity === "error")) throw Error(payload.error || "Check the validation results.");
     validation = payload;
+    const preview = vb("iteration-preview");
+    preview.replaceChildren();
+    if (payload.iterationPreview) {
+      const details = make("details",null,"workspace-help");
+      details.open = true;
+      details.append(make("summary",`Resolved steps for ${payload.iterationPreview.length} selected rows`));
+      for (const [index,row] of payload.iterationPreview.entries()) {
+        const item = make("details");
+        item.append(make("summary",`Row ${index + 1}`));
+        const list = make("ol");
+        for (const step of row.steps) {
+          const value = step.value ?? step.expected;
+          list.append(make("li",step.description + (value === undefined ? "" : " · " + JSON.stringify(value))));
+        }
+        item.append(list);
+        details.append(item);
+      }
+      preview.append(details);
+    }
     knownSteps = payload.definition.stepCount ?? payload.definition.steps.length;
     if (payload.review) vb("validation").open = true;
     expiryTimer = setTimeout(() => {

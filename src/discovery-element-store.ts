@@ -10,6 +10,7 @@ import { replaceDiscoveryJSON } from "./discovery-local-json.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
 
 import { selectOptionsSchema } from "./discovery-select-options.js";
+import { textFieldFactsSchema } from "./text-field-facts.js";
 
 const maxStoredElements = 2000;
 const maxStoreBytes = 3 * 1024 * 1024;
@@ -29,6 +30,7 @@ const savedElement = z.object({
   linkDestinationFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   crossOriginLink: z.literal(true).optional(),
   flowTextEntry: z.literal(true).optional(),
+  textFieldFacts: textFieldFactsSchema.optional(),
   flowNativeFormControl: z.boolean().optional(),
   selectOptions: selectOptionsSchema.optional(),
   flowFieldEvidence: z.enum(["text", "username", "password", "blocked"]).optional(),
@@ -50,6 +52,7 @@ const savedElement = z.object({
       !element.identityFingerprint || element.linkDestinationFingerprint || element.sharedFrom)) return false;
   const actions = element.flowClickEligibility && element.flowClickEligibility !== "supported" ? [] : discoveryElementActions[element.type];
   return (!(element.flowTextEntry || element.flowFieldEvidence) || element.type === "textbox") &&
+    (!element.textFieldFacts || element.type === "textbox" && !!element.flowTextEntry) &&
     (!element.sharedFrom || !!element.identityFingerprint && ["button", "link"].includes(element.type)) &&
     (!element.selectOptions || element.type === "dropdown" && element.flowNativeFormControl === true) &&
     (!element.positionTarget || element.type === "button" && !element.identityFingerprint) &&

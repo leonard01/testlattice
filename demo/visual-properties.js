@@ -231,6 +231,10 @@ function configuration(node, panel) {
       const option = interaction(block);
       if (option?.needsValue) {
         const field = input("Input value", "value", block.action === "fill");
+        if (block.action === "fill" && !standardCanvas) {
+          if (draft?.iterations?.fill === block.key) field.readOnly = true;
+          panel.append(textValueControls(block));
+        }
         field.placeholder = ({ "select-option": "Exact option label", "enter-number": "Number", "set-slider": "Slider value",
           "set-date": "YYYY-MM-DD", "set-time": "HH:mm", "set-color": "#336699" })[block.action] ?? "Non-sensitive text";
         if (block.action === "select-option" && block.target.selectOptions)

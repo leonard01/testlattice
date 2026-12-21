@@ -158,7 +158,7 @@ function editGraphRow(card,block) {
   field("description","Description",block?.description);
   if (!block || block.expected !== undefined) field("expected",!block || block.assertion === "assert-url" ?
     "Expected URL / path" : block.assertion === "assert-count" ? "Expected element count" : "Expected text",block?.expected);
-  if (block?.value !== undefined) field("value","Input value",block.value);
+  if (block?.value !== undefined && draft?.iterations?.fill !== block.key) field("value","Input value",block.value);
   if(block?.locator!==undefined) field("locator","Target value",block.locator);
   if(block?.by==="role") field("role","Target role",block.role);
   if(block?.assertion==="assert-text") {
@@ -250,7 +250,10 @@ function showLinearSteps(rows) {
       const card = standardStepCard(step,index++);
       card.dataset.key = key;
       const info = make("details");
-      info.append(make("summary","Technical details"),make("pre",JSON.stringify(step,null,2)));
+      const datasetBound = draft.iterations?.fill === key && step.action.kind === "fill";
+      if (datasetBound) card.querySelector(".action").textContent = "Enter text · selected dataset values";
+      const displayed = datasetBound ? {...step,action:{...step.action,value:"Selected after dataset approval"}} : step;
+      info.append(make("summary","Technical details"),make("pre",JSON.stringify(displayed,null,2)));
       card.append(info);
       if (block?.reference) {
         const source = block.view?.flowSource.steps.find(s=>key+"/"+s.id===step.id);
@@ -273,6 +276,7 @@ function showLinearSteps(rows) {
           .filter(Boolean).join(" · "),"muted"));
         card.append(make("p","Editable fields below. Change action type, saved target or connections on the canvas.","muted"));
         card.append(button("Edit fields",()=>editGraphRow(card,block)));
+        if (block.action === "fill") card.append(textValueControls(block));
       }
       list.append(card);
     }
