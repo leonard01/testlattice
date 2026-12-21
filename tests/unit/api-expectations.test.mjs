@@ -5,7 +5,7 @@ import {protect} from "../../dist/api/redaction.js";
 import {requestSchema} from "../../dist/api/contracts.js";
 import {fixture} from "../fixtures/api/fixture.mjs";
 import {createApiStore} from "../../dist/api/store.js";
-import {generate} from "../../dist/api/generation/generator.js";
+import {generate,inputIssues} from "../../dist/api/generation/generator.js";
 import {configurationFor} from "../../dist/api/generation/config.js";
 import {resolveExpectation} from "../../dist/api/generation/expectations.js";
 import {importSpecification} from "../../dist/api/import.js";
@@ -165,7 +165,17 @@ test("Unmodified Petstore, identical generation inputs, explicit policy with no 
     if(phase==="before") assert.equal(plan.ids.length,81);
     else {
       const rows=batch.suite.tests.map(t=>inspector.inspect(t));
-      const affected=rows.filter(r=>r.notices.some(n=>n.source==="Coverage" && n.reason.includes("/password")));
+      // Re-evaluate the old uncertainty rule on the exact same requests.
+      // Empty arrays and absent optional bodies were already exempt.
+      const matching=rows.filter(r=>r.notices.some(n=>n.source==="Coverage" && n.reason.includes("/password")));
+      const affected=rows.filter((r,i)=>{
+        if(!matching.includes(r)) return false;
+        const request=batch.requests[i],operation=spec.catalogue.operations.find(o=>o.key===request.operation.key);
+        return inputIssues(operation,spec,true,request,false).some(issue=>issue.endsWith(" · sensitive property"));
+      });
+      assert.equal(matching.length,355);
+      assert.equal(affected.filter(r=>r.operation==="POST /user").length,179);
+      assert.equal(affected.filter(r=>r.operation==="POST /user/createWithList").length,173);
       assert.equal(affected.length,352);
       assert.ok(affected.every(r=>!r.reasonCodes.includes("uncertain")));
       assert.ok(plan.ids.length>559);
@@ -175,7 +185,7 @@ test("Unmodified Petstore, identical generation inputs, explicit policy with no 
       for(const row of rows) if(row.reasonCodes.length){
         const key=row.reasonCodes.join("+");overlaps[key]=(overlaps[key]??0)+1;
       }
-      console.log("Omissions",JSON.stringify({count:affected.length,overlaps,fields,constraints,
+      console.log("Omissions",JSON.stringify({matching:matching.length,count:affected.length,overlaps,fields,constraints,
         excluded:omitted.filter(s=>s.includes("/password"))}));
     }
     const ready=new Set(plan.ids);
