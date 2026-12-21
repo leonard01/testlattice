@@ -13,14 +13,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Verify product and dependency tree against 20a2481
         run: |
-          test "$(git rev-parse HEAD^)" = "20a2481ffe509fa7251e608fadb0dbf4f3dd39d0"
-          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/external-validation.yml' ':!scripts/qa-*-430.mjs'
+          test "$(git rev-parse HEAD^^)" = "20a2481ffe509fa7251e608fadb0dbf4f3dd39d0"
+          git diff --exit-code HEAD^^ HEAD -- . ':!.github/workflows/external-validation.yml' ':!scripts/qa-*-430.mjs'
           git log -1 --format='%H %s'
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
@@ -30,12 +30,6 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - name: Read four pinned documents and the exact reviewed Petstore snapshot
         run: node scripts/qa-validation-430.mjs --documents
-      - name: Two authorised diagnostics in separate isolated workspaces
-        if: github.event.created && github.event.head_commit.message == 'Validate release 20a2481 with isolated catalogues and two authorised external diagnostics'
-        env:
-          TESTLATTICE_PETSTORE_READ: '1'
-          TESTLATTICE_EXPAND: '1'
-        run: node scripts/qa-diagnose-430.mjs --one-missing-read-and-one-echo
       - name: Full catalogue design and isolation with all provider grants off
         if: always() && hashFiles('validation/receipts.json') != ''
         run: node scripts/qa-generate-430.mjs

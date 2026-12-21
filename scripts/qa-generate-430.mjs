@@ -107,7 +107,7 @@ try{
       if(await p.locator("#welcome-dismiss").isVisible())await p.locator("#welcome-dismiss").click();
       assert.equal(await p.locator("#named").inputValue(),"");
       assert.equal(await p.locator("#suiteBar,#cases,#results").count(),0);
-      assert.ok(await p.locator("#openNamed").isDisabled());
+      assert.ok(await p.locator('[data-do="openNamed"]').isDisabled());
       assert.equal(await p.locator("#named option").count(),retained.size+1);
       m.cleanLanding=true;
       if(!await p.locator("#named").inputValue()) await p.screenshot({path:out+"/landing.png"});
