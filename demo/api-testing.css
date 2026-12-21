@@ -43,6 +43,7 @@ p,small,.sub {color:var(--muted);overflow-wrap:anywhere}
 small,.sub {font-size:12px}
 .title {margin:24px 0 20px}
 .title p,h2+p {margin-top:5px}
+#policyFields {grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
 .grid,.cols,.metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:15px}
 .cols {grid-template-columns:minmax(0,1.5fr) minmax(310px,1fr);gap:20px;align-items:start}
 .card,.metrics {background:var(--panel);border:1px solid var(--border);border-radius:13px;padding:19px;min-width:0}

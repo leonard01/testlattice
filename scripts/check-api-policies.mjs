@@ -15,6 +15,13 @@ export async function checkPolicies({origin,p,store,go,choose,by,landing,wait,sa
   await go("generate");await wait("#policyForm");
   assert.ok(await by("policy-invalid").evaluate(el=>document.activeElement===el));
   for(const option of ["invalid","multiple","missing","schema"]) assert.equal(await by("policy-"+option).inputValue(),defaults[option]);
+  const clipped=await p.locator("#policyFields select").evaluateAll(fields=>fields.filter(field=>{
+    const ctx=document.createElement("canvas").getContext("2d"),style=getComputedStyle(field);
+    ctx.font=style.font;
+    const label=ctx.measureText(field.selectedOptions[0].textContent).width;
+    return label+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+24>field.clientWidth;
+  }).map(field=>field.id));
+  assert.deepEqual(clipped,[],"First-use policy choices should fit beside the dropdown arrow");
   await proof("01-first-use");await go("cancelPolicy");
   assert.deepEqual(await store.open(pet),original);assert.equal(await store.applicationPolicy(),undefined);
   assert.deepEqual(await store.listRuns(),[]);assert.deepEqual(await store.listAudits(),[]);
