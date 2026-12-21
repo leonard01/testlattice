@@ -11,7 +11,8 @@ const digest=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 import {createApiStore} from "../dist/api/store.js";
 
 const policyJourney=process.argv.includes("--policies");
-const out="qa-audit/api-workspace/"+(policyJourney?"policies":"suites");
+const catalogue=process.argv.includes("--documents-only");
+const out="qa-audit/api-workspace/"+(catalogue?"catalogue":policyJourney?"policies":"suites");
 await mkdir(out,{recursive:true});
 const journal=[],errors=[],external=[];
 const root=await mkdtemp(join(tmpdir(),"api-review-"));
@@ -278,7 +279,10 @@ async function existingSuiteJourney(){
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
 }
 try {
-  if(policyJourney){
+  if(catalogue){
+    const {catalogueChecks}=await import("./check-api-catalogue.mjs");
+    await catalogueChecks({origin,p,store,go,by,landing,wait,save,proof,stop,launch,pick,ready,out,live:false});
+  }else if(policyJourney){
     const {checkPolicies}=await import("./check-api-policies.mjs");
     await checkPolicies({origin,p,store,go,choose,by,landing,wait,save,proof,stop,launch,pick,ready,text,out});
   }else await existingSuiteJourney();

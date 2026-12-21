@@ -44,12 +44,16 @@ function extract(root:Dict):Catalogue {
     fail("Choose a Swagger 2.0 or OpenAPI 3.0.x document.");
   }
   const info = map(root.info);
-  const title = string(info.title), version = string(info.version);
+  const title = string(info.title);
+  // HTTPBin publishes Swagger 2.0 with an explicitly blank info.version.
+  // Preserve that fact. The content digest still identifies each import.
+  const version=v2 && info.version==="" ? "" : string(info.version);
   const warnings = new Set<string>();
   function warn(message:string) {
     warnings.add(message.slice(0,1024));
     if (warnings.size > 1000) fail("Too many unsupported features. Reduce the specification.");
   }
+  if (!version) warn("Blank Swagger version · use the document digest for revision identity");
   let expansions = 0;
   function resolve(v:unknown, at:string, depth=0):Dict | undefined {
     if (++expansions > 15000 || depth > 24) fail("Reference expansion limit exceeded.");

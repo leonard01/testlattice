@@ -8,7 +8,7 @@ import type {ApiRequest, ApiResponse, JsonValue} from "./contracts.js";
 
 export const documentLimit = 1024 * 1024;
 type Wire = {method:"GET"|"POST"; path:string; headers:Record<string,string>; body?:string};
-import {petstoreBase,fakeBase,profile,TargetGate,DispatchError,type Configuration,type Note} from "./policy.js";
+import {petstoreBase,fakeBase,dummyBase,binBase,expandBase,profile,TargetGate,DispatchError,type Configuration,type Note} from "./policy.js";
 export {DispatchError};
 function transfer(address:string, port:number, wire:Wire, max:number, ms:number, signal?:AbortSignal,
                   tlsHost?:string,sent?:()=>void):Promise<ApiResponse> {
@@ -63,7 +63,23 @@ export type SpecificationReader = (raw:string) => Promise<Uint8Array>;
 // Host configuration, never derived from the uploaded document. Pin the
 // checked IP for the socket while retaining certificate validation and SNI.
 // One process-wide gate for document downloads, observations and approved runs.
-const demoGate = new TargetGate(profile({profile:"standard",rps:1,concurrency:1,timeoutMs:5000}));
+const demoGate = new TargetGate(profile({profile:"standard",rps:1,concurrency:1,timeoutMs:5000,sensitive:["origin","headers","x-forwarded-for","x-real-ip","via"]}));
+export const expandDocument=expandBase+"/api-docs/swagger-ui-init.js";
+
+// The practice site publishes the raw JSON object inside Swagger UI's
+// bootstrap. Slice the exact bytes. Never evaluate JavaScript or follow URLs.
+export function embeddedPracticeDocument(bytes:Uint8Array) {
+  const source=new TextDecoder("utf8",{fatal:true}).decode(bytes);
+  const match=/^  var options = \{\r?\n  "swaggerDoc": (\{[\s\S]*?^  \}),\r?\n  "customOptions":/m.exec(source);
+  if(!match || source.split('"swaggerDoc":').length!==2) throw new Error("Unrecognised practice document wrapper.");
+  try {
+    const data=JSON.parse(match[1]);
+    if(data.openapi==="3.0.0" && data.info?.title==="Practice API" && data.servers?.[0]?.url===expandBase)
+      return Buffer.from(match[1]);
+  } catch { /* reject executable expressions and malformed JSON */ }
+  throw new Error("Invalid practice document.");
+}
+
 export function publicSpecifications(allowed:readonly string[]):SpecificationReader {
   const urls = new Set(allowed);
   return async raw => {
@@ -86,7 +102,7 @@ export function publicSpecifications(allowed:readonly string[]):SpecificationRea
           documentLimit,5000,signal,url.hostname,sent));
       if (result.status >= 300 && result.status < 400) throw new DispatchError("redirect");
       if (result.status !== 200) throw new Error("Specification download requires HTTP 200.");
-      return result.body;
+      return raw===expandDocument?embeddedPracticeDocument(result.body):result.body;
     } finally { clearTimeout(timer); }
   };
 }
@@ -147,7 +163,21 @@ export function authoriseFixture(server:Server, specPaths:string[], operations:s
 const petstore:Fixture = Object.freeze({origin:petstoreBase,readSpecification:publicSpecifications([petstoreBase+"/openapi.json"])});
 export const fakeDocument = fakeBase+"/swagger/v1/swagger.json";
 const fake:Fixture = Object.freeze({origin:fakeBase,readSpecification:publicSpecifications([fakeDocument])});
+export const extraExamples=Object.freeze([
+  Object.freeze({base:dummyBase,flag:"TESTLATTICE_DUMMYJSON",name:"DummyJSON",site:dummyBase,ui:dummyBase+"/docs",
+    document:dummyBase+"/openapi.json",get:"/test",post:"/products/add",body:Object.freeze({title:"TestLattice"})}),
+  Object.freeze({base:binBase,flag:"TESTLATTICE_HTTPBIN",name:"HTTPBin",site:binBase,ui:binBase+"/",
+    document:binBase+"/spec.json",get:"/json",post:"/post",body:Object.freeze({message:"TestLattice"})}),
+  Object.freeze({base:expandBase,flag:"TESTLATTICE_EXPAND",name:"Expand Testing",site:"https://practice.expandtesting.com",
+    ui:expandBase+"/api-docs/",document:expandDocument,get:"/health-check",post:"/echo",body:Object.freeze({name:"TestLattice"})}),
+]);
+const additional=new Map<string,Fixture>(extraExamples.map(e=>[e.base,Object.freeze({
+  origin:e.base,readSpecification:publicSpecifications([e.document]),
+})]));
+const isPublic=(fixture:Fixture)=>fixture===petstore || fixture===fake || additional.get(fixture.origin)===fixture;
 export function publicGrant(target:string) {
+  const entry=extraExamples.find(e=>e.base===target);
+  if(entry && process.env[entry.flag]==="1") return additional.get(target)!;
   if (target === petstoreBase) return petstoreReadGrant();
   if (target === fakeBase && process.env.TESTLATTICE_FAKEREST === "1") return fake;
   throw new DispatchError("scope");
@@ -157,7 +187,7 @@ export function petstoreReadGrant() {
   return petstore;
 }
 export function settingsFor(fixture:Fixture) {
-  return fixture === petstore || fixture === fake ? demoGate.settings : requirePolicy(fixture).gate.settings;
+  return isPublic(fixture) ? demoGate.settings : requirePolicy(fixture).gate.settings;
 }
 export type Permit = {target:string; count:number; allowPost:boolean; allowBulk?:boolean;allowPublic?:boolean};
 export type ResolveBasic = (reference:NonNullable<ApiRequest["auth"]>) => {username:string; password:string};
@@ -227,7 +257,7 @@ function checkContent(response:ApiResponse) {
 
 export const syntheticAuthor = Object.freeze({id:1,idBook:1,firstName:"Test",lastName:"Lattice"});
 export function publicLimit(target:string) {
-  return target === fakeBase ? 20 : target === petstoreBase ? 1 : 0;
+  return target === fakeBase ? 20 : target === petstoreBase || additional.has(target) ? 1 : 0;
 }
 
 // Rebuild a closed set of wires. Never forward uploaded headers, paths or body text.
@@ -235,6 +265,17 @@ export function publicWire(target:string,r:ApiRequest):Wire {
   const deny = ():never => { throw new DispatchError("scope"); };
   if (r.auth || r.malformedJson !== undefined ||
       (r.operation && r.operation.key !== r.method+" "+r.path)) return deny();
+  const entry=extraExamples.find(e=>e.base===target);
+  if(entry) {
+    if(r.parameters.length) return deny();
+    const prefix=new URL(entry.base).pathname.replace(/\/$/,"");
+    if(r.method==="GET" && r.path===entry.get && r.body===undefined)
+      return {method:"GET",path:prefix+entry.get,headers:{}};
+    if(r.method!=="POST" || r.path!==entry.post || JSON.stringify(r.body)!==JSON.stringify(entry.body)) return deny();
+    const body=JSON.stringify(entry.body);
+    return {method:"POST",path:prefix+entry.post,body,headers:{"content-type":"application/json",
+      "content-length":String(Buffer.byteLength(body))}};
+  }
   const p = r.parameters[0];
   if (r.method === "GET" && r.body === undefined && r.parameters.length === 1 && p.in === "path") {
     if (target === petstoreBase && r.path === "/store/order/{orderId}" && p.name === "orderId" && p.value === 1)
@@ -290,7 +331,7 @@ function publicPlan(fixture:Fixture,target:string,requests:ApiRequest[],permit:P
 }
 
 export function authorisePlan(fixture:Fixture, target:string, requests:ApiRequest[], permit:Permit, note:Note) {
-  if (fixture === petstore || fixture === fake) return publicPlan(fixture,target,requests,permit,note);
+  if (isPublic(fixture)) return publicPlan(fixture,target,requests,permit,note);
   const {allowed,gate} = requirePolicy(fixture);
   const plan = structuredClone(requests.map(r => requestSchema.parse(r)));
   if (target !== fixture.origin || permit?.target !== target ||

@@ -98,7 +98,11 @@ try {
     const urls=await p.locator("#examples a[target=_blank]").evaluateAll(links=>links.map(x=>x.href));
     assert.deepEqual(urls,["https://github.com/kasuken/fakerestapi","https://fakerestapi.azurewebsites.net/index.html",
       "https://fakerestapi.azurewebsites.net/swagger/v1/swagger.json","https://github.com/swagger-api/swagger-petstore",
-      "https://petstore3.swagger.io/","https://petstore3.swagger.io/api/v3/openapi.json"]);
+      "https://petstore3.swagger.io/","https://petstore3.swagger.io/api/v3/openapi.json",
+      "https://dummyjson.com/","https://dummyjson.com/docs","https://dummyjson.com/openapi.json",
+      "https://httpbin.org/","https://httpbin.org/","https://httpbin.org/spec.json",
+      "https://practice.expandtesting.com/","https://practice.expandtesting.com/api/api-docs/",
+      "https://practice.expandtesting.com/api/api-docs/swagger-ui-init.js"]);
     await p.screenshot({path:out+"/"+theme+"-examples.png",fullPage:true});
     await by("nav-existing").click();
     await wait('#nav-existing[aria-current="page"]');

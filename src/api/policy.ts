@@ -27,6 +27,9 @@ export function profile(options:Partial<Configuration>={}):Configuration {
 const scope = z.string().regex(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/).refine(v => Number(v.split(":").at(-1)) <= 65535);
 export const fakeBase = "https://fakerestapi.azurewebsites.net";
 export const petstoreBase = "https://petstore3.swagger.io/api/v3";
+export const dummyBase="https://dummyjson.com";
+export const binBase="https://httpbin.org";
+export const expandBase="https://practice.expandtesting.com/api";
 const uuid = z.string().uuid();
 export const profileRecord = z.object({id:uuid,scope,settings:validatedProfile}).strict();
 export const errors = z.enum(["redirect","response-limit","timeout","transport","cancelled","invalid-request",
@@ -49,7 +52,7 @@ const event = z.object({
 }).strict();
 export const auditRecord = z.object({
   id:uuid,apiId:uuid,testId:uuid.optional(),bulkAllowed:z.boolean().optional(),revision:z.number().int().positive(),approvalId:uuid.optional(),
-  mode:z.enum(["test","observation"]),scope:z.union([scope,z.literal(petstoreBase),z.literal(fakeBase)]).optional(),settings:validatedProfile.optional(),
+  mode:z.enum(["test","observation"]),scope:z.union([scope,z.enum([petstoreBase,fakeBase,dummyBase,binBase,expandBase])]).optional(),settings:validatedProfile.optional(),
   startedAt:z.string().datetime(),completedAt:z.string().datetime(),
   permittedCount:z.number().int().nonnegative().safe().optional(),postAllowed:z.boolean(),
   requests:z.array(z.object({requestId:uuid,method:z.enum(["GET","POST"]),timeoutMs:z.number().int(),

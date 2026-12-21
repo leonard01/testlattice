@@ -244,9 +244,9 @@ function exampleHelp() {
     <div class="stack"><p>External links open in a new tab. Importing a contract grants no permission to send test requests.</p>
     <p><strong>File</strong> · Find the snapshot in your checkout under <code>examples/api-specifications/public/</code> or open a current JSON link below and save it unchanged.
     Choose <strong>Specification file</strong>, set <strong>Override base URL</strong> to the listed base and select <strong>Import specification</strong>.</p>
-    <p><strong>Online</strong> · Check <strong>Import from an authorised HTTPS URL</strong>, enter a listed JSON URL and import. This fetches one current document. A saved snapshot can differ.</p>
+    <p><strong>Online</strong> · Check <strong>Import from an authorised HTTPS URL</strong>, enter a listed specification URL and import. This fetches one current document. A saved snapshot can differ.</p>
     ${library.examples.map(e=>`<div class="stack"><h3>${esc(e.name)}</h3>
-      <div class="line">${link(e.site,"Official project")} ${link(e.ui,"Swagger UI")} ${link(e.document,"Current JSON")}</div>
+      <div class="line">${link(e.site,"Official project")} ${link(e.ui,e.name==="DummyJSON"?"API docs":"Swagger UI")} ${link(e.document,e.document.endsWith(".js")?"Embedded OpenAPI · use URL import":"Current JSON")}</div>
       <small>${e.snapshot?"Local snapshot · examples/api-specifications/public/"+esc(e.snapshot):"Download only · no bundled copy"}</small>
       <span>Base · ${esc(e.base)}</span>${publicScope(e.base)}</div>`).join("")}</div></details>`;
 }
@@ -257,7 +257,7 @@ actions.capabilities=(_,button)=>{
     <h3>Current limitations</h3>
     <p>Automated discovery and generation without a specification are unavailable. Some constraints and application behaviours need manual checks.
     Only authorised local fixtures and specific public operations can run. Public examples require explicit consent, including separate POST permission.
-    Fake REST API allows up to 20 requests per execution. Petstore allows one read. Public requests run one at a time, at most once per second.</p>
+    Fake REST API allows up to 20 requests per execution. Petstore allows one read. Other examples allow one GET or separately authorised POST. Public requests run one at a time, at most once per second.</p>
     <div>${btn("examples","Example APIs and import help","link")} · <a href="https://github.com/leonard01/testlattice/blob/release/v0.5.0/docs/api-workspace.md" target="_blank" rel="noopener noreferrer">API guide ↗</a></div>
     <h3>Planned enhancements · unavailable in this preview</h3>
     <p>First priority is discovery and generation without Swagger. Ideas include HAR and Postman imports, opt-in browser traffic discovery, framework-aware source scanning, reconciliation across catalogues and reverse-engineered provisional OpenAPI documents.</p>
@@ -328,7 +328,7 @@ actions.home=async()=>{
     <div class="line">${box("byUrl","Import from an authorised HTTPS URL")}</div>
     <label id="upload">Specification file<input type="file" accept=".json,.yaml,.yml" id="uploadFile"></label>
     <div id="remote" hidden>${field("Specification URL","url",library.documents[1],'list="urls"')}<datalist id="urls">${options(library.documents)}</datalist>
-    <p>Only listed Fake REST API and Petstore URLs are enabled. One document request.</p></div>
+    <p>Only listed example document URLs are enabled. One document request.</p></div>
     <details><summary>Override base URL</summary>${field("Base URL","base")}</details>
     <div>${btn("upload","Import specification","primary")}</div></section>
     <section class="card stack">${tag("Controlled demo","ok")}<h2>Warehouse API</h2>

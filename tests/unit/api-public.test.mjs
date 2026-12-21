@@ -13,7 +13,7 @@ import {createTest} from "../../dist/api/requests.js";
 import {importSpecification} from "../../dist/api/import.js";
 import {executeApproved,inspectRequest} from "../../dist/api/execution.js";
 import {fakeBase as target,petstoreBase} from "../../dist/api/policy.js";
-import {authorisePlan,publicGrant,settingsFor} from "../../dist/api/transport.js";
+import {extraExamples,embeddedPracticeDocument,publicWire,publicLimit,authorisePlan,publicGrant,settingsFor} from "../../dist/api/transport.js";
 
 test("API public int32 probes are fixed representation boundaries, including both out-of-range values",()=>{
   const field={location:"path",name:"id",label:"path.id",trail:[],required:true,base:1,schema:{type:"integer",format:"int32"}};
@@ -26,6 +26,64 @@ const get={id:id(),name:"Author",method:"GET",path:"/api/v1/Authors/{id}",parame
 const post={id:id(),name:"Echo",method:"POST",path:"/api/v1/Authors",parameters:[],
   body:{id:1,idBook:1,firstName:"Test",lastName:"Lattice"}};
 const permit={target,count:1,allowPublic:true,allowPost:false};
+test("Practice spec extraction is byte-exact JSON, never an executable script",()=>{
+  const json='{\n    "openapi": "3.0.0", "info":{"title":"Practice API"}, "servers":[{"url":"https://practice.expandtesting.com/api"}]\n  }';
+  const envelope=s=>Buffer.from('  var options = {\n  "swaggerDoc": '+s+',\n  "customOptions": {}\n};');
+  assert.deepEqual(embeddedPracticeDocument(envelope(json)),Buffer.from(json));
+  for(const s of [json.replace("Practice API","Other"),json.replace('"3.0.0"','process.exit()'),"null",json+', "swaggerDoc": '+json])
+    assert.throws(()=>embeddedPracticeDocument(envelope(s)));
+});
+
+test("Additional public examples enforce independent grants, exact bodies and one shared gate",async t=>{
+  const seen=[];
+  t.mock.method(dns,"lookup",async()=>[{address:"8.8.8.8",family:4}]);
+  t.mock.method(https,"request",(opts,receive)=>{
+    const req=new EventEmitter();
+    req.destroy=()=>{};
+    req.end=body=>{
+      seen.push({opts,body,at:performance.now()});
+      const response=Object.assign(new EventEmitter(),{headers:{"content-type":"application/json"},statusCode:200});
+      receive(response);
+      response.emit("data",Buffer.from("{}"));response.emit("end");
+    };
+    return req;
+  });
+  syncBuiltinESMExports();
+  t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  const sends=[],starts=[];
+  for(const e of extraExamples){
+    const saved=process.env[e.flag];
+    t.after(()=>{if(saved===undefined) delete process.env[e.flag];else process.env[e.flag]=saved;});
+    delete process.env[e.flag];assert.throws(()=>publicGrant(e.base));
+    process.env[e.flag]="1";
+    const grant=publicGrant(e.base);
+    assert.equal(publicLimit(e.base),1);
+    assert.equal(publicLimit(e.base+"/"),0);
+    const read={...get,path:e.get,parameters:[]},write={...post,path:e.post,body:e.body};
+    const plan=(r,changes={})=>authorisePlan(grant,e.base,[r],{...permit,target:e.base,...changes},(type,data)=>{if(type==='dispatched')starts.push(data.monotonicMs); });
+    assert.throws(()=>plan(write));
+    assert.throws(()=>plan(read,{allowPublic:false}));
+    assert.throws(()=>plan(read,{count:2}));
+    assert.throws(()=>plan(write,{target:target,allowPost:true}));
+    assert.equal(typeof plan(read),"function");
+    for(const r of [{...write,body:{...e.body,more:1}},{...write,body:{}},{...write,method:"GET"},
+      {...read,path:"/login"},{...read,parameters:[{in:"header",name:"X-Test",value:"test"}]},
+      {...read,path:e.get+"?x"},{...read,auth:{kind:"basic",credentialId:id(),revision:1}}])
+      assert.throws(()=>publicWire(e.base,r));
+    sends.push(plan(write,{allowPost:true}));
+  }
+  assert.equal(seen.length,0);
+  await Promise.all(sends.map(send=>send(new Map())));
+  assert.deepEqual(seen.map(x=>x.opts.path),["/products/add","/post","/api/echo"]);
+  assert.deepEqual(seen.map(x=>JSON.parse(x.body)),[{title:"TestLattice"},{message:"TestLattice"},{name:"TestLattice"}]);
+  for(const [i,x] of seen.entries()){
+    assert.equal(x.opts.servername,new URL(extraExamples[i].base).hostname);
+    assert.equal(x.opts.headers.host,x.opts.servername);
+    assert.equal(x.opts.hostname,"8.8.8.8");
+    if(i) assert.ok(starts[i]-starts[i-1]>=1000);
+    await assert.rejects(sends[i](new Map()));
+  }
+});
 function enable(t) {
   const prior=process.env.TESTLATTICE_FAKEREST;
   t.after(()=>{if(prior===undefined) delete process.env.TESTLATTICE_FAKEREST; else process.env.TESTLATTICE_FAKEREST=prior;});

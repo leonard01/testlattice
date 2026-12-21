@@ -11,7 +11,7 @@ import {digest,saveConfiguration,techniques} from "./generation/config.js";
 import {generateSaved} from "./generation/generator.js";
 import {decideSuggestion,type Proposal} from "./assertions.js";
 import {buildRequest,createTest} from "./requests.js";
-import {authoriseFixture,settingsFor,publicGrant,publicLimit,publicWire,syntheticAuthor,fakeDocument,publicSpecifications,type Fixture} from "./transport.js";
+import {authoriseFixture,settingsFor,publicGrant,publicLimit,publicWire,syntheticAuthor,fakeDocument,extraExamples,publicSpecifications,type Fixture} from "./transport.js";
 import {petstoreBase,fakeBase} from "./policy.js";
 import {inspectRequest,startExecution,restrictedOperation} from "./execution.js";
 import {openReport,type ResultFilter} from "./report.js";
@@ -20,7 +20,7 @@ type Suite = Awaited<ReturnType<typeof openSuite>>;
 type Report = Awaited<ReturnType<typeof openReport>>;
 type Preview = ReturnType<Suite["expectations"]>|ReturnType<Suite["edit"]>;
 type Warehouse = {access:Fixture;faults:Set<string>;close:()=>Promise<void>};
-const documents = ["https://petstore.swagger.io/v2/swagger.json",petstoreBase+"/openapi.json",fakeDocument];
+const documents = ["https://petstore.swagger.io/v2/swagger.json",petstoreBase+"/openapi.json",fakeDocument,...extraExamples.map(e=>e.document)];
 const ids = z.array(apiId).min(1).max(5000);
 const filters = z.object({operation:z.string(),method:z.string(),endpoint:z.string(),technique:z.string(),
   field:z.string(),violation:z.string(),assertion:z.string(),expected:z.string(),observed:z.number(),
@@ -38,6 +38,8 @@ function examples() {
     {name:"Swagger Petstore v3",base:petstoreBase,site:"https://github.com/swagger-api/swagger-petstore",ui:"https://petstore3.swagger.io/",
       document:documents[1],enabled:process.env.TESTLATTICE_PETSTORE_READ === "1",
       scope:"One GET /store/order/{orderId} with numeric orderId 1. No POST.",snapshot:"petstore-v3.json"},
+    ...extraExamples.map(e=>({...e,enabled:process.env[e.flag]==="1",
+      scope:"One GET "+e.get+" or nonpersistent POST "+e.post+" using exactly the JSON below. No parameters."})),
   ];
 }
 
