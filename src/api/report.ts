@@ -250,9 +250,13 @@ export function executionReport(history:History) {
     results:(filter:ResultFilter={},offset?:number,limit?:number) => page(ordered.filter(r => matches(r,filter)),offset,limit),
     groups:(offset?:number,limit?:number) => page(issues,offset,limit),inspect,rerunSelection,
     exportResults:() => canonical({version:1,summary,issues,results:ordered,
-      policies:suite.generation?.expectations && history.tests.map(t=>({id:t.id,rule:t.generated?.rule,
-        rationale:t.generated?.rationale,assertions:t.chain.flatMap(step=>step.assertions.map(a=>({
-          origin:a.origin,decision:a.decision,kind:a.check.kind,...(a.check.kind==="schema"||a.check.kind==="status-set"||a.check.kind==="status"?{check:a.check}:{})}))}))})};
+      policies:suite.generation?.expectations && history.tests.map(t=>{
+        const assertions=t.chain.flatMap(step=>step.assertions.map(a=>{
+          const check=["schema","status-set","status","documented-status"].includes(a.check.kind)?a.check:undefined;
+          return {origin:a.origin,decision:a.decision,kind:a.check.kind,check};
+        }));
+        return {id:t.id,rule:t.generated?.rule,rationale:t.generated?.rationale,assertions};
+      })})};
 }
 
 export async function openReport(store:Store,runId:string) {
