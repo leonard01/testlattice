@@ -88,7 +88,15 @@ const designs=[];
 async function probe(name,rows,spec){
   const candidates=rows.filter(r=>!r.unresolved && r.request.method==="GET" &&
     (name==="dummy"?["/icon/{hash}/{size}","/image/{size}"].includes(r.request.path):name==="bin"&&r.request.path==="/image"));
-  for(const {test,request,review} of candidates){
+  const negatives=candidates.filter(r=>r.test.generated.rule.invalid);
+  assert.equal(negatives.length,name==="dummy"?12:name==="bin"?3:0);
+  for(const {test} of negatives){
+    assert.deepEqual(test.generated.rule.selectors,["400","422"]);
+    assert.deepEqual(test.chain[0].assertions.map(a=>a.check.kind),["status-set"]);
+  }
+  // Only the 48 success designs assert image media. The other 15
+  // exercise validation errors on the same paths.
+  for(const {test,request,review} of candidates.filter(r=>!r.test.generated.rule.invalid)){
     const icon=request.path.startsWith("/icon/");
     const expected=icon?(request.parameters.find(p=>p.name==="type")?.value==="svg"?"image/svg+xml":"image/png"):undefined;
     const alternatives=icon?["image/png","image/svg+xml"]:["image/png","image/jpeg","image/webp",
@@ -249,6 +257,23 @@ try{
       assert.deepEqual(again.facets(),m.facets);
       await go("suite");await p.locator("#cases tbody").waitFor();
       await p.screenshot({path:out+"/"+m.name+"-reopened.png"});
+      if(m.grouping.priorGroups>m.grouping.groups){
+        const groups=again.decisions({}).groups;
+        const index=groups.findIndex(g=>g.parts?.length>1);
+        await go("configureCases");
+        const options=p.locator("#compatible");
+        await options.selectOption(String(index));await idle();
+        await p.locator("#groupDetail details[open]").first().waitFor();
+        const detail=await p.locator("#groupDetail").innerText();
+        assert.ok(detail.includes(groups[index].ids.length+" in this group"));
+        assert.equal(await options.locator("option").count(),groups.length+groups.flatMap(g=>g.parts??[]).length);
+        await p.screenshot({path:out+"/"+m.name+"-group.png"});
+        const partIndex=groups.length+groups.slice(0,index).flatMap(g=>g.parts??[]).length;
+        await options.selectOption(String(partIndex));await idle();
+        assert.ok((await p.locator("#groupDetail").innerText()).includes(groups[index].parts[0].ids.length+" in this group"));
+        await p.keyboard.press("Escape");await idle();
+        m.grouping.browserChecked=true;
+      }
       if(m.name==="dummy"){
         await p.locator("#endpoint").selectOption("/icon/{hash}/{size}");await idle();
         const id=designs.find(d=>d.name==="dummy"&&d.path.startsWith("/icon/")).id;

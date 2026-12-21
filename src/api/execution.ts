@@ -97,7 +97,10 @@ async function prepare(store:Store,fixture:Fixture,workspace:ApiWorkspace,revisi
       parameterCount:r.parameters.length,authenticated:!!r.auth,
       bodyBytes:Buffer.byteLength(r.malformedJson ?? JSON.stringify(r.body) ?? ""),
     }));
-    const send = authorisePlan(fixture,workspace.baseUrl,requests,plan ? {...permit,count:requests.length} : permit,note);
+    const partialMedia=plan?.test.chain.map(step=>!step.captures.length &&
+      step.assertions.some(({check})=>check.kind==="representation" && check.byStatus==="partial") &&
+      step.assertions.every(({check})=>!("pointer" in check)));
+    const send = authorisePlan(fixture,workspace.baseUrl,requests,plan ? {...permit,count:requests.length} : permit,note,partialMedia);
     const extra=[...new Set([...settings.sensitive,...requests.flatMap(r=>protectedFields(workspace,r).fields)])];
     return {audit,requests,send,finish,errorOutcome,extra};
   } catch (error) {
@@ -151,7 +154,7 @@ async function executeTest(workspace:ApiWorkspace,test:ApiTest,prepared:Awaited<
     }
     const body = decode(response);
     const evidence:ApiExecutionEvidence = {
-      stepId:step.id,statusCode:response.status,responseBytes:response.body.byteLength,durationMs:response.durationMs,
+      stepId:step.id,statusCode:response.status,responseBytes:response.omittedBytes??response.body.byteLength,durationMs:response.durationMs,
       response:safeResponse(response,body,!!request.auth,extra),
       assertions:step.assertions.map(a => evaluate(a,response,body,request,specFor(workspace,request),extra)),
     };

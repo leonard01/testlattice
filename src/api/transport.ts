@@ -344,7 +344,8 @@ function publicPlan(fixture:Fixture,target:string,requests:ApiRequest[],permit:P
   };
 }
 
-export function authorisePlan(fixture:Fixture, target:string, requests:ApiRequest[], permit:Permit, note:Note) {
+export function authorisePlan(fixture:Fixture, target:string, requests:ApiRequest[], permit:Permit, note:Note,
+  partialMedia:readonly boolean[]=[]) {
   if (isPublic(fixture)) return publicPlan(fixture,target,requests,permit,note);
   const {allowed,gate} = requirePolicy(fixture);
   const plan = structuredClone(requests.map(r => requestSchema.parse(r)));
@@ -370,6 +371,15 @@ export function authorisePlan(fixture:Fixture, target:string, requests:ApiReques
         const timeout = Math.min(request.timeoutMs ?? 15000,gate.settings.timeoutMs);
         return transfer("127.0.0.1",port,wire,65536,timeout,abort,undefined,sent);
       });
+      // Loopback only. For approved media checks, discard opaque bytes
+      // before decoding or retaining evidence. Keep duplicate headers for
+      // the assertion to reject and retain the original transfer limit.
+      if(partialMedia[index-1] && response.headers.some(([name,type])=>
+        name==="content-type" && /^(?:image\/|application\/(?:[\w.-]+\+)?xml(?:;|$))/i.test(type))){
+        if(response.headers.some(([name,value])=>name==="content-encoding" && value!=="identity"))
+          throw new DispatchError("unsupported-content");
+        return {...response,omittedBytes:response.body.byteLength,body:new Uint8Array()};
+      }
       checkContent(response);
       return response;
     } catch (error) {

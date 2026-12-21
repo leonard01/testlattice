@@ -301,6 +301,8 @@ export interface ApiRunContext {
   signal:AbortSignal;
 }
 export interface ApiResponse {
+  /** Opaque payload discarded at the transport boundary. */
+  omittedBytes?:number;
   status:number;
   headers:ReadonlyArray<readonly [string,string]>;
   body:Uint8Array;

@@ -2,6 +2,13 @@
 
 Use Node 22 and a fresh isolated checkout of the candidate. Keep `TESTLATTICE_FAKEREST` and `TESTLATTICE_PETSTORE_READ` unset. Run `npm ci --include=dev`, `npx playwright install chromium` and `npm start`. Open [API Testing](http://127.0.0.1:3100/api-testing), substituting the printed port. Use synthetic data. Preserve existing stores.
 
+## Approved URL choices and field groups
+
+1. Leave all public execution switches unset. Under **API Testing**, check **Import from an authorised HTTPS URL**. Open **Specification URL**. Confirm Petstore v2 and v3, Fake REST API, DummyJSON, HTTPBin and Expand Testing appear without typing. Switch choices and verify the URL matches the chosen service. No import should occur. Uncheck the box.
+2. Follow the file import and generation steps below with manual review of unmapped errors. In **Why cases need review**, choose the unmapped violations. Filter by a POST endpoint containing multiple fields, such as `/store/order`. Open **Configure tests**. Look for a multi-field group with the same violation type. Compare **Included fields** with the individual field options. The main group count should be the sum of its parts. Whole-body violations and other endpoints stay separate.
+3. Select a field-specific option, enter 422 and choose **Preview changes**. Check the scope, then cancel. Repeat for the combined group. Check the additional IDs and any remaining blockers. Cancel before applying. No status, approval or execution should have been saved.
+4. If a count differs, report the specification digest, generation settings, filters, group label and expected and actual counts. Do not include confidential data.
+
 ## Original Petstore file · design only
 
 1. Choose **Specification file** and select `examples/api-specifications/public/petstore-v3.json`. Under **Override base URL** enter `https://petstore3.swagger.io/api/v3`. Select **Import specification**. Match the [digest](../../examples/api-specifications/public/README.md) and verify external execution is disabled. Do not observe or run Petstore.

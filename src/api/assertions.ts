@@ -81,7 +81,7 @@ export function decode(response:ApiResponse) {
 export function safeResponse(response:ApiResponse, body:unknown, authenticated:boolean,extra:string[]=[]) {
   const headers = Object.fromEntries(response.headers.map(([key,v]) =>
     [key,authenticated || privateField(key,extra) || (key === "location" && /[?#@]/.test(v)) ? hidden : String(protect(v)).slice(0,4096)]));
-  const bodyText = authenticated || omitBody(body,extra) ? hidden : body === missing ? "" : JSON.stringify(protect(body,0,extra));
+  const bodyText = authenticated || response.omittedBytes!==undefined || omitBody(body,extra) ? hidden : body === missing ? "" : JSON.stringify(protect(body,0,extra));
   return {headers,bodyText:bodyText.length > 131072 ? hidden : bodyText};
 }
 function compare(value:unknown,op:string,expected:number) {

@@ -85,8 +85,14 @@ test("432 · media warning survives generation, individual and bulk review, appr
   f.server.removeAllListeners("request");
   let i=0;
   const types=["image/png",["image/png","image/png"],["image/webp","image/png"],"text/plain"];
-  f.server.on("request",(_,r)=>{r.setHeader("Content-Type",types[i++]);r.end("synthetic");});
+  f.server.on("request",(_,r)=>{
+    const type=types[i++];
+    r.setHeader("Content-Type",type);
+    r.end(type==="text/plain"?"wrong":Buffer.from([0xff,0x00,0xaa]));
+  });
   const good=await next("passed");
+  assert.equal(good.run.results[0].steps[0].responseBytes,3);
+  assert.equal(good.run.results[0].steps[0].response.bodyText,hidden);
   for(const value of Object.values(good)) warning(value);
   for(let j=1;j<types.length;j++){
     const bad=await next("assertion-failed");
