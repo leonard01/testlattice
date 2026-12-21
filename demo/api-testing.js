@@ -258,11 +258,11 @@ actions.capabilities=(_,button)=>{
     <p>Automated discovery and generation without a specification are unavailable. Some constraints and application behaviours need manual checks.
     Only authorised local fixtures and specific public operations can run. Public examples require explicit consent, including separate POST permission.
     Fake REST API allows up to 20 requests per execution. Petstore allows one read. Other examples allow one GET or separately authorised POST. Public requests run one at a time, at most once per second.</p>
-    <div>${btn("examples","Example APIs and import help","link")} · <a href="https://github.com/leonard01/testlattice/blob/release/v0.5.0/docs/api-workspace.md" target="_blank" rel="noopener noreferrer">API guide ↗</a></div>
+    <div>${btn("examples","Example APIs and import help","link")} · <a href="https://github.com/leonard01/testlattice/blob/v0.5.0/docs/api-workspace.md" target="_blank" rel="noopener noreferrer">API guide ↗</a></div>
     <h3>Planned enhancements · unavailable in this preview</h3>
     <p>First priority is discovery and generation without Swagger. Ideas include HAR and Postman imports, opt-in browser traffic discovery, framework-aware source scanning, reconciliation across catalogues and reverse-engineered provisional OpenAPI documents.</p>
     <p>Other proposals include adaptive percentage and standard deviation sampling, domain-specific profiles, community-contributed testing methods and integrated UI, API and database testing.</p>
-    <p><a href="https://github.com/leonard01/testlattice/blob/release/v0.5.0/ROADMAP.md" target="_blank" rel="noopener noreferrer">Public roadmap ↗</a> ·
+    <p><a href="https://github.com/leonard01/testlattice/blob/v0.5.0/ROADMAP.md" target="_blank" rel="noopener noreferrer">Public roadmap ↗</a> ·
     <a href="https://github.com/leonard01/testlattice/issues/new" target="_blank" rel="noopener noreferrer">Contribute an idea ↗</a></p>`);
   modal.addEventListener("close",()=>button.focus({preventScroll:true}),{once:true});
 };

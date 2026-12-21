@@ -1,26 +1,69 @@
 # TestLattice
 
-**Deterministic testing for an increasingly non-deterministic development landscape.**
+**Intelligent by design. Deterministic by default. Community-driven.**
 
-I started TestLattice to see how much of the useful work of a testing assistant I could reproduce with ordinary engineering. I'm a QA engineer, and I want to see which control the browser found, what it did and why a check passed or failed. This is a personal, open-source experiment built around Playwright.
+TestLattice is an open-source software quality engineering platform for browser and API testing. Start with a page or an API specification, decide what should happen, then run a fixed revision and inspect the evidence. The application runs locally with Node.js and Playwright. No AI account or provider key is required.
 
-**No LLM account or provider key is required** to discover controls, author tests, verify a draft, run approved revisions or inspect reports. Use trusted local applications and synthetic data. This proof of concept is still experimental.
+[Quick start](#quick-start) · [API guide](docs/api-workspace.md) · [Browser examples](docs/examples/README.md) · [Release notes](docs/releases/v0.5.0.md) · [Roadmap](ROADMAP.md)
 
-### 1. Deterministic intelligence
+## New in v0.5.0 · Deterministic API Testing POC
 
-The first aim is to make testing easier through observed page state, contextual suggestions, explicit rules and reproducible execution. An optional agent can help propose a draft. You decide what the result should be. Suggestions must never silently change a check or an approved test.
+| Watch the annotated demonstration | What to look for |
+| --- | --- |
+| [From specification to defect detection](https://github.com/leonard01/testlattice/releases/download/v0.5.0/TestLattice-v0.5.0-Warehouse-Demonstration.mp4) · 2 min 16 s | Generate 1,000 warehouse cases, review status rules, run one approval twice and inspect a shipment failure. |
+| [Public API compatibility](https://github.com/leonard01/testlattice/releases/download/v0.5.0/TestLattice-v0.5.0-Public-API-Demonstration.mp4) · 2 min 25 s | Compare five saved catalogues and see how a separately authorised GET checks both status and response data. |
 
-### 2. Community-driven testing practices
+### From a contract to a result
 
-I want developers, QA engineers and domain specialists to be able to share how they test a problem. A domain profile could eventually describe useful examples, generation strategies and verification methods. For now, you can propose a rule, a fixture or an example through [GitHub Issues](https://github.com/leonard01/testlattice/issues).
+1. **Import.** In **API Testing**, choose **Import warehouse demo**, upload JSON or YAML, or select an approved specification URL. TestLattice reads supported subsets of Swagger 2.0 and OpenAPI 3.0. Check the source, discovered GET and POST operations and any unsupported features.
+2. **Generate.** Choose happy paths, negative tests, boundaries, enhanced input variance and pairwise combinations. **Complete** uses all supported strategies within your budget, up to 5,000 cases per generation. Save the seed, specification and settings to reproduce the designs. Check operation, field, constraint, technique and available pairwise coverage for omissions.
+3. **Review.** Inspect an individual request, expected status and response assertions. Documented mappings take precedence over operation, suite and application policies. Preview bulk decisions, exclude exceptions and resolve remaining uncertainties. A Low, Medium or High warning explains risk or contract deviation separately from the test verdict.
+4. **Save and approve.** Use **Save Suite** to keep a named API suite. Select eligible cases and choose **Run tests…** to review the plan. Approval pins the selection and expectations. Confirm the target and grant separate POST permission before execution.
+5. **Investigate.** Compare expected and observed status, supported body or schema checks, failure groups and redacted evidence. Reopen earlier revisions in **History**. The local item fixture also supports a POST followed by one GET using its returned ID. A failed prerequisite stops the dependent read.
 
-## v0.5.0 release candidate · experimental API Testing
+### What the warehouse demonstrates
 
-Use **API Testing → Import warehouse demo** to generate a repeatable GET and POST suite from six local operations. Review the proposed checks, configure individual or bulk expectations and approve a fixed revision. Run the same approval against a clean fixture and then with synthetic defects enabled. Inspect the failed checks and reopen the clean run in History.
+The controlled fixture exposes six operations. With Complete mode, high variance, pairwise sampling, seed 27 and a 1,000-case budget, **the same approved revision** produced these results.
 
-[Release notes](docs/releases/v0.5.0.md) · [Local walkthrough](docs/manual-testing/api-workspace.md) · [API execution limits](docs/api-execution-policy.md)
+| Warehouse behaviour | Passed | Failed cases |
+| --- | ---: | ---: |
+| Normal | 1,000 | 0 |
+| Synthetic defects | 847 | 153 |
 
-The proof of concept supports a subset of Swagger 2.0 and OpenAPI 3.0. Public execution is off by default. Import and approval alone grant no access to a target. Use the controlled fixtures for volume testing.
+Several cases can expose the same defect. In the recording, a shipment returned HTTP 200 where its documented contract required 202.
+
+**Why your review count may differ.** The video chooses **Manual review** for invalid requests without a mapped error. Of 1,000 cases, 456 have documented outcomes. Two bulk decisions set 422 for 91 shipment cases and 400 for the other 453. The recommended **400 or 422** policy can resolve all 544 automatically. Even when no cases need review, you still approve the selection before running. Use the [warehouse walkthrough](docs/manual-testing/api-workspace.md) to reproduce the stricter benchmark.
+
+### Five public specifications
+
+Each specification used the same generation settings and a 1,000-case limit. The configured policy allowed either 400 or 422 for unmapped invalid input.
+
+| API | Generated | Approval eligible | Mandatory review |
+| --- | ---: | ---: | ---: |
+| Swagger Petstore | 1,000 | 911 | 89 |
+| Fake REST API | 1,000 | 878 | 122 |
+| DummyJSON | 1,000 | 762 | 238 |
+| HTTPBin | 1,000 | 627 | 373 |
+| Expand Testing | 1,000 | 663 | 337 |
+| **Total** | **5,000** | **3,841** | **1,159** |
+
+The catalogues represented **169 of 171** supported operations. All five suites saved and reopened. Canonical definitions matched after reopening and deterministic regeneration. Each suite reached its budget. **76.82%** of designs were eligible for approval. Eligibility grants no execution permission and says nothing about how the service will respond.
+
+No generated suite was sent to a public API. The public demonstration ran **six separately approved GETs** across the five providers. All six passed their status and body checks.
+
+### API limits and safety
+
+- Public execution is off by default. Only [listed operations](examples/api-specifications/public/README.md) with explicit permission can run. Public requests run serially, at most one per second and no more than 20 per run, with stricter provider limits. No automatic retries or redirects. High-volume execution belongs on controlled local fixtures.
+- Complex schemas, prose-only constraints, media version qualifiers and authentication or resource preconditions have limited support. Material uncertainty can require review even after a status is selected. Arbitrary targets, general request chains and mixed UI/API runs are outside this POC.
+- Sensitive response evidence is filtered before storage and export. Use synthetic data and keep the workspace private. **Media type only. Response body contents remain unverified.** This warning means a matching representation leaves the actual body unchecked.
+
+[Execution safeguards](docs/api-execution-policy.md) · [Generation](docs/api-generation.md) · [Review and reporting](docs/api-results.md)
+
+## Browser testing
+
+Discover and save page elements, build reusable flows across multiple pages and compose named test suites. Author tests in the standard editor or graphical builder. Add explicit assertions and conditional branches, verify a draft and approve a revision. Execution history preserves reports for the tested revision, including the path taken through a condition.
+
+The optional AI assistant can propose a draft. You decide what a result should mean. Share a testing rule, synthetic fixture or example through [GitHub Issues](https://github.com/leonard01/testlattice/issues).
 
 ## Graphical builder · v0.4.0
 
@@ -125,7 +168,7 @@ The 1:23 demo recording shows a genuine deterministic journey: discover controls
 
 ## Current functionality
 
-| Area | What is available in v0.4.0 |
+| Area | Browser features in v0.5.0 |
 | --- | --- |
 | **Discovery** | Create named Test Suites with pages from one or more sites, discover suggested linked pages, choose pages to scan, review optional redacted previews and save controls in separate batches. |
 | **Discovery — Elements** | Scan one rendered page, identify controls using their descriptions, and save the selected controls under your chosen names. Rescan to review changed targets. |
@@ -167,38 +210,30 @@ Saved-flow execution uses reviewed, fixed test snapshots. Editing a source flow 
 
 ## Quick start
 
-Read the [v0.5.0 candidate notes](docs/releases/v0.5.0.md) and [offline acceptance checklist](docs/manual-testing/api-final.md). A generated example can have a documented success status while its access or test data still needs review. Check **Why cases need review** before choosing individual or bulk expectations.
-
-For the **API preview**, use Node 22 in a separate checkout.
+Install **Node.js 22**, npm and Git. Use a clean directory. Including development dependencies installs the local TypeScript compiler.
 
 ```sh
-git clone --depth 1 --branch release/v0.5.0 https://github.com/leonard01/testlattice.git testlattice-api
-cd testlattice-api
+git clone --depth 1 --branch v0.5.0 https://github.com/leonard01/testlattice.git
+cd testlattice
 npm ci --include=dev
 npx playwright install chromium
 npm start
 ```
 
-Use the printed loopback URL. Open **API Testing → Read more** or **Example APIs and import help**. Try **Import warehouse demo** for the six local operations. To explore independent examples, choose the [Petstore snapshot](examples/api-specifications/public/README.md) or use an exact online specification link. The [five examples](examples/api-specifications/public/README.md) include Fake REST API, Swagger Petstore, DummyJSON, HTTPBin and Expand Testing. Automated generation requires Swagger/OpenAPI. Manual requests can start without a contract. Public execution is off by default and limited to [specific examples](docs/api-workspace.md#public-demonstration).
+Open [TestLattice](http://127.0.0.1:3100/) and keep the terminal running. Use **Help** to check the installed version. No model key is needed for the deterministic workflows.
+
+### API Testing
+
+Open [API Testing](http://127.0.0.1:3100/api-testing) and choose **Import warehouse demo** for the local walkthrough. Use **Example APIs and import help** for the [bundled Petstore file and approved URLs](examples/api-specifications/public/README.md). A saved file is a snapshot. The online specification may change. Automated generation requires a supported contract. For individual requests you can also use the request builder.
 
 - Fake REST API · [official project](https://github.com/kasuken/fakerestapi) · [Swagger UI](https://fakerestapi.azurewebsites.net/index.html) · [current JSON](https://fakerestapi.azurewebsites.net/swagger/v1/swagger.json)
 - Swagger Petstore v3 · [official project](https://github.com/swagger-api/swagger-petstore) · [Swagger UI](https://petstore3.swagger.io/) · [current JSON](https://petstore3.swagger.io/api/v3/openapi.json)
 
-In the 20 December 2026 [Chromium exercise](https://github.com/leonard01/testlattice/actions/runs/50630675646), TestLattice imported Fake REST API's original contract, generated 48 design cases and ran two separately reviewed requests from its templates. The Authors GET and simulated POST both returned 200 and passed their body checks. [Evidence and limits](docs/api-workspace.md#public-demonstration) apply only to these examples.
+The [earlier Authors exercise](https://github.com/leonard01/testlattice/actions/runs/50630675646) demonstrated an authorised GET and a separately authorised simulated POST. An echo does not guarantee persistence. See [public execution limits](docs/api-workspace.md#public-demonstration).
 
-### Published browser demo
+### Browser demo
 
-Use Node.js 22 and npm. These commands check out the published tag and install the local TypeScript compiler and Chromium.
-
-```bash
-git clone --depth 1 --branch v0.4.0 https://github.com/leonard01/testlattice.git
-cd testlattice
-npm ci --include=dev
-npx playwright install chromium
-npm run start:demo
-```
-
-Open [TestLattice — http://127.0.0.1:3100/](http://127.0.0.1:3100/). Keep the terminal running. This starts the application and its bundled test sites together. No provider key is required.
+Stop the review server with **Ctrl+C** and run `npm run start:demo` in the same checkout. This starts TestLattice at [http://127.0.0.1:3100/](http://127.0.0.1:3100/) together with the bundled test sites.
 
 For the [stock example](docs/examples/06-graphical-stock.md), also start `node dist/demo/conditional-fixture.js` in a second terminal after the build. Open [practice settings](http://127.0.0.1:3204/setup). Stop both processes with Ctrl+C when finished.
 
@@ -379,9 +414,7 @@ See the [changelog](CHANGELOG.md) for previous validation results and known issu
 
 ## What's next
 
-v0.4.0 delivers the graphical workflow. On the v0.5.0 branch, open **API Testing** for the [experimental API workspace](docs/api-workspace.md). Use the same tab to inspect cases, approve reviewed selections and explore the controlled item fixture. Try the [two warehouse demonstrations](docs/manual-testing/api-workspace.md) with synthetic data. Later ideas include explainable domain profiles, configurable business rules and chained journeys.
-
-The [roadmap](ROADMAP.md) also keeps manual recording, richer verification, reviewed sign-in, application memory and optional specialist assistance visible. Authentication and advanced memory remain paused.
+The [modular roadmap](ROADMAP.md) explores repeatable text inputs, parameterised execution, negative UI cases, integrated UI/API journeys and community-contributed methods. Dedicated Discovery sign-in and advanced memory remain paused.
 
 ## CLI and automation
 
@@ -398,7 +431,7 @@ The current execution backend is Playwright. Export applies to supported ordinar
 
 ## Regression testing
 
-Run the focused smoke checks with `npm run test:smoke` or build and use `npm run test:smoke:extended`. The [validation guide](docs/releases/v0.4.0.md) explains focused packs and [the release procedure](docs/public-release-pipeline.md) covers approval and recovery.
+Run the focused smoke checks with `npm run test:smoke` or build and use `npm run test:smoke:extended`. The [release procedure](docs/public-release-pipeline.md) covers focused packs, approval and recovery.
 
 ## Documentation
 

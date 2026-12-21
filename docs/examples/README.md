@@ -2,7 +2,9 @@
 
 Practical, step-by-step guides for the deterministic testing workflow. Start with the [Quick Start](../../README.md#quick-start). All examples use public practice or bundled local sites and require no AI account or API key.
 
-The application remains a pre-1.0 proof of concept. The composition and text-verification guides cover the v0.3.9 candidate. Other examples retain their v0.3.8 capture provenance. Each guide includes captures from the running application and describes the expected outcome and the candidate check. Public sites can change.
+For API testing, start with the [v0.5.0 warehouse walkthrough](../manual-testing/api-workspace.md) or [watch both demonstrations](../releases/v0.5.0.md#watch-the-demonstrations).
+
+The application remains a pre-1.0 proof of concept. The composition and text-verification guides cover the v0.3.9 candidate. The graphical example comes from v0.4.0. Earlier examples retain their v0.3.8 capture provenance. Each guide includes captures from the running application and describes the expected outcome and the candidate check. Public sites can change.
 
 | Example | Demonstrates | Environment |
 | --- | --- | --- |
