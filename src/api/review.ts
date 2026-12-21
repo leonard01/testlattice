@@ -62,7 +62,7 @@ export function severity(codes:string[],scenario:Scenario,method:string,value:nu
 // where the first rationale masked an additional reason. Never rewrite stored snapshots.
 export function reviewer(w:ApiWorkspace) {
   const requests=new Map(w.requests.map(r=>[r.id,r]));
-  const models=new Map<string,{problems:(r:ApiRequest)=>string[];gate:Operation["review"];responses:Map<string,string[]>;codes:string[];revision:number}>();
+  const models=new Map<string,{problems:(r:ApiRequest,policy:boolean)=>string[];gate:Operation["review"];responses:Map<string,string[]>;codes:string[];revision:number}>();
   function contract(r:ApiRequest) {
     if(!r.operation) return;
     const {specificationId,key}=r.operation;
@@ -71,10 +71,10 @@ export function reviewer(w:ApiWorkspace) {
       const spec=w.specifications.find(s=>s.id===specificationId);
       const op=spec?.catalogue?.operations.find(o=>o.key===key);
       if(!op || !spec) return;
-      let problems: (request:ApiRequest)=>string[]=()=>["unsupported representative input"];
+      let problems: (request:ApiRequest,policy:boolean)=>string[]=()=>["unsupported representative input"];
       try {
         const {uncertain}=describe(op,spec.id);
-        problems=request=>inputIssues(op,spec,uncertain,request);
+        problems=(request,policy)=>inputIssues(op,spec,uncertain,request,policy);
       } catch { /* fail closed */ }
       const codes=Object.keys(op.responses),responses=new Map<string,string[]>();
       for(const [code,response] of Object.entries(op.responses)) {
@@ -96,7 +96,7 @@ export function reviewer(w:ApiWorkspace) {
     const expected=override??(status?.kind==="status"?status.expected:undefined);
     const set=step.assertions.find(a=>a.check.kind==="status-set")?.check;
     const selectors=expected!==undefined?[String(expected)]:set?.kind==="status-set"?set.selectors:[];
-    const inputs=m?.problems(req)??[];
+    const inputs=m?.problems(req,!!rule)??[];
     const chosen=expected===undefined ? undefined :
       [String(expected),Math.floor(expected/100)+"XX","default"].find(c=>codes.includes(c));
     const applicable=rule && selectors.length?selectors.map(s=>[s,s[0]+"XX","default"].find(k=>codes.includes(k))):[...success,chosen];
@@ -125,6 +125,11 @@ export function reviewer(w:ApiWorkspace) {
     const policyStatus=step.assertions.some(a=>a.origin==="policy" && (a.check.kind==="status"||a.check.kind==="status-set"));
     if(rule && policyStatus) notices.push({source:rule.source+" policy r"+(rule.source==="operation"?rule.operationRevision??rule.revision:rule.revision),value:selectors.join(" or "),
       level:"Low",reason:g!.rationale!});
+    for(const omitted of m?.gate?.omissions??[]) {
+      const path=omitted.path.map(k=>k===null?"[]":"/"+k.replaceAll("~","~0").replaceAll("/","~1")).join("");
+      notices.push({source:"Coverage",value:"omitted",level:"Medium",
+        reason:"Protected "+(omitted.required?"required":"optional")+" field body"+path+" omitted · field and constraints untested"});
+    }
     if(rule?.partial && responseIssues.length) notices.push({source:"Coverage",value:"partial",level:"Medium",
       reason:"Unsupported constraints skipped · "+responseIssues.join(", ")});
     for(const [source,value] of Object.entries(values)){

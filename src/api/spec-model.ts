@@ -28,6 +28,7 @@ export const operation = z.object({
   // Missing on older snapshots. Only newly imported contracts carry scoped review evidence.
   review:z.object({version:z.literal(1),access:z.enum(["none","optional","required"]),
     securitySource:z.enum(["document","operation"]).optional(),
+    omissions:z.array(z.object({path:z.array(safeLabel.nullable()),type:safeLabel,required:z.boolean()}).strict()).optional(),
     protectedInput:z.boolean(),inputIssues:z.array(safeLabel),resourceFields:z.array(safeLabel)}).strict().optional(),
   parameters:z.array(z.object({
     in:z.enum(["path","query","header"]), name:safeLabel, required:z.boolean(), schema:shape,

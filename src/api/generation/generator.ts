@@ -15,21 +15,21 @@ type Candidate = {request:ApiRequest; edits:Edit[]; strategy:Technique; uncertai
 const width = {low:1,medium:3,high:6};
 
 
-export function limitations(s:Shape,at:string,value?:unknown):string[] {
-  const issues=(s.unsupported??[]).map(k=>at+" · "+k);
+export function limitations(s:Shape,at:string,value?:unknown,omitOptional=false):string[] {
+  const issues=(s.unsupported??[]).filter(k=>!omitOptional || k!=="sensitive property").map(k=>at+" · "+k);
   if (!s.type && !s.enum && !s.properties && !issues.length) issues.push(at+" · incomplete schema");
-  if (s.items && (!Array.isArray(value) || value.length)) issues.push(...limitations(s.items,at+"/items"));
+  if (s.items && (!Array.isArray(value) || value.length)) issues.push(...limitations(s.items,at+"/items",undefined,omitOptional));
   for (const [name,child] of Object.entries(s.properties??{})) {
     const object=value && typeof value==="object" ? value as Record<string,unknown> : undefined;
     if(object && !Object.hasOwn(object,name) && !s.required?.includes(name)) continue;
-    issues.push(...limitations(child,at+"/"+name,object?.[name]));
+    issues.push(...limitations(child,at+"/"+name,object?.[name],omitOptional));
   }
   return issues;
 }
 
 // The catalogue contains advisory media, server and security notices as well as
 // material gaps. Only pre-evidence imports need the conservative text fallback.
-export function inputIssues(op:Operation,spec:SpecificationRevision,uncertain:boolean,request?:ApiRequest) {
+export function inputIssues(op:Operation,spec:SpecificationRevision,uncertain:boolean,request?:ApiRequest,policy=false) {
   const issues=[...(op.review?.inputIssues ?? [])];
   if (!op.review && spec.catalogue?.warnings.some(w=>
     w.startsWith(op.key+" ·") || w.startsWith("Security definitions")))
@@ -39,7 +39,7 @@ export function inputIssues(op:Operation,spec:SpecificationRevision,uncertain:bo
     issues.push(...limitations(p.schema,p.in+"/"+p.name));
   }
   if (op.body && (!request || op.body.required || request.body!==undefined))
-    issues.push(...limitations(op.body.schema,"body",request?.body));
+    issues.push(...limitations(op.body.schema,"body",request?.body,policy && !!op.review?.omissions?.length && !op.review.protectedInput));
   if (uncertain && !issues.length && !op.parameters.some(p=>incomplete(p.schema)) && !(op.body && incomplete(op.body.schema)))
     issues.push("representative input");
   return issues;
@@ -81,7 +81,7 @@ export function semanticKey(request:ApiRequest,checks:Check[]) {
 }
 
 function* candidates(op:Operation,index:number,spec:SpecificationRevision,config:GenerationConfiguration,
-  enabled:Technique[],gap:Problem):Generator<Candidate> {
+  enabled:Technique[],gap:Problem,policy:boolean):Generator<Candidate> {
   let model;
   try { model = describe(op,spec.id); }
   catch { gap(op.key+" · no safe representative within supported field and value limits"); return; }
@@ -105,7 +105,7 @@ function* candidates(op:Operation,index:number,spec:SpecificationRevision,config
     streams.push(stream);
     const request=applyEdits(base,item.value);
     yield {request,strategy:stream.strategy,edits:item.value,
-      uncertain:uncertain && inputIssues(op,spec,model.uncertain,request).length>0};
+      uncertain:uncertain && inputIssues(op,spec,model.uncertain,request,policy).length>0};
   }
 }
 
@@ -146,7 +146,7 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
   // Count only omissions we actually witnessed. The bounded search cannot
   // estimate the full size of streams it did not finish enumerating.
   const omittedByBudget = new Set<string>();
-  const active = operations.map((op,i) => ({op,stream:candidates(op,i,spec,config,enabled,gap)}));
+  const active = operations.map((op,i) => ({op,stream:candidates(op,i,spec,config,enabled,gap,!!expectations)}));
   const coverage = new Map<string,Set<Technique>>();
   let bytes = 0;
   // Lazily interleave endpoint streams. Never materialise the Cartesian

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
+import {protect} from "../../dist/api/redaction.js";
+import {requestSchema} from "../../dist/api/contracts.js";
 import {fixture} from "../fixtures/api/fixture.mjs";
 import {createApiStore} from "../../dist/api/store.js";
 import {generate} from "../../dist/api/generation/generator.js";
@@ -99,6 +101,50 @@ test("First-use enforcement and stale policy edits fail before generation or dis
   assert.deepEqual(await f.store.open(w.id),prior);
   assert.deepEqual(await f.store.listAudits(),[]);assert.deepEqual(await f.store.listApprovals(),[]);
 });
+for(const mode of ["optional","nested","items","required","conditional","composition","unresolved"]){
+  test("Protected body omission · "+mode,async t=>{
+    const {store}=await fixture(t);
+    const sentinel="value-not-to-be-stored";
+    const field={type:"string",example:sentinel,default:sentinel,enum:[sentinel]};
+    let schema={type:"object",properties:{label:{type:"string"},password:field}};
+    if(mode==="required") schema.required=["password"];
+    if(mode==="conditional") schema.dependentRequired={label:["password"]};
+    if(mode==="composition") schema.allOf=[{required:["password"]}];
+    if(mode==="unresolved") schema.properties.password={$ref:"#/notFound"};
+    if(mode==="nested") schema={type:"object",properties:{person:schema}};
+    if(mode==="items") schema={type:"array",items:schema};
+    const body={required:true,content:{"application/json":{schema}}};
+    const bytes=Buffer.from(JSON.stringify({openapi:"3.0.3",info:{title:"Bodies",version:"1"},paths:{
+      "/action":{post:{requestBody:body,responses:{201:{description:"Created"}}}}}}));
+    const imported=await importSpecification(store,{kind:"file",name:"test.json",bytes});
+    const {workspace:w}=await store.open(imported.workspace.id);
+    const spec=w.specifications[0],record=spec.catalogue.operations[0].review;
+    assert.equal(spec.retention.state,"sensitive");
+    assert.deepEqual(record.omissions,[{path:mode==="nested"?["person","password"]:mode==="items"?[null,"password"]:["password"],
+      type:mode==="unresolved"?"unknown":"string",required:mode==="required"}]);
+    const config=configurationFor({name:"Bodies",seed:27,limit:20,variance:"high",combinations:"pairwise",techniques:"complete"});
+    const batch=generate(spec,config,snapshot());
+    assert.ok(batch.requests.length);
+    assert.doesNotMatch(JSON.stringify(batch.requests),/password|value-not-to-be-stored/);
+    assert.equal(requestSchema.safeParse({...batch.requests[0],body:{password:sentinel}}).success,false);
+    assert.deepEqual(protect([{password:sentinel}]),[{password:"[redacted]"}]);
+    w.configurations.push(config);w.suites.push(batch.suite);w.requests.push(...batch.requests);
+    await store.save(w,1);
+    assert.equal(JSON.stringify(await store.open(w.id)).includes(sentinel),false);
+    const review=reviewer(w),blocked=!["optional","items","nested"].includes(mode);
+    for(const [i,test] of batch.suite.tests.entries()){
+      const row=review.inspect(test);
+      assert.ok(row.notices.some(n=>n.source==="Coverage" && n.reason.includes("password")));
+      assert.equal(row.reasonCodes.includes("protected"),blocked);
+      assert.equal(restrictedOperation(w,batch.requests[i]),blocked);
+    }
+    const editor=await openSuite(store,w.id,batch.suite.id);
+    assert.equal(editor.approval({}).ids.length===0,blocked);
+    assert.ok(editor.coverage().omitted.some(x=>x.includes("password")));
+    assert.doesNotMatch(JSON.stringify(batch.suite.tests.map(t=>t.generated.variations)),/password/);
+    assert.deepEqual(await store.listAudits(),[]);
+  });
+}
 test("Unmodified Petstore, identical generation inputs, explicit policy with no execution grants",async t=>{
   const f=await fixture(t);
   const bytes=await readFile("examples/api-specifications/public/petstore-v3.json");
@@ -117,7 +163,21 @@ test("Unmodified Petstore, identical generation inputs, explicit policy with no 
     const facets=editor.facets(),plan=editor.approval({});
     assert.equal(facets.total,1000);assert.equal(facets.unresolved,batch.report.review);
     if(phase==="before") assert.equal(plan.ids.length,81);
-    else assert.ok(plan.ids.length>81);
+    else {
+      const rows=batch.suite.tests.map(t=>inspector.inspect(t));
+      const affected=rows.filter(r=>r.notices.some(n=>n.source==="Coverage" && n.reason.includes("/password")));
+      assert.equal(affected.length,352);
+      assert.ok(affected.every(r=>!r.reasonCodes.includes("uncertain")));
+      assert.ok(plan.ids.length>559);
+      assert.ok(affected.every(r=>!r.reasonCodes.length));
+      const {fields,constraints,omitted}=editor.coverage();
+      const overlaps=Object.create(null);
+      for(const row of rows) if(row.reasonCodes.length){
+        const key=row.reasonCodes.join("+");overlaps[key]=(overlaps[key]??0)+1;
+      }
+      console.log("Omissions",JSON.stringify({count:affected.length,overlaps,fields,constraints,
+        excluded:omitted.filter(s=>s.includes("/password"))}));
+    }
     const ready=new Set(plan.ids);
     let wireCompatible=0;
     for(const [i,test] of batch.suite.tests.entries()){

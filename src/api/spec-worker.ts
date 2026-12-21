@@ -71,7 +71,10 @@ function extract(root:Dict):Catalogue {
     "xml","externalDocs"]);
   const keywords = new Set(["type","enum","nullable","format","multipleOf","minimum","maximum","exclusiveMinimum",
     "exclusiveMaximum","minLength","maxLength","pattern","minItems","maxItems","additionalProperties"]);
-  function schema(input:unknown, at:string, depth=0):Shape {
+  type Evidence=NonNullable<Operation["review"]>;
+  // null is an array item, not a literal property name. Never copy a protected
+  // property's values, annotations or validation literals into the catalogue.
+  function schema(input:unknown, at:string, depth=0, body?:Evidence, path:(string|null)[]=[]):Shape {
     if (input === undefined) { warn(at+" · missing schema"); return {unsupported:["missing schema"]}; }
     if (depth > 16) { warn(at+" · recursive or deeply nested schema"); return {unsupported:["depth"]}; }
     const data = resolve(input,at);
@@ -89,10 +92,21 @@ function extract(root:Dict):Catalogue {
       if (key === "properties") {
         result.properties = {};
         for (const [k,s] of entries(value)) {
-          if (sensitiveKey(k)) { unsupported("sensitive property"); continue; }
-          result.properties[k] = schema(s,at+"/"+k,depth+1);
+          if (sensitiveKey(k)) {
+            if (!body) { unsupported("sensitive property"); continue; }
+            const raw=resolve(s,at);
+            const type=typeof raw?.type==="string" && /^(string|integer|number|object|array|boolean|null)$/.test(raw.type)?raw.type:"unknown";
+            const required=array(data.required).includes(k);
+            (body.omissions??=[]).push({path:[...path,k],type,required});
+            if(required || !raw) body.protectedInput=true;
+            // Retain the marker for legacy generation and value probing only.
+            (result.unsupported??=[]).push("sensitive property");
+            warn(at+"/"+k+" · protected "+(required?"required":"optional")+" property excluded from field and constraint coverage");
+            continue;
+          }
+          result.properties[k] = schema(s,at+"/"+k,depth+1,body,[...path,k]);
         }
-      } else if (key === "items") result.items = schema(value,at+"/items",depth+1);
+      } else if (key === "items") result.items = schema(value,at+"/items",depth+1,body,[...path,null]);
       else if (key === "required") {
         result.required = array(value).map(string);
         if (new Set(result.required).size !== result.required.length) fail("Duplicate required field.");
@@ -106,6 +120,12 @@ function extract(root:Dict):Catalogue {
       else if (key === "enum" && Array.isArray(value) && value.some(x => object(x) || Array.isArray(x))) unsupported(key);
       else if (keywords.has(key)) Object.assign(result,{[key]:value});
       else unsupported(key);
+    }
+    if (body && result.required?.some(sensitiveKey)) {
+      body.protectedInput=true;
+      // The protected requirement is enforced by the operation gate. Do not
+      // ask the representative generator to satisfy it with a credential.
+      result.required=result.required.filter(k=>!sensitiveKey(k));
     }
     if (result.type === "array" && !result.items) unsupported("array without items");
     if (!result.type && !result.properties && !result.enum) warn(at+" · incomplete schema");
@@ -137,12 +157,12 @@ function extract(root:Dict):Catalogue {
   if (!bases.length) warn("Set a base URL before building requests.");
   if (root.security || map(root.components ?? {}).securitySchemes || root.securityDefinitions)
     warn("Security definitions require explicit credential configuration.");
-  function content(owner:Dict, at:string) {
+  function content(owner:Dict, at:string, body?:Evidence) {
     if (!owner.content) return;
     const media = map(owner.content);
     const json = media["application/json"] ? "application/json" : "application/json; v=1.0";
     for (const type of Object.keys(media)) if (type !== json) warn(at+" · unsupported media "+type);
-    return media[json] ? schema(map(media[json]).schema,at) : undefined;
+    return media[json] ? schema(map(media[json]).schema,at,0,body) : undefined;
   }
   const operations:Operation[] = [];
   for (const [path,raw] of entries(map(root.paths))) {
@@ -185,7 +205,7 @@ function extract(root:Dict):Catalogue {
         declared.add(identity);
         if (p.required !== undefined && typeof p.required !== "boolean") fail("Parameter required must be boolean.");
         if (location === "body" && v2) {
-          out.body = {required:p.required === true,schema:schema(p.schema,label+" body")}; continue;
+          out.body = {required:p.required === true,schema:schema(p.schema,label+" body",0,evidence)}; continue;
         }
         if (location !== "query" && location !== "path" && location !== "header") {
           warn(label+" · unsupported parameter location "+location); inputIssue("unsupported "+location+" parameter"); continue;
@@ -220,9 +240,21 @@ function extract(root:Dict):Catalogue {
         if (!body) inputIssue("unresolved body reference");
         if (body) {
           if (body.required !== undefined && typeof body.required !== "boolean") fail("Body required must be boolean.");
-          const bodyShape = content(body,label+" body");
+          const bodyShape = content(body,label+" body",evidence);
           if (bodyShape) out.body = {required:body.required === true,schema:bodyShape};
           else { inputIssue("body · no supported JSON schema"); warn(label+" · no supported JSON body schema"); }
+        }
+      }
+      if (out.body) {
+        // A conditional or composition may impose a requirement outside
+        // properties. Do not infer that omission is safe through such a gap.
+        function ambiguous(s:Shape):boolean {
+          return !!s.unsupported?.some(k=>/^(if|then|else|allOf|anyOf|oneOf|not|dependencies|dependentRequired|dependentSchemas|minProperties|patternProperties|unresolved reference|depth)$/.test(k))
+            || !!(s.items && ambiguous(s.items)) || Object.values(s.properties??{}).some(ambiguous);
+        }
+        if (ambiguous(out.body.schema)) {
+          inputIssue("body · unresolved structural constraints");
+          if(evidence.omissions) evidence.protectedInput=true;
         }
       }
       if (out.method === "GET" && out.body) { inputIssue("GET body"); warn(label+" · GET bodies are not dispatched"); }
@@ -239,7 +271,7 @@ function extract(root:Dict):Catalogue {
       if (!Object.keys(out.responses).length) fail("An operation needs documented responses.");
       if (method==="GET" && out.responses["404"]) evidence.resourceFields=out.parameters.filter(p=>p.in==="path").map(p=>p.name);
       // Keep unflagged catalogues byte-compatible when no warning needs disambiguation.
-      if (security!==undefined || root.securityDefinitions || map(root.components ?? {}).securitySchemes ||
+      if (evidence.omissions || security!==undefined || root.securityDefinitions || map(root.components ?? {}).securitySchemes ||
           evidence.resourceFields.length || evidence.protectedInput || evidence.inputIssues.length ||
           [...warnings].some(w=>w.startsWith(label+" ·"))) out.review=evidence;
       operations.push(out);
