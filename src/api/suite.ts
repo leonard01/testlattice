@@ -1,6 +1,6 @@
 import {expectationRule,needsReview,suiteScope,type ApiAssertion,type ApiTest,type ApiRequest,
   type ApiWorkspace,type ExpectationRule,type SuiteScope} from "./contracts.js";
-import {reviewer} from "./review.js";
+import {reviewer,explanations} from "./review.js";
 import {canonical,stableId} from "./generation/config.js";
 import {describe,type Field} from "./generation/values.js";
 import {generationCoverage,violations} from "./generation/coverage.js";
@@ -20,6 +20,7 @@ function matcher(input:SuiteScope) {
   const query = scope.search?.toLowerCase();
   return (r:Row) => (!include || include.has(r.id)) && !exclude.has(r.id) &&
     (!scope.method || r.method === scope.method) && (!scope.endpoint || r.endpoint === scope.endpoint) &&
+    (!scope.reason || r.reasonCodes.includes(scope.reason)) &&
     (!scope.state || r.state === scope.state) && (!scope.source || r.source === scope.source) &&
     (!query || [r.name,r.endpoint,r.method,...r.tags.flatMap(t => [t.technique,t.field ?? "",...t.violations])]
       .some(x => x.toLowerCase().includes(query))) &&
@@ -105,26 +106,40 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       reasons:count(selected.flatMap(r=>r.reasons)),techniques:count(selected.flatMap(r=>[...new Set(r.tags.map(t=>t.technique))])),
       samples:[...new Map(selected.map(r=>[r.method+" "+r.endpoint,r.id])).values()].slice(0,6).map(inspect)};
   }
+  // Missing decisions can be resolved together only within one contract,
+  // operation, constraint signature and set of independent blockers.
+  function decisions(scope:SuiteScope={}) {
+    const grouped=new Map<string,{label:string;ids:string[]}>();
+    const selected=rows.filter(matcher(scope)).filter(r=>r.state==="unresolved");
+    for(const r of selected) {
+      const t=tests.get(r.id)!;
+      const invalid=r.reasonCodes.includes("invalid");
+      if(!invalid && !r.reasonCodes.includes("ambiguous")) continue;
+      if(t.generated?.oracle!=="review" || t.manuallyEdited || t.chain.length!==1 || t.chain[0].assertions.length) continue;
+      const c=review.inspect(t);
+      const failures=[...new Set(r.tags.flatMap(tag=>tag.violations.map(v=>tag.field+" "+v)))].sort();
+      const attributes=[...new Set(t.generated.variations.map(v=>[v.field,v.constraint,v.technique].filter(Boolean).join(" ")))].sort();
+      const signature=failures.length?failures:attributes;
+      // A generic negative tag alone cannot identify an equivalent mutation.
+      const unknown=invalid && !failures.length && !t.generated.variations.some(v=>v.field && v.constraint);
+      const key=canonical([t.generated.specificationId,c.operation,c.codes,c.scenario,c.reasons,signature,unknown?r.id:""]);
+      const label=[c.operation,invalid?"Unmapped violation":"Ambiguous success",signature.join(", "),
+        ...r.reasonCodes.filter(code=>code!=="invalid" && code!=="ambiguous")].join(" · ");
+      if(!grouped.has(key)) grouped.set(key,{label,ids:[]});
+      grouped.get(key)!.ids.push(r.id);
+    }
+    const groups=[...grouped.values()].sort((a,b)=>b.ids.length-a.ids.length);
+    return {groups,unresolved:selected.length,first:selected[0]?.id};
+  }
+
   function suggestions() {
     const counts = new Map<string,number>();
     const endpoints = new Map<string,number>();
-    const groups=new Map<string,string[]>(),totals=new Map<string,number>();
+    const totals=new Map<string,number>(),byCode=new Map<string,number>();
     for (const row of rows.filter(r => r.state === "unresolved")) {
       const key = row.method+" "+row.endpoint;
       for (const message of row.reasons) totals.set(message,(totals.get(message)??0)+1);
-      const code=row.reasonCodes[0];
-      if (row.reasonCodes.length===1 && (code==="invalid" || code==="ambiguous") &&
-          row.source==="unresolved" && !tests.get(row.id)?.manuallyEdited) {
-        const label=key+" · "+(code==="invalid"?"Unmapped violation":"Ambiguous success");
-        if (!groups.has(label)) groups.set(label,[]);
-        groups.get(label)!.push(row.id);
-        const violations=[...new Set(row.tags.flatMap(tag=>tag.violations.map(v=>tag.field+" "+v)))].sort();
-        if(violations.length) {
-          const exact=label+" · "+violations.join(" · ");
-          if(!groups.has(exact)) groups.set(exact,[]);
-          groups.get(exact)!.push(row.id);
-        }
-      }
+      for(const code of row.reasonCodes) byCode.set(code,(byCode.get(code)??0)+1);
       endpoints.set(key,(endpoints.get(key) ?? 0)+1);
       for (const reason of new Set(row.tags.flatMap(tag => tag.violations)))
         counts.set(reason,(counts.get(reason) ?? 0)+1);
@@ -132,7 +147,8 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     const spec = workspace.specifications.find(s => s.id === suite.generation?.specificationId);
     const bulkEligible = suite.tests.filter(t => t.generated?.oracle === "review" && !t.manuallyEdited &&
       t.chain.length === 1 && !t.chain[0].assertions.length).length;
-    return {bulkEligible,reasonGroups:Array.from(groups,([label,ids])=>({label,ids})).filter(g=>g.ids.length>1),
+    return {bulkEligible,unresolvedIds:rows.filter(r=>r.state==="unresolved").map(r=>r.id),categories:[...byCode].map(([code,count])=>({code,count,label:explanations[code as keyof typeof explanations]})),
+      reasonGroups:decisions().groups.filter(g=>g.ids.length>1),
       reasons:Array.from(totals,([label,count])=>({label,count})),violations:[...counts].map(([violation,count]) => ({violation,count})).sort((a,b) => b.count-a.count),
       endpoints:[...endpoints].map(([key,count]) => ({key,count,
         documented:Object.keys(spec?.catalogue?.operations.find(o => o.key === key)?.responses ?? {})}))};
@@ -291,5 +307,5 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       documented:rows.filter(r => r.source === "documented").length,
       high:rows.filter(r=>r.high).length,approved:approvals.size,total:rows.length,unresolved:rows.filter(r => r.state === "unresolved").length};
   }
-  return {revision,target:workspace.baseUrl,view,inspect,suggestions,expectations,edit,remove,approval,coverage,facets};
+  return {revision,target:workspace.baseUrl,view,inspect,suggestions,decisions,expectations,edit,remove,approval,coverage,facets};
 }

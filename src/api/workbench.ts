@@ -117,14 +117,17 @@ export function workbench(root:string) {
     if (action === "cancel") { task?.cancel(); return {}; }
     if (action === "home") {
       const entries = [];
+      const {latest}=await store.directory();
       for (const item of await store.list()) {
+        const saved=latest.get(item.id);
+        if(saved?.deleted) continue;
         const {workspace:w} = await store.open(item.id,item.revision);
-        entries.push({...item,name:w.name,base:w.baseUrl,suites:w.suites.length,
+        entries.push({...item,saved,name:w.name,base:w.baseUrl,suites:w.suites.length,
           operations:w.specifications.at(-1)?.catalogue?.operations.length ?? 0});
       }
       return {entries,documents,techniques,latest:terminal?.runId,unpublished:!!terminal?.error,examples:examples(),running:!!task && !terminal};
     }
-    if (action === "history") return store.executionHistory(offset,20);
+    if (action === "history") return store.executionHistory(offset,20,d.scoped===true?apiId.parse(d.api):undefined);
     if (action === "import") {
       const method = z.enum(["warehouse","items","file","url","manual"]).parse(d.method);
       const base = z.string().parse(d.base ?? "").trim();
@@ -198,18 +201,25 @@ export function workbench(root:string) {
     const api = apiId.parse(d.api);
     const latest = (await store.list()).find(item => item.id === api)?.revision;
     if (action !== "workspace" && latest !== d.revision) throw new Error("This workspace changed. Reopen it before continuing.");
+    if(action==="nameSuite") {
+      const mode=z.enum(["save","rename","delete","restore"]).parse(d.mode);
+      return store.nameSuite(api,z.number().int().positive().parse(d.revision),z.number().int().nonnegative().parse(d.sequence),
+        mode,z.string().parse(d.name??""));
+    }
     const key = api+"/"+d.suite;
     if (["workspace","configure","generate","template","request","saveRequest","observe","createTest"].includes(action)) {
       const {workspace:w,revision} = await store.open(api,latest);
       const spec = w.specifications.at(-1);
       if (action === "workspace") {
+        const saved=(await store.directory()).latest.get(api);
+        if(saved?.deleted) throw new Error("Suite deleted. Return to the suite list.");
         const generatedRequests = new Set(w.suites.flatMap(s => s.generation ? s.tests.map(t => t.chain[0].requestId) : []));
         const approvals = [];
         for (const id of await store.listApprovals()) {
           const a = await store.approval(id);
           if (a.apiId === api) approvals.push({id,revision:a.revision,suite:a.suiteId,count:a.testIds.length,at:a.approvedAt});
         }
-        return {id:api,name:w.name,revision,base:w.baseUrl,configurations:w.configurations,spec,
+        return {id:api,saved,name:w.name,revision,base:w.baseUrl,configurations:w.configurations,spec,
           requests:w.requests.filter(r => !generatedRequests.has(r.id) &&
               !r.parameters.some(p=>p.value && typeof p.value==="object"))
             .map(r => ({id:r.id,name:r.name,method:r.method})),
@@ -320,6 +330,7 @@ export function workbench(root:string) {
     }
     if (action === "review") return {facets:model.facets(),suggestions:model.suggestions(),
       coverage:d.generated === true ? model.coverage() : undefined,undo:undo.at(-1)?.key === key};
+    if (action === "decisions") return model.decisions(scope);
     if (action === "view") return model.view(scope,{limit:25,offset,collapsed:z.array(z.string()).optional().parse(d.collapsed)});
     if (action === "inspect") {
       const detail=model.inspect(apiId.parse(d.id)),target=model.target;

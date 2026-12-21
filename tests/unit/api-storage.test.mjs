@@ -211,3 +211,37 @@ test("API storage fails closed on incompatible or modified snapshots and keeps o
     assert.equal(await readFile(file,"utf8"),content);
   }
 });
+
+test("Named suites pin revisions separately from recovery, approval, dependent requests and history",async t=>{
+  const {root,store,w,journey,approval,run}=await setup(t);
+  await store.save(w,0);
+  const first=structuredClone(w);
+  assert.equal((await store.directory()).latest.size,0);
+  const saved=await store.nameSuite(w.id,1,0,"save","Weekly orders");
+  const pin=await approval(),result=run(pin.id);
+  await store.recordRun(result);
+  const before=await store.history(result.id);
+  journey.name="An unsaved edit";
+  await store.save(w,1);
+  const second={...w,id:id()};
+  await store.save(second,0);
+  await assert.rejects(store.nameSuite(second.id,1,0,"save"," weekly orders "));
+  await assert.rejects(store.nameSuite(second.id,1,0,"save","  "));
+  await assert.rejects(store.nameSuite(w.id,1,saved.sequence,"save",""));
+  await store.nameSuite(second.id,1,0,"save","Returns");
+  const reopened=createApiStore(root);
+  const renamed=await reopened.nameSuite(w.id,2,saved.sequence,"rename","Orders");
+  assert.equal(renamed.revision,1);
+  await assert.rejects(store.nameSuite(w.id,2,saved.sequence,"delete",""));
+  await reopened.nameSuite(w.id,2,renamed.sequence,"restore","");
+  assert.deepEqual((await store.open(w.id)).workspace,first);
+  assert.deepEqual((await store.open(w.id,2)).workspace,w);
+  assert.equal((await store.executionHistory(0,20,second.id)).total,0);
+  assert.equal((await store.executionHistory(0,20,w.id)).total,1);
+  await reopened.nameSuite(w.id,3,renamed.sequence,"delete","");
+  await assert.rejects(store.nameSuite(w.id,3,renamed.sequence,"save",""));
+  assert.deepEqual(await store.history(result.id),before);
+  assert.deepEqual(await store.approval(pin.id),pin);
+  assert.equal((await store.directory()).latest.get(second.id).name,"Returns");
+  assert.deepEqual((await store.open(second.id)).workspace,second);
+});

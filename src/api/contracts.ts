@@ -7,6 +7,7 @@ export const apiId = z.string().uuid().regex(/^[a-f0-9-]{36}$/);
 export const revision = z.number().int().positive().safe();
 const unsafeText = /\b(?:basic|bearer)\s+\S+|-----BEGIN .*PRIVATE KEY-----|https?:\/\/[^\s/]*@|(?:password|token|api[-_]?key|secret)\s*["']?\s*[:=]/i;
 const name = z.string().min(1).max(160).regex(/^[^\x00-\x1f]+$/).refine(s => !unsafeText.test(s));
+export const savedSuite = z.object({apiId,sequence:revision,name,revision,deleted:z.boolean()}).strict();
 const count = z.number().int().nonnegative().safe();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const field = name.refine(s => !sensitiveKey(s));
@@ -136,7 +137,7 @@ const generation = z.object({
 export const suiteScope = z.object({
   method:method.optional(),endpoint:path.optional(),technique:technique.optional(),field:field.optional(),
   source:z.enum(["documented","bulk","individual","human-confirmed","unresolved","inferred","observed"]).optional(),
-  violation:name.optional(),search:name.optional(),state:z.enum(["approved","eligible","unresolved"]).optional(),
+  reason:name.optional(),violation:name.optional(),search:name.optional(),state:z.enum(["approved","eligible","unresolved"]).optional(),
   ids:z.array(apiId).min(1).max(5000).optional(),exclude:z.array(apiId).max(5000).optional(),
 }).strict();
 export type SuiteScope = z.infer<typeof suiteScope>;

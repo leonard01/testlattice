@@ -97,3 +97,23 @@ test("API design original Petstore complete and happy-only generations, immutabl
   assert.deepEqual(await f.store.listAudits(),[]);
   assert.deepEqual(await f.store.listRuns(),[]);
 });
+
+test("Decision groups respect exact scope, success alternatives and overlapping blockers",async t=>{
+  const f=await design(t,source({"/products":get({responses:{...success,202:{description:"Accepted"}},
+    parameters:[{in:"query",name:"units",required:true,schema:{type:"integer",minimum:2,maximum:7}}]})}));
+  const m=await f.open();
+  const ambiguous=m.decisions({reason:"ambiguous"});
+  const negative=m.decisions({reason:"invalid"});
+  assert.ok(ambiguous.groups.length && negative.groups.length);
+  assert.deepEqual(m.inspect(ambiguous.first).context[0].codes,["200","202"]);
+  assert.equal(m.decisions({ids:[ambiguous.first],reason:"invalid"}).unresolved,0);
+  const ids=negative.groups.flatMap(g=>g.ids);
+  assert.equal(new Set(ids).size,ids.length);
+  assert.ok(!ids.includes(ambiguous.first));
+  assert.deepEqual(m.decisions({ids:[ids[0]]}).groups[0].ids,[ids[0]]);
+  const change=m.expectations([{scope:{ids:ambiguous.groups[0].ids},status:202}]);
+  await change.apply();
+  const next=await f.open();
+  assert.equal(next.inspect(ambiguous.groups[0].ids[0]).context[0].authored,202);
+  assert.deepEqual(next.decisions({reason:"invalid"}),negative);
+});

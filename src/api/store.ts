@@ -8,7 +8,7 @@ import {auditRecord,profileRecord,profile,type Audit,type Configuration} from ".
 import {safeEvidence} from "./redaction.js";
 import {replaceDiscoveryJSON} from "../discovery-local-json.js";
 import {
-  apiId, approvalRecord, revision, runRecord, unique, workspaceRecord, needsReview,
+  apiId, savedSuite, approvalRecord, revision, runRecord, unique, workspaceRecord, needsReview,
   type ApiApproval, type ApiCoverageRecord, type ApiRequest, type ApiRun, type ApiSuite,
   type ApiTest, type ApiWorkspace, type WorkspaceRecord,
 } from "./contracts.js";
@@ -155,6 +155,44 @@ export function createApiStore(root: string) {
     const {originalBytes:_,...record} = await read(workspaceFile(wanted,rev),storedWorkspace);
     if (record.workspace.id !== wanted || record.revision !== rev) throw invalid();
     return record;
+  }
+
+  // Append-only directory. A competing writer to the same global sequence
+  // loses publication, even for concurrent creations with the same name.
+  async function directory() {
+    const latest = new Map<string,z.infer<typeof savedSuite>>();
+    const numbers=(await files()).flatMap(file=>{
+      const match=/^named-suite-([1-9]\d*)\.json$/.exec(file);
+      return match ? [parse(revision,Number(match[1]))] : [];
+    }).sort((a,b)=>a-b);
+    let sequence=0;
+    for(const n of numbers) {
+      const row=await read("named-suite-"+n+".json",savedSuite);
+      if(row.sequence!==++sequence) throw invalid();
+      latest.set(row.apiId,row);
+    }
+    return {latest,sequence};
+  }
+
+  async function nameSuite(id:string,at:number,expected:number,mode:"save"|"rename"|"delete"|"restore",label:string) {
+    const {latest,sequence}=await directory();
+    const prior=latest.get(key(id));
+    if((prior?.sequence??0)!==expected || prior?.deleted || (!prior && mode!=="save")) throw conflict();
+    const current=await open(id);
+    if(current.revision!==at) throw conflict();
+    if(mode==="restore" && prior) {
+      if(prior.revision>=at) throw conflict();
+      const restored=await open(id,prior.revision);
+      await save(restored.workspace,at);
+      return prior;
+    }
+    const name=(mode==="delete" || (mode==="save" && prior) ? prior!.name : label).trim();
+    if(!name || name.length>160) throw new Error("Enter a suite name of 1 to 160 characters.");
+    if([...latest.values()].some(x=>!x.deleted && x.apiId!==id && x.name.toLowerCase()===name.toLowerCase()))
+      throw new Error("Choose a different name. A suite with this name already exists.");
+    const row=parse(savedSuite,{apiId:id,sequence:sequence+1,name,revision:mode==="save"?at:prior!.revision,deleted:mode==="delete"});
+    await publish("named-suite-"+row.sequence+".json",row);
+    return row;
   }
 
   async function original(id:string,rev:number,specificationId:string) {
@@ -338,7 +376,7 @@ export function createApiStore(root: string) {
     return (await files()).filter(f => f.startsWith(prefix) && f.endsWith(".json"))
       .map(f => key(f.slice(prefix.length,-5)));
   }
-  async function executionHistory(offset=0,limit=20) {
+  async function executionHistory(offset=0,limit=20,api?:string) {
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)
       throw new Error("Choose a nonnegative offset and 1 to 100 executions.");
     const ids = await identifiers("run");
@@ -347,14 +385,16 @@ export function createApiStore(root: string) {
     for (const id of ids) ordered.push({id,time:(await lstat(join(folder,runFile(id)))).mtimeMs});
     ordered.sort((a,b) => b.time-a.time || a.id.localeCompare(b.id));
     const items = [];
-    for (const {id} of ordered.slice(offset,offset+limit)) {
+    let total=0;
+    for (const {id} of api ? ordered : ordered.slice(offset,offset+limit)) {
       const record = await read(runFile(id),storedRun);
       if (record.id !== id) throw invalid();
       const pin = await approval(record.approvalId);
+      if(api && (pin.apiId!==api || ++total<=offset || items.length>=limit)) continue;
       items.push({id,approvalId:pin.id,apiId:pin.apiId,suiteId:pin.suiteId,revision:pin.revision,
         startedAt:record.startedAt,durationMs:record.durationMs,total:record.results.length,high:record.highCount??0});
     }
-    return {total:ids.length,items};
+    return {total:api?total:ids.length,items};
   }
   async function listAudits() {
     const ids = new Set(await identifiers("audit"));
@@ -363,7 +403,7 @@ export function createApiStore(root: string) {
     }
     return [...ids];
   }
-  return {list,open,original,save,appendGeneration,approve,approval,approved,recordRun,recordExecution,history,executionHistory,
+  return {directory,nameSuite,list,open,original,save,appendGeneration,approve,approval,approved,recordRun,recordExecution,history,executionHistory,
     saveProfile,openProfile,recordAudit,audit,listAudits,listProfiles:() => identifiers("profile"),
     listApprovals:() => identifiers("approval"), listRuns:() => identifiers("run")};
 }
