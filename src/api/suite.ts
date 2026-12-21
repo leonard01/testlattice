@@ -11,6 +11,7 @@ type Row = {
   id:string; name:string; endpoint:string; method:ApiRequest["method"];
   state:"approved"|"eligible"|"unresolved";
   tags:{technique:string;field?:string;violations:string[]}[];
+  warning?:string; restricted:boolean;
   steps:number; post:boolean; source:string; reasons:string[]; reasonCodes:string[]; high:boolean;
 };
 
@@ -70,8 +71,8 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       return {technique:tag.technique,field:tag.field,violations:field ? violations(req,field) : []};
     });
     const first = t.chain[0].assertions[0];
-    const {reasons,reasonCodes,high}=review.inspect(t);
-    return {id:t.id,name:t.name,method:req.method,endpoint:req.path,tags,reasons,reasonCodes,high,
+    const {reasons,reasonCodes,high,warning,restricted}=review.inspect(t);
+    return {id:t.id,name:t.name,method:req.method,endpoint:req.path,tags,reasons,reasonCodes,high,warning,restricted,
       state:needsReview(t) || reasons.length ? "unresolved" : approvals.has(t.id) ? "approved" : "eligible",
       steps:t.chain.length,post:req.method === "POST",source:first?.decision?.kind ?? first?.origin ?? "unresolved"};
   });
@@ -258,11 +259,13 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       if (!options.checks.length) throw new Error("Supply an explicit expectation.");
       const documented = step.assertions.filter(a => a.origin === "documented");
       const checks = structuredClone(options.checks);
+      if(checks.some(c=>c.kind==="status-set" || (c.kind==="schema" && c.byStatus)))
+        throw new Error("Policy checks are available through generation only.");
       if (documented.length && checks.some(c => ["status","status-range","documented-status"].includes(c.kind)))
         throw new Error("Preserve the documented status.");
       // An explicit exact status replaces the prior individual or bulk status only.
       if(checks.some(c=>c.kind==="status" && c.op==="eq"))
-        step.assertions=step.assertions.filter(a=>a.check.kind!=="status"||a.check.op!=="eq");
+        step.assertions=step.assertions.filter(a=>a.check.kind!=="status-set" && (a.check.kind!=="status"||a.check.op!=="eq"));
       checks.forEach((check,i)=>{
         if(step.assertions.some(a=>canonical(a.check)===canonical(check))) return;
         step.assertions.push({id:stableId(id,step.id,revision,i,check),origin:"human-confirmed",check,
@@ -305,6 +308,9 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     const values = (v:string[]) => [...new Set(v)].sort();
     return {fields:values(tags.flatMap(t => t.field ? [t.field] : [])),techniques:values(tags.map(t => t.technique)),
       violations:values(tags.flatMap(t => t.violations)),endpoints:values(rows.map(r => r.endpoint)),
+      expectations:suite.generation?.expectations,policy:rows.filter(r=>r.source==="policy").length,
+      restricted:rows.filter(r=>r.restricted).length,advisory:rows.filter(r=>!!r.warning).length,
+      severity:Object.fromEntries(["Low","Medium","High"].map(level=>[level,rows.filter(r=>r.warning===level).length])),
       documented:rows.filter(r => r.source === "documented").length,
       high:rows.filter(r=>r.high).length,approved:approvals.size,total:rows.length,unresolved:rows.filter(r => r.state === "unresolved").length};
   }

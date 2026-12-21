@@ -61,6 +61,7 @@ const status = z.number().int().min(100).max(599);
 const pointer = z.string().max(1024).regex(/^(\/([^~/]|~[01])*)*$/);
 const comparison = z.enum(["eq","ne","lt","lte","gt","gte"]);
 export const check = z.discriminatedUnion("kind", [
+  z.object({kind:z.literal("status-set"),selectors:z.array(z.string().regex(/^(?:[1-5]\d\d|2XX)$/)).min(1).max(101)}).strict(),
   z.object({kind:z.literal("status"), op:z.enum(["eq","ne"]), expected:status}).strict(),
   z.object({kind:z.literal("documented-status"),specificationId:apiId,operationKey:z.string().max(2048),
     responseCode:statusSelector}).strict(),
@@ -74,6 +75,7 @@ export const check = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("header"), name:field, op:z.enum(["eq","contains"]).optional(), expected:literal}).strict(),
   z.object({kind:z.literal("header-exists"), name:field, expected:z.boolean()}).strict(),
   z.object({kind:z.literal("schema"), specificationId:apiId, pointer,
+    byStatus:z.enum(["strict","partial"]).optional(),
     operationKey:z.string().max(2048).optional(), responseCode:statusSelector.optional()}).strict(),
   z.object({kind:z.literal("response-time"), maximumMs:revision}).strict(),
 ]);
@@ -81,7 +83,7 @@ const assertion = z.object({
   decision:z.object({kind:z.enum(["bulk","individual"]),revision,
     rules:z.array(apiId).min(1).max(64).optional()}).strict().optional(),
   suggestedFrom:z.enum(["observed","inferred","documented"]).optional(),
-  id: apiId, origin: z.enum(["documented","human-confirmed","inferred","observed"]), check,
+  id: apiId, origin: z.enum(["documented","human-confirmed","inferred","observed","policy"]), check,
 }).strict();
 export type ApiAssertion = z.infer<typeof assertion>;
 const capture = z.object({id:apiId, pointer, type:valueType}).strict();
@@ -111,11 +113,33 @@ const specification = z.object({
   ]),
 }).strict();
 export type SpecificationRevision = z.infer<typeof specification>;
+export const expectationSettings=z.object({
+  invalid:z.enum(["400","422","either","manual"]),
+  multiple:z.enum(["documented","conventional","manual"]),
+  missing:z.enum(["conventional","manual"]),
+  schema:z.enum(["partial","strict"]),
+}).strict();
+export const expectationPolicy=expectationSettings.extend({revision,scope:z.enum(["application","suite"])}).strict();
+export type ExpectationPolicy=z.infer<typeof expectationPolicy>;
+export const operationRule=z.object({
+  key:z.string().min(1).max(2048),
+  purpose:z.enum(["retrieval","creation","asynchronous"]).optional(),
+  ...expectationSettings.partial().shape,
+}).strict();
+export type OperationRule=z.infer<typeof operationRule>;
+export const policySnapshot=z.object({policy:expectationPolicy,operations:z.array(operationRule).max(1000)}).strict();
+export type PolicySnapshot=z.infer<typeof policySnapshot>;
+const appliedRule=z.object({
+  source:z.enum(["documented","operation","suite","application","manual"]),
+  revision,invalid:z.boolean(),uncertain:z.boolean(),partial:z.boolean(),
+  severity:z.enum(["Low","Medium"]).optional(),
+  selectors:z.array(statusSelector).max(101),
+}).strict();
 const provenance = z.object({
   specificationId:apiId, configurationId:apiId, generatorVersion:name,
   operation: z.object({method, path}).strict(),
   rationale:name.optional(),
-  oracle:z.enum(["documented","review"]).optional(),
+  oracle:z.enum(["documented","review","policy"]).optional(),rule:appliedRule.optional(),
   variations:z.array(z.object({technique, field:field.optional(), constraint:name.optional()}).strict()).min(1).max(256),
 }).strict();
 export type GenerationProvenance = z.infer<typeof provenance>;
@@ -128,6 +152,7 @@ const test = z.object({
 export type ApiTest = z.infer<typeof test>;
 export type ApiChain = ApiTest["chain"];
 const generation = z.object({
+  expectations:policySnapshot.optional(),
   specificationId:apiId, specificationRevision:revision, sourceDigest:digest,
   generatorVersion:name, configuration, inputDigest:digest,
   selected:z.array(z.string().max(2048)).max(1000),
@@ -136,7 +161,7 @@ const generation = z.object({
 }).strict();
 export const suiteScope = z.object({
   method:method.optional(),endpoint:path.optional(),technique:technique.optional(),field:field.optional(),
-  source:z.enum(["documented","bulk","individual","human-confirmed","unresolved","inferred","observed"]).optional(),
+  source:z.enum(["policy","documented","bulk","individual","human-confirmed","unresolved","inferred","observed"]).optional(),
   reason:name.optional(),violation:name.optional(),search:name.optional(),state:z.enum(["approved","eligible","unresolved"]).optional(),
   ids:z.array(apiId).min(1).max(5000).optional(),exclude:z.array(apiId).max(5000).optional(),
 }).strict();
@@ -150,13 +175,14 @@ export type ApiSuite = z.infer<typeof suite>;
 
 export function needsReview(t:ApiTest) {
   return t.reviewRequired || t.chain.some(s => !s.assertions.length ||
-    s.assertions.some(a => a.origin !== "documented" && a.origin !== "human-confirmed"));
+    s.assertions.some(a => a.origin !== "documented" && a.origin !== "human-confirmed" && !(a.origin==="policy" && t.generated?.rule)));
 }
 
 export function unique(ids: string[]) {
   return new Set(ids).size === ids.length;
 }
 const workspace = z.object({
+  suitePolicy:expectationPolicy.optional(),operationRules:z.array(operationRule).max(1000).optional(),
   id:apiId, name, baseUrl:address,
   specifications:z.array(specification).max(256), configurations:z.array(configuration).max(256),
   requests:z.array(requestSchema).max(20000), suites:z.array(suite).max(256),
@@ -182,6 +208,8 @@ function validReferences(w: ApiWorkspace) {
     tests.add(t.id);
     const captures = new Set<string>();
     const source = t.generated;
+    const policy=suite.generation?.expectations;
+    if(source?.rule && (!policy || source.rule.revision!==policy.policy.revision)) return false;
     if (source && (!specs.has(source.specificationId) || !configs.has(source.configurationId))) return false;
     for (const [i,s] of t.chain.entries()) {
       const req = requests.get(s.requestId);
@@ -196,6 +224,8 @@ function validReferences(w: ApiWorkspace) {
         captures.add(c.id);
       }
       for (const {check,decision,origin} of s.assertions) {
+        if ((origin==="policy" || check.kind==="status-set" || (check.kind==="schema" && check.byStatus)) && !source?.rule) return false;
+        if(check.kind==="schema" && check.byStatus && (check.byStatus==="partial")!==source?.rule?.partial) return false;
         if (decision && origin !== "human-confirmed") return false;
         if (decision?.kind === "bulk" && (!decision.rules?.length || !decision.rules.every(id =>
             suite.rules?.some(r=>r.id===id && r.revision===decision.revision &&

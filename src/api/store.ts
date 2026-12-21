@@ -8,7 +8,7 @@ import {auditRecord,profileRecord,profile,type Audit,type Configuration} from ".
 import {safeEvidence} from "./redaction.js";
 import {replaceDiscoveryJSON} from "../discovery-local-json.js";
 import {
-  apiId, savedSuite, approvalRecord, revision, runRecord, unique, workspaceRecord, needsReview,
+  apiId, expectationPolicy, savedSuite, approvalRecord, revision, runRecord, unique, workspaceRecord, needsReview,
   type ApiApproval, type ApiCoverageRecord, type ApiRequest, type ApiRun, type ApiSuite,
   type ApiTest, type ApiWorkspace, type WorkspaceRecord,
 } from "./contracts.js";
@@ -154,6 +154,24 @@ export function createApiStore(root: string) {
     if (!rev) throw invalid();
     const {originalBytes:_,...record} = await read(workspaceFile(wanted,rev),storedWorkspace);
     if (record.workspace.id !== wanted || record.revision !== rev) throw invalid();
+    return record;
+  }
+
+  async function applicationPolicy() {
+    let last=0;
+    for(const file of await files()){
+      const match=/^expectations-([1-9]\d*)\.json$/.exec(file);
+      if(match) last=Math.max(last,parse(revision,Number(match[1])));
+    }
+    if(!last) return;
+    const record=await read("expectations-"+last+".json",expectationPolicy);
+    if(record.scope!=="application" || record.revision!==last) throw invalid();
+    return record;
+  }
+  async function saveApplicationPolicy(expected:number,settings:unknown) {
+    if(((await applicationPolicy())?.revision??0)!==expected) throw conflict();
+    const record=parse(expectationPolicy,{...settings as object,scope:"application",revision:expected+1});
+    await publish("expectations-"+record.revision+".json",record);
     return record;
   }
 
@@ -403,7 +421,7 @@ export function createApiStore(root: string) {
     }
     return [...ids];
   }
-  return {directory,nameSuite,list,open,original,save,appendGeneration,approve,approval,approved,recordRun,recordExecution,history,executionHistory,
+  return {applicationPolicy,saveApplicationPolicy,directory,nameSuite,list,open,original,save,appendGeneration,approve,approval,approved,recordRun,recordExecution,history,executionHistory,
     saveProfile,openProfile,recordAudit,audit,listAudits,listProfiles:() => identifiers("profile"),
     listApprovals:() => identifiers("approval"), listRuns:() => identifiers("run")};
 }

@@ -40,6 +40,7 @@ function flags(test:ApiTest,approved:boolean,executed:boolean,verdict?:Verdict) 
 function status(a:ApiAssertion) {
   const c = a.check;
   if (c.kind === "status") return (c.op === "eq" ? "" : "!=")+c.expected;
+  if (c.kind === "status-set") return c.selectors.join(" or ");
   if (c.kind === "status-range") return c.min+"-"+c.max;
   if (c.kind === "documented-status") return c.responseCode;
 }
@@ -212,7 +213,7 @@ export function executionReport(history:History) {
       techniques:probes.techniques,pairwise:probes.pairwise}];
   })) : undefined;
   const deviations=reviewer(w).summary(history.tests,run);
-  const summary = {deviations,acknowledged:approval.acknowledgedHigh,runId:run.id,approvalId:approval.id,revision:approval.revision,suiteId:suite.id,
+  const summary = {expectations:suite.generation?.expectations,deviations,acknowledged:approval.acknowledgedHigh,runId:run.id,approvalId:approval.id,revision:approval.revision,suiteId:suite.id,
     startedAt:run.startedAt,durationMs:run.durationMs,totals,steps,dimensions,generation,
     catalogue:{discovered:operations.length,selected:operations.filter(o => o.selected).length,
       supported:operations.filter(o => o.supported).length,unsupported:operations.filter(o => !o.supported).map(o => o.key),
@@ -248,7 +249,10 @@ export function executionReport(history:History) {
   return {summary:() => structuredClone(summary),
     results:(filter:ResultFilter={},offset?:number,limit?:number) => page(ordered.filter(r => matches(r,filter)),offset,limit),
     groups:(offset?:number,limit?:number) => page(issues,offset,limit),inspect,rerunSelection,
-    exportResults:() => canonical({version:1,summary,issues,results:ordered})};
+    exportResults:() => canonical({version:1,summary,issues,results:ordered,
+      policies:suite.generation?.expectations && history.tests.map(t=>({id:t.id,rule:t.generated?.rule,
+        rationale:t.generated?.rationale,assertions:t.chain.flatMap(step=>step.assertions.map(a=>({
+          origin:a.origin,decision:a.decision,kind:a.check.kind,...(a.check.kind==="schema"||a.check.kind==="status-set"||a.check.kind==="status"?{check:a.check}:{})}))}))})};
 }
 
 export async function openReport(store:Store,runId:string) {

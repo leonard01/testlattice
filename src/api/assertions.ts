@@ -109,6 +109,8 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
     return {assertionId,passed,outcome:passed ? "passed" as const : "failed" as const,expected:sensitive ? hidden : display(protect(expected,0,extra)),actual:sensitive ? hidden : display(protect(actual,0,extra))};
   }
   switch (c.kind) {
+    case "status-set": return result(c.selectors.some(code=>code===String(response.status) ||
+      code==="2XX" && response.status>=200 && response.status<300),response.status,c.selectors);
     case "status": return result(compare(response.status,c.op,c.expected),response.status,c);
     case "status-range": return result(response.status >= c.min && response.status <= c.max,response.status,c);
     case "exists": return result((value !== missing) === c.expected,value,c.expected);
@@ -140,6 +142,8 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
       if (c.responseCode && c.responseCode !== match) return report("failed","Different documented status selector");
       if (c.kind === "documented-status") return report("passed","Documented status matched");
       const schema = match && op.responses[match]?.schema;
+      if (!schema && c.byStatus && (!match || !op.responses[match]?.limitation || c.byStatus==="partial"))
+        return report("passed","Status only for this response. No applicable schema assertion.");
       if (!schema) return report("unverified","No documented schema for this status");
       let json:unknown;
       try { json = JSON.parse(new TextDecoder("utf8",{fatal:true}).decode(response.body)); }
@@ -148,6 +152,8 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
       const valid = matches(fieldAt(json,c.pointer),schema,budget);
       const detail = budget.unknown.size ? "Unsupported rules include "+[...budget.unknown].join(", ") : "";
       if (!valid) return report("failed",["Schema violation",detail].filter(Boolean).join(". "));
+      if(detail && c.byStatus==="partial" && !budget.unknown.has("validation budget"))
+        return report("passed","Supported constraints only. "+detail);
       return detail ? report("unverified",detail) : report("passed","Schema matched");
     }
   }

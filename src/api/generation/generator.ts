@@ -1,4 +1,6 @@
-import {requestSchema,type ApiRequest,type ApiSuite,type ApiTest,type ApiAssertion,
+import {resolveExpectation,policyVersion,incomplete} from "./expectations.js";
+export {incomplete} from "./expectations.js";
+import {policySnapshot,type PolicySnapshot,requestSchema,type ApiRequest,type ApiSuite,type ApiTest,type ApiAssertion,
   type GenerationConfiguration,type GenerationProvenance,type SpecificationRevision} from "../contracts.js";
 import type {Operation,Shape} from "../spec-model.js";
 import type {createApiStore} from "../store.js";
@@ -12,10 +14,6 @@ type Check = ApiAssertion["check"];
 type Candidate = {request:ApiRequest; edits:Edit[]; strategy:Technique; uncertain:boolean};
 const width = {low:1,medium:3,high:6};
 
-export function incomplete(s:Shape):boolean {
-  return !!s.unsupported?.length || (!s.type && !s.enum && !s.properties) ||
-    !!(s.items && incomplete(s.items)) || Object.values(s.properties ?? {}).some(incomplete);
-}
 
 export function limitations(s:Shape,at:string,value?:unknown):string[] {
   const issues=(s.unsupported??[]).map(k=>at+" · "+k);
@@ -116,7 +114,8 @@ function tags(strategy:Technique,edits:Edit[]):GenerationProvenance["variations"
     : [{technique:strategy,constraint:"representative input"}];
 }
 
-export function generate(spec:SpecificationRevision,config:GenerationConfiguration) {
+export function generate(spec:SpecificationRevision,config:GenerationConfiguration,settings?:PolicySnapshot) {
+  const expectations=settings && policySnapshot.parse(settings);
   const start = performance.now();
   const {enabled} = selection(config);
   if (!spec.catalogue) throw new Error("Import a catalogue before generation.");
@@ -129,16 +128,16 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
   // A request that omits an optional unsupported field can now have a different oracle.
   const scoped=operations.some(op=>op.parameters.some(p=>!p.required && incomplete(p.schema)) ||
     (op.body && incomplete(op.body.schema)) || Object.values(op.responses).some(r=>r.limitation));
-  const generatorVersion = scoped ? scopedVersion : operations.some(op => int32Input(op.body?.schema) ||
+  const generatorVersion = expectations?policyVersion:scoped ? scopedVersion : operations.some(op => int32Input(op.body?.schema) ||
     op.parameters.some(p=>int32Input(p.schema))) ? int32Version : originalVersion;
-  const inputDigest = digest([generatorVersion,spec.id,spec.revision,spec.digest,operations,config,spec.catalogue.warnings]);
+  const inputDigest = digest([generatorVersion,spec.id,spec.revision,spec.digest,operations,config,spec.catalogue.warnings,...(expectations?[expectations]:[])]);
   const issues = new Set<string>();
   function gap(message:string) {
     if (issues.size < 511) issues.add(message.slice(0,512));
     else issues.add("Additional gaps omitted. Inspect the source catalogue.");
   }
   for (const warning of spec.catalogue.warnings) gap(warning);
-  const summary:Summary = {specificationId:spec.id,specificationRevision:spec.revision,sourceDigest:spec.digest,
+  const summary:Summary = {...(expectations?{expectations}:{}),specificationId:spec.id,specificationRevision:spec.revision,sourceDigest:spec.digest,
     generatorVersion,configuration:structuredClone(config),inputDigest,selected:operations.map(o => o.key),
     considered:0,duplicates:0,review:0,truncated:false,distribution:{},gaps:[]};
   const suite:ApiSuite = {id:stableId(inputDigest,"suite"),name:config.name,tests:[],generation:summary};
@@ -164,7 +163,9 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
     const {op} = turn;
     const {request,edits,strategy,uncertain} = next.value;
     const invalid = edits.some(e => e.change.invalid);
-    const {checks,review,rationale} = oracle(op,spec.id,invalid,uncertain);
+    const decision=expectations ? resolveExpectation(op,spec.id,invalid,uncertain,expectations) : undefined;
+    const {checks,review,rationale}=decision??oracle(op,spec.id,invalid,uncertain);
+    const rule=decision?.rule;
     const key = semanticKey(request,checks);
     const prior = seen.get(key);
     const variations = tags(strategy,edits);
@@ -186,11 +187,12 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
     }
     const id = stableId(inputDigest,key);
     request.id = stableId(id,"request");
-    const assertions:ApiAssertion[] = checks.map(check => ({id:stableId(id,check),check,origin:"documented"}));
+    const assertions:ApiAssertion[] = checks.map(check => ({id:stableId(id,check),check,
+      origin:rule && rule.source!=="documented"?"policy":"documented"}));
     const test:ApiTest = {id,name:(op.key+" · "+strategy+" · "+id.slice(0,8)).slice(0,160),
       reviewRequired:review,chain:[{id:stableId(id,"step"),requestId:request.id,assertions,captures:[]}],
       generated:{specificationId:spec.id,configurationId:config.id,generatorVersion,
-        operation:{method:request.method,path:op.path},variations,rationale,oracle:review ? "review" : "documented"}};
+        operation:{method:request.method,path:op.path},variations,rationale,...(rule?{rule}:{}),oracle:review ? "review" : rule && rule.source!=="documented"?"policy":"documented"}};
     bytes += Buffer.byteLength(JSON.stringify([request,test]));
     if (bytes > 26*1024*1024) {
       omittedByBudget.add(op.key+" "+strategy);
@@ -233,13 +235,13 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
 }
 
 export async function generateSaved(store:ReturnType<typeof createApiStore>,apiId:string,
-  revision:number,specificationId:string,configurationId:string) {
+  revision:number,specificationId:string,configurationId:string,expectations?:PolicySnapshot) {
   const start = performance.now();
   const {workspace} = await store.open(apiId,revision);
   const spec = workspace.specifications.find(s => s.id === specificationId);
   const config = workspace.configurations.find(c => c.id === configurationId);
   if (!spec || !config) throw new Error("Reopen the pinned specification and configuration.");
-  const batch = generate(spec,config);
+  const batch = generate(spec,config,expectations);
   const prior = workspace.suites.find(s => s.id === batch.suite.id);
   let savedRevision = revision;
   if (prior) {
