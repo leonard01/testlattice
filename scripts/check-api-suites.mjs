@@ -10,7 +10,8 @@ import {createHash} from "node:crypto";
 const digest=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 import {createApiStore} from "../dist/api/store.js";
 
-const out="qa-audit/api-workspace/suites";
+const policyJourney=process.argv.includes("--policies");
+const out="qa-audit/api-workspace/"+(policyJourney?"policies":"suites");
 await mkdir(out,{recursive:true});
 const journal=[],errors=[],external=[];
 const root=await mkdtemp(join(tmpdir(),"api-review-"));
@@ -89,7 +90,7 @@ const inspectStore=async id=>{
   const {workspace:w}=await store.open(id);
   return openSuite(store,id,w.suites.at(-1).id);
 };
-try {
+async function existingSuiteJourney(){
   await p.goto(origin+"/api-testing");await landing();
   if(await by("welcome-dismiss").isVisible()) await by("welcome-dismiss").click();
   await go("newSuite");await by("newName").fill("Petstore review");await proof("01-name");
@@ -98,8 +99,11 @@ try {
   await by("base").fill("https://petstore3.swagger.io/api/v3");
   await go("upload");await wait("#complete");
   const [{id:pet}]=await store.list();
-  await go("generate");await wait("#cases tbody");
+  await go("generate");await wait("#policy-invalid");
+  await choose("policy-invalid","manual");await choose("policy-schema","strict");await choose("policy-multiple","manual");
+  await choose("policy-missing","manual");await go("savePolicy");await wait("#cases tbody");
   const before=await counts(pet);
+  assert.equal((await store.applicationPolicy()).invalid,"manual");
   assert.equal(before.total,1000);assert.equal(before.reasons.invalid,522);
   const original=await store.open(pet);
   const spec=original.workspace.specifications[0],generation=original.workspace.suites[0].generation;
@@ -271,6 +275,13 @@ try {
   assert.match(await by("notice").innerText(),/approved/);
   assert.equal((await store.listRuns()).length,2);
   assert.deepEqual(await store.history(defectId),faults);
+  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+}
+try {
+  if(policyJourney){
+    const {checkPolicies}=await import("./check-api-policies.mjs");
+    await checkPolicies({origin,p,store,go,choose,by,landing,wait,save,proof,stop,launch,pick,ready,text,out});
+  }else await existingSuiteJourney();
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
 } catch(e) {
   console.error("Journey",errors,external,await by("notice").innerText(),(await text()).slice(0,500));

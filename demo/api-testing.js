@@ -52,6 +52,8 @@ function bodyChecks(prefix) {
 }
 function describeCheck(c) {
   if(c.kind==="exists"&&!c.pointer&&!c.expected) return "Empty response";
+  if(c.kind==="status-set") return "HTTP "+c.selectors.join(" or ");
+  if(c.kind==="schema" && c.byStatus) return "Schema for returned status · "+c.byStatus;
   if(c.kind==="documented-status") return "HTTP "+c.responseCode;
   return [c.kind==="status"?"HTTP":c.kind,c.pointer,c.name,c.op,JSON.stringify(c.expected),c.responseCode,
     c.maximumMs&&c.maximumMs+" ms",c.min!==undefined?c.min+"–"+c.max:""].filter(Boolean).join(" ");
@@ -73,16 +75,16 @@ function notice(row) {
   return `<div class="callout ${row.high?"bad":""}"><strong>${esc(row.operation)} · ${esc(row.scenario)} · Spec revision ${row.revision??"—"}</strong>
     ${(row.guidance??[]).map(x=>`<p>${esc(x)}</p>`).join("")}
     ${(row.reasons??[]).map(x=>`<p class="warn">${esc(x)}</p>`).join("")}
-    <p>Documented alternatives ${esc(row.codes.join(", ")||"unknown")} · Chosen ${row.authored??"—"} · Observed ${row.observed??"—"} · Run ${row.execution??"—"}</p>
+    <p>Documented alternatives ${esc(row.codes.join(", ")||"unknown")} · Chosen ${esc(row.authored??(row.selectors?.join(" or ")||"—"))} · Observed ${row.observed??"—"} · Run ${row.execution??"—"}</p>
     <p>Conventional suggestions ${esc(row.suggestions.join(" / ")||"insufficient evidence")}</p>
-    ${n.map(x=>`<p><strong>${x.level==="High"?"⚠ High · contract deviation":x.level}</strong> · ${x.source} ${x.value} · ${esc(x.reason)}</p>`).join("")}
+    ${n.map(x=>`<p><strong>${x.level==="High"?"⚠ High · contract deviation":x.level}</strong> · ${esc(x.source)} ${esc(x.value)} · ${esc(x.reason)}</p>`).join("")}
     ${o?`<small>Observation ${esc(o.at)} · ${o.durationMs} ms · ${o.bytes} bytes · audit ${esc(o.auditId)}</small>`:""}</div>`;
 }
 function deviations(d,ack=false) {
   if(!d?.rows.length) return "";
-  return `<section class="callout ${d.high?"bad":""}"><strong>${d.high?"⚠ High · documented contract deviation · "+d.high+" cases":""} ${d.warnings?"Warning · "+d.warnings+" cases":""}</strong>
+  return `<section class="callout ${d.high?"bad":""}"><strong>${d.high?"⚠ High · documented contract deviation · "+d.high+" cases":""} ${d.low?"Low · "+d.low+" cases":""} ${d.medium?"Medium · "+d.medium+" cases":""}</strong>
     ${ack?" · Known deviations acknowledged at approval":""}
-    <details><summary>Compare expectations and outcomes</summary>${d.rows.map(r=>`<small>${esc(r.id)}</small>`+notice(r)).join("")}</details></section>`;
+    <details><summary>Compare expectations and outcomes</summary>${d.rows.map(r=>`<details><summary>${esc(r.warning)} · ${esc(r.operation)} · ${esc(r.id)}</summary>${notice(r)}</details>`).join("")}</details></section>`;
 }
 function breakdown(b) {
   if(!b) return "";
@@ -363,7 +365,7 @@ actions.upload=async()=>{
   return ingest({method:"file",name:file.name,data:btoa(text),base:value("base")});
 };
 function generationForm(c) {
-  return `<div class="card stack"><h2>Generate tests</h2>
+  return `<div class="card stack"><h2>Generate tests</h2><section id="policySummary" class="callout"></section>
     ${w.configurations.length?select("Saved configuration","saved",[["","New configuration"],...w.configurations.map(x=>[x.id,x.name+" · "+x.limit])],c.id):""}
     <div class="grid">${field("Configuration name","config",c.name)}${field("Test limit","limit",c.limit,'type="number" min="1" max="5000"')}</div>
     ${box("complete","Complete · all supported strategies",c.techniques==="complete")}
@@ -376,7 +378,7 @@ function generationForm(c) {
 }
 const defaults={name:"Complete run",seed:27,limit:1000,variance:"high",combinations:"pairwise",techniques:"complete"};
 function configureForm(c=defaults) {
-  $("configuration").innerHTML=generationForm(c);
+  $("configuration").innerHTML=generationForm(c);policySummary();
   const toggle=()=>library.techniques.forEach(k=>$("pick-"+k).disabled=checked("complete"));
   $("complete").onchange=toggle;
   toggle();
@@ -414,7 +416,7 @@ async function settings(action) {
   if(!selected.length || !techniques.length) throw Error("Select at least one eligible operation and one strategy.");
   $("generating").hidden=false;
   try {
-    const result=await call(action,{base:value("base"),selected,settings:{name:value("config"),seed:+value("seed"),
+    const result=await call(action,{base:value("base"),selected,policyScope:w.policy?.scope,policyRevision:w.policy?.revision,settings:{name:value("config"),seed:+value("seed"),
       variance:value("variance"),combinations:value("combinations"),limit:+value("limit"),techniques}});
     if(action==="configure") return actions.open(w.id);
     generated=result.report;
@@ -424,7 +426,68 @@ async function settings(action) {
   } finally { if($("generating")) $("generating").hidden=true; }
 }
 actions.configure=()=>settings("configure");
-actions.generate=()=>settings("generate");
+const recommended={invalid:"either",multiple:"documented",missing:"conventional",schema:"partial"};
+const policyFields={
+  invalid:["Invalid request without a mapped error",[["either","400 or 422"],["400","400 only"],["422","422 only"],["manual","Manual review"]]],
+  multiple:["Multiple documented successes",[["documented","Applicable documented successes"],["conventional","Prefer conventional if supported"],["manual","Manual review"]]],
+  missing:["No documented success",[["conventional","Conventional if purpose confirmed"],["manual","Manual review"]]],
+  schema:["Unsupported response constraints",[["partial","Check supported constraints and warn"],["strict","Require complete support"]]]
+};
+const policyLabel=p=>p?(p.scope==="suite"?"Suite":"Application")+" policy · r"+p.revision:"Policy confirmation required";
+function policySummary(){
+  if(!$("policySummary")) return;
+  $("policySummary").innerHTML=`<div class="line"><strong>${policyLabel(w.policy)}</strong>
+    ${btn("policies","Expectation policies","link right")}</div>`+
+    (w.policy?`<details><summary>Effective settings · ${w.operations.length} operation overrides</summary>
+    ${Object.entries(policyFields).map(([key,[name,options]])=>`<p>${name} · ${options.find(([v])=>v===w.policy[key])[1]}</p>`).join("")}
+    ${w.operations.length?pre(w.operations):""}</details>`:"<small>Confirm your settings on first generation.</small>");
+}
+function policyDialog(generate){
+  const first=!w.application;
+  const modes=[["application","Application defaults"],["suite","Override this suite"],["operation","Override one operation"]];
+  if(w.suitePolicy || w.policy?.scope==="suite") modes.push(["inherit","Remove suite override"]);
+  dialog(first?"Configure expectation policies":"Expectation policies",`<div id="policyForm" class="stack">
+    <p>${first?"Confirm a policy before generating tests. Recommended settings are shown below.":"Changes apply to future generation. Generate a new set to use them. Existing sets, approvals and runs keep their original policy."}</p>
+    ${first?"<strong>Application defaults · inherited by new suites</strong>":select("Apply to","policyMode",modes,w.policy.scope)}
+    <div id="policyOperation" hidden>${select("Operation","operationKey",w.spec.catalogue.operations.filter(o=>o.supported).map(o=>o.key))}</div>
+    <div id="policyFields" class="grid"></div>
+    <small>Applicable documented mappings take precedence. Operation rules override suite settings, then application defaults.
+    Confirm an operation’s purpose before using a conventional success fallback. Unknown resources and material input uncertainty still need review.</small>
+    <p>Low · inferred or ambiguous status. Medium · unusual expectation or partial coverage. High · significant deviation requiring acknowledgement. Approval never sends requests.</p>
+    <div class="actions">${btn("cancelPolicy","Cancel")+btn("savePolicy",generate?"Save policies and generate tests":"Save policies","primary",generate?"generate":"edit")}</div>
+    </div>`);
+  function controls(){
+    const mode=value("policyMode")||"application",one=mode==="operation";
+    $("policyOperation").hidden=!one;
+    const current=one?w.operations.find(r=>r.key===value("operationKey"))||{}:
+      (mode==="application"?w.application:w.policy)||recommended;
+    $("policyFields").innerHTML=mode==="inherit"?"<p>Future generation will inherit the application policy. Operation rules are retained.</p>":
+      Object.entries(policyFields).map(([k,[label,options]])=>select(label,"policy-"+k,one?[["","Inherit"],...options]:options,current[k])).join("")+
+      (one?select("Confirmed operation purpose","purpose",[["","Unknown"],["retrieval","Retrieval · 200"],["creation","Resource creation · 201"],["asynchronous","Accepted for processing · 202"]],current.purpose):"");
+  }
+  controls();
+  if($("policyMode")) $("policyMode").onchange=controls;
+  $("operationKey").onchange=controls;
+  ($("policyMode")||$("policy-invalid")).focus();
+}
+actions.policies=()=>policyDialog(false);
+actions.cancelPolicy=()=>{
+  modalDirty=false;modal.close();modal.replaceChildren();suiteState();
+  main.querySelector('[data-do="generate"]').focus();
+};
+actions.savePolicy=async intent=>{
+  const mode=value("policyMode")||"application";
+  const choices=Object.fromEntries(Object.keys(policyFields).map(k=>[k,value("policy-"+k)]).filter(([,v])=>v));
+  if(mode==="operation"){
+    choices.key=value("operationKey");
+    if(value("purpose")) choices.purpose=value("purpose");
+  }
+  await call("savePolicy",{applicationRevision:w.application?.revision??0,mode,settings:choices});
+  await refresh();
+  actions.cancelPolicy();policySummary();
+  if(intent==="generate") await settings("generate");
+};
+actions.generate=()=>w.policy?settings("generate"):policyDialog(true);
 
 const dimensions=["operations","fields","constraints","techniques","pairwise"];
 const fraction=x=>x?.total!==undefined?x.covered+" / "+x.total:x?.state||"—";
@@ -460,6 +523,8 @@ async function openReview(fresh=false,retain=false) {
     btn("open","Settings","",w.id)+`<span id="runAction" class="actions"></span>`)+
     `<div class="stack">${metrics([["Generated / saved",f.total],["Documented",f.documented],["Needs review",f.unresolved,"warn"],
       ["Ready",f.total-f.unresolved-f.approved],["Approved",f.approved,"ok"],...(generated?[["Duplicates removed",generated.duplicates]]:[])])}
+    ${f.expectations?`<div class="line">${tag(policyLabel(f.expectations.policy))} ${tag(f.policy+" policy-derived")} ${tag(f.advisory+" with warnings","warn")} ${tag(f.restricted+" access restricted")}
+      <small>Counts overlap. Public execution limits apply separately.</small></div>`:""}
     <div class="line">${f.unresolved?btn("pending","Review "+f.unresolved+" unresolved","warn"):""}${f.high?btn("high","⚠ High · "+f.high+" cases","bad"):""}</div>
     ${w.base.startsWith("https://")?publicScope(w.base):""}
     ${s.reasons.length?`<details open id="reviewReasons"><summary>Why cases need review · counts can overlap</summary>
@@ -482,7 +547,7 @@ async function openReview(fresh=false,retain=false) {
     ${filter("violation","Violation",f.violations)+filter("field","Field",f.fields)}
     ${filter("state","Approval",[["eligible","Ready"],["unresolved","Requires review"],["approved","Approved"]])}
     ${filter("reason","Review reason",s.categories.map(r=>[r.code,reasonLabel(r.code)+" · "+r.count]))}
-    ${filter("source","Expectation",["documented","unresolved","bulk","individual","human-confirmed"])}</div>
+    ${filter("source","Expectation",["documented","policy","unresolved","bulk","individual","human-confirmed"])}</div>
     <div id="cases" class="stack"></div></section></div>`);
   const filters=$("filters");
   function updateFilters(delay=0) {
@@ -531,7 +596,7 @@ async function list(offset=0) {
     ${data.groups.map(g=>btn("collapse",(g.collapsed?"Show ":"Hide ")+g.key+" · "+g.count,"link",g.key)).join("")}</details>`+
     table(["Pick","Method","Endpoint","Case","Technique","Expectation","State","Action"],data.page.map(r=>[
       `<input type="checkbox" aria-label="Select ${esc(r.name)}" data-case="${r.id}" ${selection.has(r.id)?"checked":""}>`,verb(r.method),
-      esc(r.endpoint),btn("inspect","Review · "+r.name,"link",r.id)+(r.high?tag("⚠ High","bad"):"")+r.reasons.map(x=>"<p>"+esc(x)+"</p>").join(""),esc([...new Set(r.tags.map(t=>t.technique))].join(", ")),esc(r.source),
+      esc(r.endpoint),btn("inspect","Review · "+r.name,"link",r.id)+(r.warning?tag(r.high?"⚠ High":r.warning,r.high?"bad":"warn"):"")+(r.restricted?tag("Design only"):"")+r.reasons.map(x=>"<p>"+esc(x)+"</p>").join(""),esc([...new Set(r.tags.map(t=>t.technique))].join(", ")),esc(r.source),
       tag(({eligible:"Ready",unresolved:"Requires review",approved:"Approved"})[r.state],r.state==="unresolved"?"warn":r.state==="approved"?"ok":""),btn("configureRow","Review / Configure","",r.id)]))+pager(data.visible,offset,"catalogue");
   $("cases").onchange=e=>{
     const id=e.target.dataset.case;
@@ -612,7 +677,7 @@ actions.discard=async()=>{
     $("status").focus();suiteState();
   }
 };
-actions.close=()=>{if(draft)return actions.discard();if(modalDirty&&!confirm("Discard unsaved case changes?"))return;modalDirty=false;modal.close();suiteState();
+actions.close=()=>{if($("policyForm")) return actions.cancelPolicy();if(draft)return actions.discard();if(modalDirty&&!confirm("Discard unsaved case changes?"))return;modalDirty=false;modal.close();suiteState();
   if(screen==="review" && $("modalTitle")?.textContent.startsWith("Revision ")) return openReview(false,true);
 };
 modal.addEventListener("cancel",e=>{e.preventDefault();act(actions.close);});
@@ -877,6 +942,7 @@ actions.results=async id=>{
     `<div class="stack">
     ${metrics([["Planned",t.approved],["Executed",t.executed],["Passed",t.passed,"ok"],["Failed tests",t.failed,"bad"],["Failed assertions",failures,"bad"],
       ["Errors",errorCount],["Cancelled",cancelled],["Unexecuted",t.unexecuted]])}
+    ${report.expectations?`<details><summary>${policyLabel(report.expectations.policy)} · Approved settings</summary>${pre(report.expectations)}</details>`:""}
     ${deviations(report.deviations,!!report.acknowledged)}
     <progress aria-label="Passed tests out of planned tests" max="${t.approved}" value="${t.passed}"></progress>
     <div class="line"><b>${(duration/1000).toFixed(2)} s · ${duration?(1000*report.steps.executed/duration).toFixed(1):"—"} requests/s</b>

@@ -3,7 +3,7 @@ import {readFile,mkdir,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {z} from "zod";
 import {reviewer} from "./review.js";
-import {apiId,scenario,check,requestSchema,suiteScope,expectationRule,type ApiRequest} from "./contracts.js";
+import {expectationSettings,operationRule,apiId,scenario,check,requestSchema,suiteScope,expectationRule,type ApiRequest} from "./contracts.js";
 import {createApiStore,ExecutionEvidenceLimitError} from "./store.js";
 import {openSuite} from "./suite.js";
 import {importSpecification,selectEndpoints} from "./import.js";
@@ -206,12 +206,35 @@ export function workbench(root:string) {
       return store.nameSuite(api,z.number().int().positive().parse(d.revision),z.number().int().nonnegative().parse(d.sequence),
         mode,z.string().parse(d.name??""));
     }
-    if(["edit","approve","apply","undo","remove","configure","generate","createTest","saveRequest","observe"].includes(action)
+    if(["savePolicy","edit","approve","apply","undo","remove","configure","generate","createTest","saveRequest","observe"].includes(action)
       && (await store.directory()).latest.get(api)?.deleted) throw new Error("Suite deleted. Return to the suite list.");
     const key = api+"/"+d.suite;
-    if (["workspace","configure","generate","template","request","saveRequest","observe","createTest"].includes(action)) {
+    if (["savePolicy","workspace","configure","generate","template","request","saveRequest","observe","createTest"].includes(action)) {
       const {workspace:w,revision} = await store.open(api,latest);
       const spec = w.specifications.at(-1);
+      const application=await store.applicationPolicy();
+      const policy=w.suitePolicy??application;
+      if(action==="savePolicy"){
+        if(d.applicationRevision!==(application?.revision??0)) throw new Error("Policies changed. Reopen the suite before saving.");
+        const mode=z.enum(["application","suite","inherit","operation"]).parse(d.mode);
+        if(mode==="application"){
+          const saved=await store.saveApplicationPolicy(application?.revision??0,expectationSettings.parse(d.settings));
+          return {application:saved};
+        }
+        if(!application) throw new Error("Confirm application policies first.");
+        if(mode==="inherit") delete w.suitePolicy;
+        if(mode==="suite") w.suitePolicy={...expectationSettings.parse(d.settings),scope:"suite",revision:revision+1};
+        if(mode==="operation"){
+          const rule=operationRule.parse(d.settings);
+          const op=spec?.catalogue?.operations.find(o=>o.key===rule.key && o.supported);
+          if(!op) throw new Error("Choose a supported operation.");
+          if(op.method==="GET" && rule.purpose==="creation") throw new Error("A GET cannot use the resource creation rule.");
+          const rules=(w.operationRules??[]).filter(r=>r.key!==rule.key);
+          if(Object.keys(rule).length>1) rules.push(rule);
+          w.operationRules=rules.sort((a,b)=>a.key<b.key?-1:1);
+        }
+        return {revision:(await store.save(w,revision)).revision};
+      }
       if (action === "workspace") {
         const saved=(await store.directory()).latest.get(api);
         if(d.openSequence!==undefined && (d.openSequence!==saved?.sequence || revision!==d.expectedRevision))
@@ -223,7 +246,7 @@ export function workbench(root:string) {
           const a = await store.approval(id);
           if (a.apiId === api) approvals.push({id,revision:a.revision,suite:a.suiteId,count:a.testIds.length,at:a.approvedAt});
         }
-        return {id:api,saved,name:w.name,revision,base:w.baseUrl,configurations:w.configurations,spec,
+        return {id:api,saved,application,policy,operations:w.operationRules??[],name:w.name,revision,base:w.baseUrl,configurations:w.configurations,spec,
           requests:w.requests.filter(r => !generatedRequests.has(r.id) &&
               !r.parameters.some(p=>p.value && typeof p.value==="object"))
             .map(r => ({id:r.id,name:r.name,method:r.method})),
@@ -232,6 +255,11 @@ export function workbench(root:string) {
       }
       if (action === "configure" || action === "generate") {
         if (!spec?.catalogue) throw new Error("Import a specification first.");
+        if(action==="generate"){
+          if(!application || !policy) throw new Error("Confirm expectation policies before generation.");
+          if(d.policyRevision!==policy.revision || d.policyScope!==policy.scope)
+            throw new Error("Expectation policies changed. Reopen the suite and review the new policy.");
+        }
         const selected = z.array(z.string()).min(1).parse(d.selected);
         const before = JSON.stringify(spec.catalogue);
         selectEndpoints(spec.catalogue,selected);
@@ -243,7 +271,7 @@ export function workbench(root:string) {
         }
         const config = await saveConfiguration(store,api,at,d.settings as Parameters<typeof saveConfiguration>[3]);
         if (action === "configure") return {revision:config.revision};
-        const generated = await generateSaved(store,api,config.revision,spec.id,config.config.id);
+        const generated = await generateSaved(store,api,config.revision,spec.id,config.config.id,{policy:policy!,operations:w.operationRules??[]});
         if (!generated.suite.tests.length) throw new Error("No supported cases. Check the selected operations and strategies.");
         return {id:generated.suite.id,report:generated.report,revision:generated.revision};
       }

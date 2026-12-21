@@ -60,6 +60,9 @@ jobs:
       - name: Shared shell and offline import smoke
         if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')
         run: node scripts/check-api-shell.mjs
+      - name: Policy configuration, inheritance and immutable reports
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')
+        run: node scripts/check-api-suites.mjs --policies
       - name: Named suites and scoped decisions
         if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')
         run: node scripts/check-api-suites.mjs

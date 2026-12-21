@@ -107,6 +107,7 @@ try {
   await wait("#complete");
   await shot("02-generate");
   await button("Generate tests");
+  await by("policy-invalid").selectOption("manual");await ui("savePolicy").click();
   await wait("#cases tbody");
   await shot("03-review");
   const group=await by("suggest").locator("option").evaluateAll(list=>list.find(o=>/^e\d+$/.test(o.value)&&o.textContent.startsWith("POST /shipments"))?.value);

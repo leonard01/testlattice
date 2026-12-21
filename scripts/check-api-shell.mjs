@@ -124,7 +124,9 @@ try {
   assert.deepEqual(await store.listAudits(),[]);
   assert.deepEqual(await store.listApprovals(),[]);
   await by("limit").fill("1000");
-  await go("generate");await wait("#cases tbody");
+  await go("generate");await wait("#policy-invalid");await proof("first-policy");
+  await by("policy-invalid").selectOption("manual");await by("policy-schema").selectOption("strict");
+  await go("savePolicy");await wait("#cases tbody");
   const saved=await store.open(entry.id);
   const spec=saved.workspace.specifications[0],suite=saved.workspace.suites[0];
   const editor=await openSuite(store,entry.id,suite.id);
@@ -159,7 +161,7 @@ try {
   const first=(endpoint,kind)=>suite.tests.find(t=>t.generated.operation.path===endpoint &&
     (kind==="invalid"?t.generated.rationale.startsWith("Violates"):t.generated.variations.some(v=>v.technique==="happy")));
   for(const [path,label,codes] of [
-    ["/pet/{petId}","pet",["access","resource"]],
+    ["/pet/{petId}","pet",["resource"]],
     ["/user/login","login",["protected"]],
     ["/store/order/{orderId}","order",["resource"]],
     ["/user/logout","logout",[]]
@@ -174,7 +176,7 @@ try {
     const detail=await by("modal").innerText();
     if(label!=="order") assert.match(detail,/Public policy excludes this request/);
     if(label==="login") assert.doesNotMatch(detail,/password/i);
-    if(label==="pet") assert.match(detail,/authentication required/);
+    if(label==="pet") {assert.match(detail,/authentication required/);assert.equal(row.restricted,true);}
     assert.equal(await p.locator('[data-do="approveOne"]').isDisabled(),!!codes.length);
     await proof("petstore-"+label,{path,codes,expected:row.authored});
     await go("close");

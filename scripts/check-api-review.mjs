@@ -296,6 +296,7 @@ try {
   await proof("11-recovered");
   await go("home");await go("warehouse");
   await by("limit").fill("100");await go("generate");
+  await by("policy-invalid").selectOption("manual");await go("savePolicy");
   await by("appearance").selectOption("light");
   await go("pending");
   await go("inspect");await go("editStep");
