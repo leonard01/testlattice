@@ -111,7 +111,8 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
   // Missing decisions can be resolved together only within one contract,
   // operation, constraint signature and set of independent blockers.
   function decisions(scope:SuiteScope={}) {
-    const grouped=new Map<string,{label:string;ids:string[]}>();
+    type Choice={label:string;ids:string[]};
+    const grouped=new Map<string,{label:string;parts:Map<string,Choice>}>();
     const selected=rows.filter(matcher(scope)).filter(r=>r.state==="unresolved");
     for(const r of selected) {
       const t=tests.get(r.id)!;
@@ -124,13 +125,27 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       const signature=failures.length?failures:attributes;
       // A generic negative tag alone cannot identify an equivalent mutation.
       const unknown=invalid && !failures.length && !t.generated.variations.some(v=>v.field && v.constraint);
-      const key=canonical([t.generated.specificationId,c.operation,c.codes,c.scenario,c.reasons,signature,unknown?r.id:""]);
-      const label=[c.operation,invalid?"Unmapped violation":"Ambiguous success",signature.join(", "),
+      // Combine like violations across fields only when the mutation is
+      // independently identifiable. Keep exact groups available for exceptions.
+      const fields=new Set(r.tags.filter(tag=>tag.violations.length).map(tag=>tag.field));
+      const [field]=fields;
+      const violations=[...new Set(r.tags.flatMap(tag=>tag.violations))].sort();
+      const family=invalid && fields.size===1 && field && violations.length
+        ? [field.split("/")[0],...violations] : undefined;
+      const key=canonical([t.generated.specificationId,c.operation,c.codes,c.scenario,c.reasons,
+        family??null,family?null:signature,unknown?r.id:""]);
+      const label=(detail:string)=>[c.operation,invalid?"Unmapped violation":"Ambiguous success",detail,
         ...r.reasonCodes.filter(code=>code!=="invalid" && code!=="ambiguous")].join(" · ");
-      if(!grouped.has(key)) grouped.set(key,{label,ids:[]});
-      grouped.get(key)!.ids.push(r.id);
+      if(!grouped.has(key)) grouped.set(key,{label:label(family?.join(" ")??""),parts:new Map()});
+      const parts=grouped.get(key)!.parts,exact=canonical(signature);
+      if(!parts.has(exact)) parts.set(exact,{label:label(signature.join(", ")),ids:[]});
+      parts.get(exact)!.ids.push(r.id);
     }
-    const groups=[...grouped.values()].sort((a,b)=>b.ids.length-a.ids.length);
+    const groups=[...grouped.values()].map(({label,parts})=>{
+      const choices=[...parts.values()];
+      return choices.length===1?choices[0]:{label:label+" · "+choices.length+" fields",
+        ids:choices.flatMap(part=>part.ids),parts:choices};
+    }).sort((a,b)=>b.ids.length-a.ids.length);
     return {groups,unresolved:selected.length,first:selected[0]?.id};
   }
 

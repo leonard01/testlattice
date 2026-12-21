@@ -1,6 +1,6 @@
 import type {ApiWorkspace, ApiTest, ApiRequest, ApiRun} from "./contracts.js";
 import {policyVersion,mediaVersion} from "./generation/expectations.js";
-import {ambiguous} from "./representation.js";
+import {ambiguous,mediaOnly,mediaWarning} from "./representation.js";
 import {generatorVersion,int32Version,scopedVersion} from "./generation/config.js";
 import {describe} from "./generation/values.js";
 import type {Operation} from "./spec-model.js";
@@ -103,7 +103,7 @@ export function reviewer(w:ApiWorkspace) {
     const applicable=rule && selectors.length?selectors.map(s=>[s,s[0]+"XX","default"].find(k=>codes.includes(k))):[...success,chosen];
     const responseIssues=[...new Set(applicable.flatMap(code=>code ? m?.responses.get(code)??[] : []))];
     const reasons:Reason[]=[];
-    const knownVersion=g && [generatorVersion,int32Version,scopedVersion,policyVersion,mediaVersion].includes(g.generatorVersion);
+    const knownVersion=g && [generatorVersion,int32Version,scopedVersion,policyVersion,"1.2.0",mediaVersion].includes(g.generatorVersion);
     const resource=!invalid && !!m?.gate?.resourceFields.length;
     if(g && (g.oracle || knownVersion || t.reviewRequired || step.assertions.some(a=>a.origin!=="documented"))) {
       if(!m || !g.rationale || !g.oracle || !knownVersion) reasons.push("unknown");
@@ -112,7 +112,7 @@ export function reviewer(w:ApiWorkspace) {
       if(resource && step.resourceConfirmation?.requestId!==req.id) reasons.push("resource");
       if(rule?.uncertain || inputs.length || g.rationale?.startsWith("Input constraints")) reasons.push("uncertain");
       if(!rule?.partial && responseIssues.length || g.rationale?.startsWith("Documented response has unsupported") ||
-          applicable.some(code=>code && m && ambiguous(m.op.responses[code],req))) reasons.push("schema");
+          applicable.some(code=>code && m && ambiguous(m.op.responses[code],req,rule?.partial))) reasons.push("schema");
       if(!selectors.length && invalid) reasons.push("invalid");
       if(!selectors.length && success.length!==1 && !invalid) reasons.push("ambiguous");
       if(!rule && !reasons.length && g.oracle==="review" && !resource && !invalid && success.length===1 &&
@@ -126,9 +126,11 @@ export function reviewer(w:ApiWorkspace) {
     const notices:{source:string;value:number|string;level:string;reason:string}[]=[];
     for(const code of new Set(applicable)){
       const branch=code && m?.op.responses[code];
-      if(branch && branch.media && branch.media.length>1)
+      if(branch && !ambiguous(branch,req,rule?.partial) && mediaOnly(branch,req,rule?.partial))
+        notices.push({source:"Coverage",value:"media",level:"Medium",reason:"HTTP "+code+" · "+mediaWarning});
+      else if(branch && branch.media && branch.media.length>1)
         notices.push({source:"Coverage",value:"media",level:"Medium",
-          reason:"HTTP "+code+" has multiple representations. "+(ambiguous(branch,req)
+          reason:"HTTP "+code+" has multiple representations. "+(ambiguous(branch,req,rule?.partial)
             ?"The applicable media type is unresolved."
             :"Only the applicable supported response is checked. Alternative body constraints are unverified.")});
     }

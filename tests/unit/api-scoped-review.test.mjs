@@ -98,6 +98,25 @@ test("API design original Petstore complete and happy-only generations, immutabl
   assert.deepEqual(await f.store.listRuns(),[]);
 });
 
+test("Status groups combine matching field violations within one operation and preserve narrower choices",async t=>{
+  const body=fields=>({post:{responses:success,requestBody:{required:true,content:{"application/json":{schema:{
+    type:"object",properties:Object.fromEntries(fields.map(k=>[k,{type:"string",maxLength:8}])),required:fields
+  }}}}}});
+  const f=await design(t,source({"/routes":body(["north","south","east"]),"/rates":body(["low","high"])}));
+  const editor=await f.open();
+  const {groups}=editor.decisions({reason:"invalid"});
+  const ids=groups.flatMap(g=>g.ids);
+  assert.equal(ids.length,new Set(ids).size);
+  for(const path of ["/routes","/rates"]){
+    const group=groups.find(g=>g.parts && g.label.startsWith("POST "+path+" ") && g.label.includes("body type"));
+    assert.ok(group);
+    assert.equal(group.parts.length,path==="/routes"?3:2);
+    assert.deepEqual(group.ids,group.parts.flatMap(p=>p.ids));
+    assert.ok(group.ids.every(id=>editor.inspect(id).context[0].operation==="POST "+path));
+    assert.deepEqual(editor.decisions({ids:group.parts[0].ids}).groups,[group.parts[0]]);
+    assert.equal(editor.expectations([{scope:{ids:group.ids},status:422}]).matched,group.ids.length);
+  }
+});
 test("Decision groups respect exact scope, success alternatives and overlapping blockers",async t=>{
   const f=await design(t,source({"/products":get({responses:{...success,202:{description:"Accepted"}},
     parameters:[{in:"query",name:"units",required:true,schema:{type:"integer",minimum:2,maximum:7}}]})}));

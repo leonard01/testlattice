@@ -1,7 +1,8 @@
 import {parentPort,workerData} from "node:worker_threads";
+import {formatSelector} from "./representation.js";
 import {parseDocument} from "yaml";
 import {RE2JS} from "re2js";
-import {catalogue, sensitiveKey, type Catalogue, type Operation, type Shape} from "./spec-model.js";
+import {catalogue, confidentialResponseKey, sensitiveKey, type Catalogue, type Operation, type Shape} from "./spec-model.js";
 
 type Dict = Record<string,unknown>;
 function fail(message:string):never { throw new Error(message); }
@@ -98,6 +99,28 @@ function extract(root:Dict):Catalogue {
     if (s?.items && depth<16) return protection("",resolve(s.items,"array item"),undefined,depth+1);
   }
   let privateResponse:Set<string>;
+  // Evidence policy is independent of assertion support. Walk all status and
+  // media alternatives, even when the schema validator skips a composition.
+  // The empty pointer denotes an unlocatable secret or a private root value.
+  function responsePrivacy(input:unknown,at:string,key="",depth=0){
+    if(!object(input)) return;
+    if(depth>16){privateResponse.add("");return;}
+    const node=resolve(input,at);
+    if(!node){privateResponse.add("");return;}
+    const words=[node.description,node.title,node.format].filter(s=>typeof s==="string").join(" ");
+    if(confidentialResponseKey(key) || protection(key,node) ||
+      /\b(?:(?:totp|hotp|otp)|one[-_ ]?time[-_ ]?(?:(?:auth(?:entication)?[-_ ]?)?code|password|passcode)|(?:backup|recovery)[-_ ]?codes?|(?:access|refresh)[-_ ]?tokens?|credential[-_ ]?secrets?)\b/i.test(words)){
+      privateResponse.add(key);
+      return;
+    }
+    if(object(node.properties)) for(const [name,child] of Object.entries(node.properties))
+      responsePrivacy(child,at,name,depth+1);
+    for(const prop of ["items","additionalProperties","not"]) responsePrivacy(node[prop],at,key,depth+1);
+    for(const prop of ["allOf","anyOf","oneOf"]){
+      const alternatives=node[prop];
+      if(Array.isArray(alternatives)) for(const child of alternatives) responsePrivacy(child,at,key,depth+1);
+    }
+  }
   // null is an array item, not a literal property name. Never copy a protected
   // property's values, annotations or validation literals into the catalogue.
   function schema(input:unknown, at:string, depth=0, body?:Evidence, path:(string|null)[]=[]):Shape {
@@ -225,6 +248,7 @@ function extract(root:Dict):Catalogue {
         if (op[feature] !== undefined) warn(label+" · review "+feature+" separately");
       }
       const conditions=new Map<string,NonNullable<Operation["responses"][string]["condition"]>>();
+      const formats=new Map<string,{values:unknown[];fallback:unknown}>();
       const declared = new Set<string>();
       const inherited = array(item.parameters);
       let unresolved = false;
@@ -245,6 +269,7 @@ function extract(root:Dict):Catalogue {
         }
         const raw=v2?p:p.schema===undefined?undefined:resolve(p.schema,label+" "+name);
         conditions.delete(identity);
+        if(location==="query") formats.delete(name);
         if((location==="query"||location==="header")&&!p.required){
           // A deliberately narrow grammar. Never infer a mapping from the URL or a live result.
           const description=String(p.description??raw?.description??"");
@@ -281,6 +306,7 @@ function extract(root:Dict):Catalogue {
             inputIssue(location+"/"+name+" · "+extra);
           }
         }
+        if(location==="query" && Array.isArray(raw?.enum)) formats.set(name,{values:raw.enum,fallback:raw.default});
         const param = {in:location as "path"|"query"|"header",name,required:p.required === true,
           schema:schema(v2 ? rest : p.schema,label+" "+name)};
         out.parameters = out.parameters.filter(x => x.in !== location || x.name !== name);
@@ -319,6 +345,9 @@ function extract(root:Dict):Catalogue {
       for (const [code,response] of entries(map(op.responses))) {
         if (!/^(?:[1-5]\d\d|default|[1-5]XX)$/.test(code)) fail("Invalid documented response code.");
         const at = label+" "+code, definition = resolve(response,at);
+        if(v2) responsePrivacy(definition?.schema,at);
+        else if(object(definition?.content)) for(const entry of Object.values(definition.content))
+          if(object(entry)) responsePrivacy(entry.schema,at);
         const body = !definition ? undefined : v2
           ? (definition.schema !== undefined ? schema(definition.schema,at) : undefined) : content(definition,at);
         if (definition && typeof definition.description !== "string") fail("Document each response with a description.");
@@ -332,8 +361,18 @@ function extract(root:Dict):Catalogue {
           responseModel.media=media;
           if(media.includes("text/html") && media.includes("application/json") && conditions.size===1)
             responseModel.condition=[...conditions.values()][0];
-          // An XML alternative does not invalidate a complete JSON schema.
-          // Report the media limitation separately from missing schema constraints.
+          for(const [name,{values,fallback}] of formats){
+            const selector=formatSelector(name,values,fallback,media);
+            if(selector){
+              if(responseModel.format){
+                responseModel.format.options=[];
+                delete responseModel.format.fallback;
+                warn(at+" · ambiguous response format selectors");
+                break;
+              }
+              responseModel.format=selector;
+            }
+          }
         }
       }
       if (!Object.keys(out.responses).length) fail("An operation needs documented responses.");

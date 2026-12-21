@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: ${{ contains(github.event.head_commit.message, '[assessment]') && 12 || 1 }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -75,8 +76,18 @@ jobs:
       - name: Controlled warehouse comparison
         if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[quality-checks]')
         run: node scripts/demo-api-workspace.mjs
+      - name: Media and confidential evidence on controlled fixtures
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[assessment]')
+        run: node --test tests/unit/api-assessment.test.mjs
       - name: Six core smoke cases
         run: node scripts/qa-smoke.mjs
+      - name: Pinned documents, offline suite comparison and synthetic response probes
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[assessment]')
+        run: |
+          mkdir -p qa-audit/assessed
+          git archive 51dd01981a2a674af01136d66e9380217646fa08 src package.json tsconfig.json tsconfig.build.json | tar -x -C qa-audit/assessed
+          node node_modules/typescript/bin/tsc -p qa-audit/assessed/tsconfig.build.json
+          node scripts/check-api-assessment.mjs
       - name: Bounded provider acceptance with separate simulated POST consent
         if: github.ref == 'refs/heads/release/v0.5.0' && github.event_name == 'push' && github.run_attempt == 1 && github.event.before == '2e1ba2dfc65b81081cb9dfae6873543abe97f4df' && contains(github.event.head_commit.message, '[nine-example-requests]') && contains(github.event.head_commit.message, '[suite-review]')
         env:

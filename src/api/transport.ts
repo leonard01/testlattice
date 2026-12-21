@@ -34,7 +34,10 @@ function transfer(address:string, port:number, wire:Wire, max:number, ms:number,
         clearTimeout(deadline);
         const headers:Array<[string,string]> = [];
         for (const [name,value] of Object.entries(response.headers)) {
-          if (value !== undefined) headers.push([name,Array.isArray(value) ? value.join(", ") : value]);
+          // Node's merged headers discard duplicate Content-Type values.
+          if(name==="content-type"){
+            for(const type of response.headersDistinct[name]??[]) headers.push([name,type]);
+          } else if (value !== undefined) headers.push([name,Array.isArray(value) ? value.join(", ") : value]);
         }
         resolve({status,headers,body:Buffer.concat(chunks),durationMs:Math.ceil(performance.now()-start)});
       });

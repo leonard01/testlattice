@@ -244,7 +244,7 @@ function exampleHelp() {
     <div class="stack"><p>External links open in a new tab. Importing a contract grants no permission to send test requests.</p>
     <p><strong>File</strong> · Find the snapshot in your checkout under <code>examples/api-specifications/public/</code> or open a current JSON link below and save it unchanged.
     Choose <strong>Specification file</strong>, set <strong>Override base URL</strong> to the listed base and select <strong>Import specification</strong>.</p>
-    <p><strong>Online</strong> · Check <strong>Import from an authorised HTTPS URL</strong>, enter a listed specification URL and import. This fetches one current document. A saved snapshot can differ.</p>
+    <p><strong>Online</strong> · Check <strong>Import from an authorised HTTPS URL</strong>, choose an approved API from the Specification URL dropdown and import. This fetches one current document. A saved snapshot can differ.</p>
     ${library.examples.map(e=>`<div class="stack"><h3>${esc(e.name)}</h3>
       <div class="line">${link(e.site,"Official project")} ${link(e.ui,e.name==="DummyJSON"?"API docs":"Swagger UI")} ${link(e.document,e.document.endsWith(".js")?"Embedded OpenAPI · use URL import":"Current JSON")}</div>
       <small>${e.snapshot?"Local snapshot · examples/api-specifications/public/"+esc(e.snapshot):"Download only · no bundled copy"}</small>
@@ -327,7 +327,14 @@ actions.home=async()=>{
     ${exampleHelp()}
     <div class="line">${box("byUrl","Import from an authorised HTTPS URL")}</div>
     <label id="upload">Specification file<input type="file" accept=".json,.yaml,.yml" id="uploadFile"></label>
-    <div id="remote" hidden>${field("Specification URL","url",library.documents[1],'list="urls"')}<datalist id="urls">${options(library.documents)}</datalist>
+    <div id="remote" hidden>${select("Specification URL","url",[
+      ["","Choose an approved API…"],
+      ...library.documents.map(url=>{
+        const name=library.examples.find(e=>e.document===url)?.name ??
+          (url==="https://petstore.swagger.io/v2/swagger.json"?"Swagger Petstore v2 (import only)":"Approved document");
+        return [url,name+" — "+url];
+      })
+    ])}
     <p>Only listed example document URLs are enabled. One document request.</p></div>
     <details><summary>Override base URL</summary>${field("Base URL","base")}</details>
     <div>${btn("upload","Import specification","primary")}</div></section>
@@ -356,7 +363,10 @@ actions.register=()=>ingest({method:"manual",name:value("apiName"),base:value("m
 actions.items=()=>ingest({method:"items"});
 actions.warehouse=()=>ingest({method:"warehouse"});
 actions.upload=async()=>{
-  if (checked("byUrl")) return ingest({method:"url",url:value("url"),base:value("base")});
+  if (checked("byUrl")) {
+    if(!value("url")) throw Error("Choose an approved API under Specification URL.");
+    return ingest({method:"url",url:value("url"),base:value("base")});
+  }
   const file=$("uploadFile").files[0];
   if (!file || file.size>1048576) throw Error("Choose a specification file up to 1 MiB.");
   const bytes=new Uint8Array(await file.arrayBuffer());
@@ -759,9 +769,11 @@ actions.configureCases=async()=>{
   if(!unresolved) { $("suggest").value="filter";$("status").focus();return; }
   if(unresolved===1) return actions.configureRow(first);
   const total=groups.reduce((sum,g)=>sum+g.ids.length,0);
+  const fields=groups.flatMap(g=>g.parts??[]);
+  compatible.groups=[...groups,...fields];
   dialog("Configure tests",`<p>${unresolved} require review · ${total} missing status decisions · ${unresolved-total} require other review.
-    Each group shares the operation, review reasons and constraint signature. Different groups may need different outcomes.</p>
-    ${groups.length?select("Compatible group","compatible",groups.map((g,i)=>[String(i),g.ids.length+" cases · "+g.label])):""}
+    Groups share an operation, review reasons and violation type. Largest first.${fields.length?" Choose a single field below the main groups for exceptions.":""} Other blockers remain after a status decision.</p>
+    ${groups.length?select("Compatible group","compatible",compatible.groups.map((g,i)=>[String(i),(i>=groups.length?"Single field · ":"")+g.ids.length+(g.ids.length===1?" case · ":" cases · ")+g.label])):""}
     <div id="groupDetail" class="stack"></div>`);
   if(!groups.length) {
     const item=await call("inspect",{id:first});
@@ -783,6 +795,7 @@ async function showGroup(){
   const example=await call("inspect",{id:group.ids[0]});
   modalDirty=false;
   $("groupDetail").innerHTML=`<p>${group.ids.length} in this group · ${compatible.unresolved-group.ids.length} other unresolved cases outside it</p>
+    ${group.parts?`<details open><summary>Included fields</summary>${group.parts.map(part=>`<p>${part.ids.length} · ${esc(part.label)}</p>`).join("")}</details>`:""}
     <h3>Representative request</h3>${caseSummary(example)}
     ${choices(example.context[0],true)}${field("Expected HTTP status","groupStatus","","type=number min=100 max=599")}
     ${bodyForm("group")}${btn("groupPreview","Preview changes","primary")}

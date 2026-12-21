@@ -1,11 +1,11 @@
 import {isDeepStrictEqual as equal} from "node:util";
 import {randomUUID} from "node:crypto";
-import {hidden,protect,privateField} from "./redaction.js";
+import {hidden,omitBody,protect,privateField} from "./redaction.js";
 import {validNumber} from "./numbers.js";
 import {RE2JS} from "re2js";
 import type {ApiAssertion, ApiExecutionEvidence, ApiRequest, ApiResponse, SpecificationRevision} from "./contracts.js";
 import {sensitiveKey, type Shape} from "./spec-model.js";
-import {ambiguous,bodyCheck,jsonMedia,representation} from "./representation.js";
+import {allows,ambiguous,applicableMedia,bodyCheck,contentType,jsonMedia,mediaWarning} from "./representation.js";
 
 export const missing = Symbol("missing");
 export function fieldAt(body:unknown, pointer:string):unknown {
@@ -81,7 +81,7 @@ export function decode(response:ApiResponse) {
 export function safeResponse(response:ApiResponse, body:unknown, authenticated:boolean,extra:string[]=[]) {
   const headers = Object.fromEntries(response.headers.map(([key,v]) =>
     [key,authenticated || privateField(key,extra) || (key === "location" && /[?#@]/.test(v)) ? hidden : String(protect(v)).slice(0,4096)]));
-  const bodyText = authenticated ? hidden : body === missing ? "" : JSON.stringify(protect(body,0,extra));
+  const bodyText = authenticated || omitBody(body,extra) ? hidden : body === missing ? "" : JSON.stringify(protect(body,0,extra));
   return {headers,bodyText:bodyText.length > 131072 ? hidden : bodyText};
 }
 function compare(value:unknown,op:string,expected:number) {
@@ -105,7 +105,7 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
   const {check:c,id:assertionId} = assertion;
   const value = "pointer" in c ? fieldAt(body,c.pointer) : missing;
   const header = "name" in c ? response.headers.find(([k]) => k.toLowerCase() === c.name.toLowerCase())?.[1] : undefined;
-  const sensitive = !!request.auth || ("pointer" in c && privateField(c.pointer,extra)) || ("name" in c && (privateField(c.name,extra) || (c.name.toLowerCase() === "location" && /[?#@]/.test(header ?? ""))));
+  const sensitive = !!request.auth || ("pointer" in c && (omitBody(body,extra) || privateField(c.pointer,extra))) || ("name" in c && (privateField(c.name,extra) || (c.name.toLowerCase() === "location" && /[?#@]/.test(header ?? ""))));
   function result(passed:boolean,actual:unknown,expected:unknown) {
     return {assertionId,passed,outcome:passed ? "passed" as const : "failed" as const,expected:sensitive ? hidden : display(protect(expected,0,extra)),actual:sensitive ? hidden : display(protect(actual,0,extra))};
   }
@@ -146,16 +146,15 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
       const branch=match?op.responses[match]:undefined;
       const schema=branch?.schema;
       if(branch?.media?.length){
-        const types=response.headers.filter(([k])=>k.toLowerCase()==="content-type");
-        const actual=types.length===1?types[0][1].split(";")[0].trim().toLowerCase():"";
-        const expected=representation(branch,request);
-        if(!actual || !branch.media.some(m=>m===actual || m.endsWith("/*") && actual.startsWith(m.slice(0,-1))) ||
-            expected && !expected.includes("*") && actual!==expected)
-          return report("failed","Missing or unexpected response content type");
-        if(ambiguous(branch,request)) return report("unverified","Unresolved documented representation");
+        const actual=contentType(response.headers);
+        const permitted=applicableMedia(branch,request)??[];
+        if(!actual || !allows(permitted,actual))
+          return report("failed","Missing, invalid or unexpected response content type");
+        if(ambiguous(branch,request,c.byStatus==="partial")) return report("unverified","Unresolved documented representation");
         if(!jsonMedia(actual)){
-          if(!expected || c.kind==="schema") return report("unverified","Documented alternative has no applicable JSON check");
-          return report("passed","Documented media type matched. Body semantics not verified.");
+          if(c.kind==="schema" || (permitted.length>1 && c.byStatus!=="partial"))
+            return report("unverified","Documented alternative has no applicable JSON check");
+          return report("passed","Declared media type matched. "+mediaWarning);
         }
         if(!schema){
           try { JSON.parse(new TextDecoder("utf8",{fatal:true}).decode(response.body)); }

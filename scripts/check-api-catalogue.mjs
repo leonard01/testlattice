@@ -43,7 +43,7 @@ export async function catalogueChecks({origin,p,store,go,by,landing,wait,save,pr
     await p.goto(origin+"/api-testing");await landing();
     if(await by("welcome-dismiss").isVisible()) await by("welcome-dismiss").click();
     await go("newSuite");await by("newName").fill("External "+e.id);
-    await by("byUrl").check();await by("url").fill(e.document);
+    await by("byUrl").check();await by("url").selectOption(e.document);
     await go("upload");await wait("#complete");
     assert.equal(await by("base").inputValue(),e.base);
     await go("noneOps");

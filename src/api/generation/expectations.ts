@@ -1,10 +1,10 @@
 import type {ApiAssertion,GenerationProvenance,PolicySnapshot} from "../contracts.js";
 import type {Operation,Shape} from "../spec-model.js";
 
-import {ambiguous,bodyCheck} from "../representation.js";
+import {ambiguous,bodyCheck,mediaOnly,mediaWarning} from "../representation.js";
 import type {ApiRequest} from "../contracts.js";
 export const policyVersion="1.1.0";
-export const mediaVersion="1.2.0";
+export const mediaVersion="1.2.1";
 type Rule=NonNullable<GenerationProvenance["rule"]>;
 
 export function incomplete(s:Shape):boolean {
@@ -56,12 +56,14 @@ export function resolveExpectation(op:Operation,specificationId:string,invalid:b
   if(selectors.length){
     if(selectors.length===1 && !selectors[0].endsWith("XX")) checks.push({kind:"status",op:"eq",expected:Number(selectors[0])});
     else checks.push({kind:"status-set",selectors});
-    const kinds=responses.map(r=>bodyCheck(r,request));
+    const kinds=responses.map(r=>bodyCheck(r,request,rule.partial));
     if(kinds.includes("representation")) checks.push({kind:"representation",specificationId,operationKey:op.key,byStatus:settings.schema});
     else if(kinds.includes("schema")) checks.push({kind:"schema",pointer:"",specificationId,operationKey:op.key,byStatus:settings.schema});
   }
-  if((limited && rule.partial) || responses.some(r=>(r.media?.length??0)>1)) rule.severity="Medium";
+  const partialMedia=responses.some(r=>mediaOnly(r,request,rule.partial));
+  if(partialMedia) rationale+=" "+mediaWarning;
+  if(partialMedia || (limited && rule.partial) || responses.some(r=>(r.media?.length??0)>1)) rule.severity="Medium";
   const review=!checks.length || !!gate?.protectedInput || (!invalid && !!gate?.resourceFields.length) ||
-    responses.some(r=>ambiguous(r,request)) || (limited && !rule.partial);
+    responses.some(r=>ambiguous(r,request,rule.partial)) || (limited && !rule.partial);
   return {checks,review,rationale,rule};
 }

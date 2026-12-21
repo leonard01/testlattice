@@ -252,7 +252,7 @@ export function executionReport(history:History) {
     exportResults:() => canonical({version:1,summary,issues,results:ordered,
       policies:suite.generation?.expectations && history.tests.map(t=>{
         const assertions=t.chain.flatMap(step=>step.assertions.map(a=>{
-          const check=["schema","status-set","status","documented-status"].includes(a.check.kind)?a.check:undefined;
+          const check=["schema","representation","status-set","status","documented-status"].includes(a.check.kind)?a.check:undefined;
           return {origin:a.origin,decision:a.decision,kind:a.check.kind,check};
         }));
         return {id:t.id,rule:t.generated?.rule,rationale:t.generated?.rationale,assertions};

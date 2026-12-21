@@ -1,5 +1,17 @@
 # Deterministic API generation · experimental
 
+## Reading a generated result
+
+A structurally valid request satisfies the supported machine-readable constraints. Prose such as a size syntax, relationships between inputs, the existence of a resource or a logged-in session can still make it unusable. A policy-derived 400 or 422 records your decision about an unmapped violation. It does not establish the provider's intent. Review warnings, expected statuses and applicable assertions before approving a revision. Approval eligibility does not grant network access. Public execution is restricted to separately authorised operations and synthetic inputs.
+
+Under partial verification, a supported response schema is checked against the actual status. Unsupported checks remain disclosed. For a media-only result the assertion checks a single concrete Content-Type against the applicable documented alternatives. A supported selector or default can narrow those alternatives. A missing, repeated, malformed or contradictory header fails. An unresolved HTML versus JSON choice still needs review. JSON syntax and applicable schema checks still run for JSON. A matching image or XML type says nothing about the contents. No image decoding or media version parameter comparison is performed.
+
+Reimport the source and regenerate to pick up new format and contextual privacy metadata. Old revisions stay pinned. Confidential response names and schema annotations guide redaction even on unexpected statuses. Unstructured evidence can be suppressed. This is a bounded classifier, not general credential management. Use synthetic fixtures only.
+
+### Accepted preview limitations
+
+Coverage-first allocation (#434), prose and dependent constraints (#435), stronger functional response oracles (#436), resource, session and authentication prerequisites (#437) and refined severity and constraint applicability (#438) remain deferred. In particular, generated image dimensions can satisfy a string schema yet violate the prose format. Success statuses alone cannot establish a valid login or correct resource. Case counts and approval counts do not measure complete functional coverage.
+
 Use the [offline walkthrough](manual-testing/api-generation.md) with Node 22. Continue with [suite review and controlled execution](api-suites.md). See the [API workspace](api-workspace.md) for the browser workflow. Community and domain profiles remain outside this increment.
 
 ```ts

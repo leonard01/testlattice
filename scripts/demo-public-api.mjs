@@ -126,7 +126,7 @@ try {
   if(await by("welcome-dismiss").isVisible()) await by("welcome-dismiss").click();
   await by("nav-api").click();await wait("#uploadFile");
   await by("byUrl").check();
-  await by("url").fill(url);
+  await by("url").selectOption(url);
   await proof("01-online-import");
   await go("upload");await wait("#provenance");
   const spec=(await open()).specifications[0];

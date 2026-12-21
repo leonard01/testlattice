@@ -49,7 +49,10 @@ Choosing **History** during a result filter shows **Opening history…** while i
 
 ## Public demonstration
 
-Open **Example APIs and import help** or use the [example folder and provenance](../examples/api-specifications/public/README.md). The file picker accepts a local snapshot. A listed URL imports the current online document. The saved revision shows the source and digest. Neither grants execution rights.
+Open **Example APIs and import help** or use the [example folder and provenance](../examples/api-specifications/public/README.md). The file picker accepts a local snapshot. Check **Import from an authorised HTTPS URL**, choose from **Specification URL**, then select **Import specification**. Choosing a URL alone sends no request. Both Petstore versions are listed. Version 2 is import only.
+
+**Configure tests** lists the largest compatible status decisions first. One group can span fields with the same violation type, input location, operation and review blockers. Expand **Included fields** to check membership or choose a single field further down the list. Preview the affected tests before applying. A shared status cannot resolve a separate access or protected-input blocker.
+ A listed URL imports the current online document. The saved revision shows the source and digest. Neither grants execution rights.
 
 - Fake REST API · [official project](https://github.com/kasuken/fakerestapi) · [Swagger UI](https://fakerestapi.azurewebsites.net/index.html) · [current JSON](https://fakerestapi.azurewebsites.net/swagger/v1/swagger.json)
 - Swagger Petstore v3 · [official project](https://github.com/swagger-api/swagger-petstore) · [Swagger UI](https://petstore3.swagger.io/) · [current JSON](https://petstore3.swagger.io/api/v3/openapi.json)

@@ -2,6 +2,11 @@ import {z} from "zod";
 
 export const sensitiveKey = (key:string) =>
   /authorization|cookie|password|passwd|passphrase|apikey|secret|token|privatekey|credential|sessionid/i.test(key.replace(/[^a-z0-9]/gi,""));
+// Match whole response keys. Ordinary code, key, period and status fields
+// require explicit schema context before they are treated as confidential.
+export const confidentialResponseKey = (name:string) =>
+  /^(?:(?:totp|hotp|otp)(?:code)?|onetime(?:password|passcode|(?:authentication|auth)?code)|(?:recovery|backup)codes?)$/i
+    .test(name.replace(/[^a-z0-9]/gi,""));
 export const safeLabel = z.string().max(2048).refine(s =>
   !/[\x00-\x1f]|\b(?:basic|bearer)\s+\S+|https?:\/\/[^/\s]*@|-----BEGIN .*PRIVATE KEY-----/i.test(s));
 const scalar = z.union([safeLabel,z.number().finite(),z.boolean(),z.null()]);
@@ -38,6 +43,8 @@ export const operation = z.object({
   body:z.object({required:z.boolean(),schema:shape}).strict().optional(),
   responses:z.record(statusSelector,z.object({schema:shape.optional(),limitation:safeLabel.optional(),
     media:z.array(safeLabel).optional(),
+    format:z.object({name:safeLabel,options:z.array(z.object({value:safeLabel,type:safeLabel}).strict()),
+      fallback:safeLabel.optional()}).strict().optional(),
     condition:z.object({name:safeLabel,in:z.enum(["query","header"]),absent:safeLabel,
       present:safeLabel.optional()}).strict().optional()}).strict()),
 }).strict();

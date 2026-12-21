@@ -94,6 +94,21 @@ try {
     await info.click();await go("close");
     await wait("button.info-link:focus");
     assert.deepEqual(await by("uploadFile").boundingBox(),before);
+    const imported=()=>journal.filter(event=>event.action==="import").length;
+    const beforeSelection=imported();
+    await by("byUrl").check();
+    assert.equal(await by("url").inputValue(),"");
+    const approved=await p.locator("select#url option:not([value=''])").evaluateAll(items=>items.map(o=>[o.value,o.textContent]));
+    assert.equal(approved.length,6);
+    for(const [i,name] of ["Swagger Petstore v2","Swagger Petstore v3","Fake REST API","DummyJSON","HTTPBin","Expand Testing"].entries()){
+      const [url,label]=approved[i];
+      assert.ok(label.startsWith(name)&&label.endsWith(url));
+      await by("url").selectOption(url);
+      assert.equal(await by("url").inputValue(),url);
+    }
+    assert.equal(imported(),beforeSelection);
+    await proof(theme+"-approved-urls",{approved});
+    await by("byUrl").uncheck();
     await p.locator("#examples summary").click();
     const urls=await p.locator("#examples a[target=_blank]").evaluateAll(links=>links.map(x=>x.href));
     assert.deepEqual(urls,["https://github.com/kasuken/fakerestapi","https://fakerestapi.azurewebsites.net/index.html",
