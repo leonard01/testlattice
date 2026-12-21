@@ -52,10 +52,20 @@ function transfer(address:string, port:number, wire:Wire, max:number, ms:number,
   });
 }
 
-export function publicAddress(addresses:string[]) {
-  if (!addresses.length || addresses.some(ip => !isIPv4(ip) || ip === "168.63.129.16" ||
-      ipaddr.parse(ip).range() !== "unicast")) throw new Error("Only public IPv4 specification hosts are allowed.");
-  return addresses[0];
+export function publicAddress(addresses:string[],host?:string) {
+  // New examples can advertise both families. Validate every answer before
+  // choosing a pinned IPv4 socket. Never connect to an IPv6 address.
+  const dual=extraExamples.some(e=>new URL(e.base).hostname===host);
+  const pinned=addresses.find(isIPv4);
+  if(!pinned || !addresses.every(ip=>{
+    if(isIPv4(ip)) return ip!=="168.63.129.16" && ipaddr.parse(ip).range()==="unicast";
+    if(!dual || isIP(ip)!==6 || ip.includes("%")) return false;
+    const addr=ipaddr.IPv6.parse(ip);
+    const within=(base:string,bits:number)=>addr.match(ipaddr.IPv6.parse(base),bits);
+    return addr.range()==="unicast" && within("2000::",3) &&
+      !within("2001::",23) && !within("2001:db8::",32) && !within("2002::",16) && !within("3fff::",20);
+  })) throw new Error("Only public DNS answers with a public IPv4 address are allowed.");
+  return pinned;
 }
 
 export type SpecificationReader = (raw:string) => Promise<Uint8Array>;
@@ -95,7 +105,7 @@ export function publicSpecifications(allowed:readonly string[]):SpecificationRea
         lookup(url.hostname,{all:true}),
         new Promise<never>((_,reject) => { timer = setTimeout(() => reject(new DispatchError("timeout")),2000); }),
       ]);
-      const ip = publicAddress(addresses.map(a => a.address));
+      const ip = publicAddress(addresses.map(a => a.address),url.hostname);
       const signal = AbortSignal.timeout(5000);
       const result = await demoGate.schedule(signal,() => {},sent =>
         transfer(ip,443,{method:"GET",path:url.pathname,headers:{host:url.hostname}},
@@ -313,7 +323,7 @@ function publicPlan(fixture:Fixture,target:string,requests:ApiRequest[],permit:P
     try {
       if (abort.aborted) throw new DispatchError("cancelled");
       const ip = publicAddress((await Promise.race([lookup(host,{all:true}),new Promise<never>((_,reject) =>
-        abort.addEventListener("abort",() => reject(new DispatchError("cancelled")),{once:true}))])).map(a => a.address));
+        abort.addEventListener("abort",() => reject(new DispatchError("cancelled")),{once:true}))])).map(a => a.address),host);
       const response = await demoGate.schedule(abort,note,sent => {
         publicGrant(target);
         return transfer(ip,443,{...wire,headers:{...wire.headers,host}},65536,

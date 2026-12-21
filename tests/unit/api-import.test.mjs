@@ -10,6 +10,16 @@ import {createApiStore} from "../../dist/api/store.js";
 const file = text => ({kind:"file",name:"sample.json",bytes:Buffer.from(text)});
 const sample = async () => JSON.parse((await upload("catalog.json")).bytes);
 
+test("Dual-stack examples still pin public IPv4 and reject the entire set for any unsafe answer",()=>{
+  const host="httpbin.org",v4="8.8.8.8",v6="2606:4700:4700::1111";
+  assert.equal(publicAddress([v6,v4],host),v4);
+  assert.throws(()=>publicAddress([v6],host));
+  assert.throws(()=>publicAddress([v6,v4],"other.invalid"));
+  for(const ip of ["::","::1","::ffff:127.0.0.1","fe80::1","fc00::1","ff01::1","2001:db8::1",
+    "2002:7f00:1::","3fff::1","64:ff9b::1","127.0.0.1","168.63.129.16","10.0.0.1","wrong"])
+    assert.throws(()=>publicAddress([v4,v6,ip],host),/public/);
+});
+
 test("API B01 B02 Swagger JSON and independent OpenAPI YAML URL imports survive restart without operations",async t => {
   const f = await fixture(t);
   const input = await upload("catalog.json");

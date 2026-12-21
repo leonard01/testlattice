@@ -32,7 +32,7 @@ jobs:
         run: QA_PROFILE=performance node scripts/qa-readiness.mjs --pin-only
       - name: Suite persistence, review and execution boundaries
         if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')
-        run: node --test tests/unit/api-{storage,suite,scoped-review,execution,safeguards,public,expectations,assertions,report}.test.mjs
+        run: node --test tests/unit/api-{import,storage,suite,scoped-review,execution,safeguards,public,expectations,assertions,report}.test.mjs
       - run: npm run test:unit
         if: ${{ !(github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')) }}
         env:
