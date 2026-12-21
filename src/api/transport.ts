@@ -36,7 +36,8 @@ function transfer(address:string, port:number, wire:Wire, max:number, ms:number,
         for (const [name,value] of Object.entries(response.headers)) {
           // Node's merged headers discard duplicate Content-Type values.
           if(name==="content-type"){
-            for(const type of response.headersDistinct[name]??[]) headers.push([name,type]);
+            const values=response.headersDistinct?.[name]??(Array.isArray(value)?value:value===undefined?[]:[value]);
+            for(const type of values) headers.push([name,type]);
           } else if (value !== undefined) headers.push([name,Array.isArray(value) ? value.join(", ") : value]);
         }
         resolve({status,headers,body:Buffer.concat(chunks),durationMs:Math.ceil(performance.now()-start)});

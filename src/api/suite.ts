@@ -130,7 +130,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       const fields=new Set(r.tags.filter(tag=>tag.violations.length).map(tag=>tag.field));
       const [field]=fields;
       const violations=[...new Set(r.tags.flatMap(tag=>tag.violations))].sort();
-      const family=invalid && fields.size===1 && field && violations.length
+      const family=invalid && fields.size===1 && field?.includes("/") && violations.length
         ? [field.split("/")[0],...violations] : undefined;
       const key=canonical([t.generated.specificationId,c.operation,c.codes,c.scenario,c.reasons,
         family??null,family?null:signature,unknown?r.id:""]);
