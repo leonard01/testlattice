@@ -118,7 +118,9 @@ try {
   assert.equal(workspace.specifications[0].digest,"00441c05add60f28da55eb4563d3fb6bbda364ba8eb7b381e2e2c98613005c82");
   assert.match(await text(),/External execution disabled/);
   await proof("file-import");
-  await p.reload();await wait("#provenance");
+  await go("saveSuite");await by("suiteName").fill("Petstore");await go("confirmName");
+  await p.reload();await wait("#named");assert.equal(await by("named").inputValue(),"");
+  await by("named").selectOption(entry.id);await go("openNamed");await wait("#provenance");
   assert.deepEqual(await store.listAudits(),[]);
   assert.deepEqual(await store.listApprovals(),[]);
   await by("limit").fill("1000");
@@ -152,7 +154,7 @@ try {
   assert.deepEqual(await store.listAudits(),[]);
   assert.equal(report.generatedReview,report.unresolved);
   assert.match(await text(),/External execution disabled/);
-  await p.locator("#reviewReasons summary").click();
+  assert.ok(await by("reviewReasons").evaluate(el=>el.open));
   await proof("petstore-reasons");
   const first=(endpoint,kind)=>suite.tests.find(t=>t.generated.operation.path===endpoint &&
     (kind==="invalid"?t.generated.rationale.startsWith("Violates"):t.generated.variations.some(v=>v.technique==="happy")));
@@ -187,8 +189,9 @@ try {
   await go("saveEdit");await wait("#cases tbody");
   const changed=await openSuite(store,entry.id,suite.id);
   const options=changed.suggestions().reasonGroups;
-  const group=options.find(g=>g.label==="POST /store/order · Unmapped violation");
-  assert.ok(options.some(g=>g.label.startsWith("POST /store/order · Unmapped violation · ") && g.ids.every(x=>group.ids.includes(x))));
+  const group=options.find(g=>g.label.startsWith("POST /store/order · Unmapped violation · "));
+  assert.ok(group && group.ids.every(x=>changed.inspect(x).context[0].operation==="POST /store/order"));
+  assert.ok(options.filter(g=>g!==group).every(g=>g.ids.every(x=>!group.ids.includes(x))));
   assert.ok(group.ids.length>1 && !group.ids.includes(id));
   await by("suggest").selectOption("r"+options.indexOf(group));await by("status").fill("400");
   await go("preview");await wait("#affected tbody");

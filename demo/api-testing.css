@@ -116,6 +116,13 @@ dialog .stack,.stack>*,.grid>* {min-width:0}
 .callout p {margin:4px 0}
 dialog .dialog-actions {bottom:0}
 #selected {font-weight:600}
+#suiteBar,#suitePicker {margin-bottom:16px}
+#suitePicker label,#suggest {max-width:min(100%,36rem)}
+#suiteBar strong,#reviewReasons span {overflow-wrap:anywhere}
+#reviewReasons .line {margin-top:6px}
+#reviewReasons button {min-width:165px;text-align:left}
+#cases td:nth-child(3) {min-width:112px}
+#groupDetail .case-summary {max-height:155px;overflow:auto}
 td {vertical-align:top}
 .case-summary {padding-block:8px;border-top:1px solid var(--border);overflow-wrap:anywhere}
 button.info-link {color:var(--accent);border:none;background:none;padding:0 4px;text-decoration:underline}

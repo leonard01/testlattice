@@ -38,10 +38,13 @@ const main=await context.newPage();
 let p=main;
 const by=id=>p.locator("#"+id);
 const ready=async()=>p.locator("body[aria-busy=true]").waitFor({state:"detached"});
+const allowLeave=d=>d.accept();
 const go=async action=>{
   await ready();
+  if(action==="home" && !p.listenerCount("dialog")) p.once("dialog",allowLeave);
   await p.locator('[data-do="'+action+'"]:visible').first().click();
   await ready();
+  if(action==="home") p.removeListener("dialog",allowLeave);
 };
 const wait=selector=>p.locator(selector).first().waitFor();
 const text=()=>by("main").innerText();
@@ -255,7 +258,7 @@ try {
   assert.deepEqual(exported.summary.deviations.rows[0].notices.map(n=>n.source),["authored","observed","execution"]);
   await go("history");assert.match(await text(),/High/);
   await go("results");await wait("#results tbody");
-  await p.reload();await wait("#results tbody");assert.match(await text(),/High/);
+  await p.reload();await wait("#named");await go("history");await go("results");await wait("#results tbody");assert.match(await text(),/High/);
   await proof("08-reopened");
 
   await go("home");await go("warehouse");await go("builder");
@@ -279,8 +282,8 @@ try {
     await go("createTest");await approve();await dispatch();
     await wait('[data-do="plan"]');
     assert.match(await text(),new RegExp("0 of "+(chain?2:1)+" requests dispatched"));
-    await p.reload();
-    await wait('[data-do="plan"]');
+    p.once("dialog",d=>d.accept());await p.reload();await wait("#named");
+    await by("returnRun").click();await wait('[data-do="plan"]');
     assert.equal(await p.locator('[data-do="cancel"]').count(),0);
     assert.deepEqual(await store.listRuns(),prior);
     await proof(chain?"10-denied-pair":"09-denied-get");
@@ -324,6 +327,7 @@ try {
   await go("approve");
   assert.equal(await by("main").locator(".metrics strong").first().innerText(),"2");
   await p.locator('#steps [data-id="2"]').click();await ready();
+  await go("clear");
   async function preview(status) {
     await by("suggest").selectOption("pending");
     await by("status").fill(status);
@@ -335,7 +339,7 @@ try {
     await other.goto(origin+"/api-testing");
     p=other;
     await wait("#uploadFile");
-    const current=await main.evaluate(()=>JSON.parse(sessionStorage.getItem("api-screen")).api);
+    const current=await main.locator('[data-do="open"]').first().getAttribute("data-id");
     await p.locator('button[data-id="'+current+'"]').click();await go("suite");
     if(edit) {
       await go("pending");await go("inspect");await go("editStep");
@@ -359,7 +363,8 @@ try {
   await p.locator('.op[value="POST /inventory"]').check();
   await by("limit").fill("1");await by("complete").uncheck();
   for(const el of await p.locator("#strategies input").all()) if(await el.getAttribute("id")!=="pick-boundary") await el.uncheck();
-  await go("generate");await go("approval");
+  await go("generate");assert.equal(await p.locator('[data-do="approval"]').count(),0);
+  await p.locator('#steps [data-id="3"]').click();await ready();
   assert.match(await text(),/Empty plan/);
   assert.ok(await p.locator('[data-do="approve"]').isDisabled());
   await proof("14a-empty-plan");

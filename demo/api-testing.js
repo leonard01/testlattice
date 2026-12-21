@@ -96,7 +96,7 @@ let dirty=false,modalDirty=false,observedId,offsetNow=0;
 const pending=()=>dirty||modalDirty||!!draft||!!rules.length;
 let proposedName="";
 const unsaved=()=>w && w.saved?.revision!==w.revision;
-window.addEventListener("beforeunload",e=>{if(pending()||unsaved()){e.preventDefault();e.returnValue="";}});
+window.addEventListener("beforeunload",e=>{if(pending()||unsaved()||value("newName")){e.preventDefault();e.returnValue="";}});
 document.addEventListener("input",e=>{
   if(e.target.closest("#newName,#named,#template,#allow,#post,#scenario,#mode,#stop")) return;
   if(modal.contains(e.target)) modalDirty=true;
@@ -161,7 +161,7 @@ function showError(e) {
   notice.scrollIntoView({block:"nearest"});
 }
 async function act(fn,label="Loading…") {
-  if (working) return;
+  if(working) return;
   working=true;document.body.setAttribute("aria-busy","true");
   $("notice").hidden=true;
   if ($("error")) $("error").hidden=true;
@@ -187,11 +187,13 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("button[data-do]");
   if (!b || b.disabled) return;
   const action=b.dataset.do;
-  if(action==="stage" && b.dataset.id==="2" && screen==="approval") {act(actions.backReview);return;}
+  if(action==="stage" && b.dataset.id==="2" && (screen==="approval" || screen==="plan" && catalogue?.suite===suite?.id)) {act(actions.backReview);return;}
   if(action==="stopObservation"){void call("cancelObservation").catch(showError);return;}
   if(working && action!=="history") return;
   if((action==="home" || (action==="stage" && b.dataset.id==="0")) && unsaved() && !pending() &&
       !confirm("Leave without saving this suite? The working revision remains available under Recovery drafts.")) return;
+  if(screen==="home" && value("newName") && ["open","openNamed","history","home","stage","live"].includes(action) &&
+    !dirty && !confirm("Discard this unsaved suite name?")) return;
   if(["openNamed","suiteHistory","home","stage","open","history","suite","live","builder","plan","results","manual","warehouse","items"].includes(action) && pending()) {
     if(!confirm("Discard unsaved inputs and leave this view?")) return;
     dirty=modalDirty=false;rules=[];draft=null;
@@ -221,10 +223,10 @@ function page(name,stage,html) {
   scrollTo(0,0);
 }
 actions.stage=i=>[actions.home,()=>actions.open(w.id),()=>openReview(),actions.approval,()=>actions.plan(approvalId),()=>actions.results(runId)][i]();
-async function refresh(id=w.id) {
+async function refresh(id=w.id,pin={}) {
   const old = suite?.id;
   if(w && w.id!==id) {selection.clear();catalogue=approvalScope=undefined;}
-  w=await call("workspace",{api:id});
+  w=await call("workspace",{api:id,...pin});
   suite=w.suites.find(s=>s.id===old);
 }
 function publicScope(base) {
@@ -285,7 +287,7 @@ actions.openNamed=async()=>{
       ". Earlier records remain on disk. Cancel to resume the recovery draft instead.")) return;
     await call("nameSuite",{api:entry.id,mode:"restore",sequence:entry.saved.sequence,revision:entry.revision});
   }
-  await actions.open(entry.id);
+  await actions.open(entry.id,{openSequence:entry.saved.sequence,expectedRevision:entry.revision+(entry.revision===entry.saved.revision?0:1)});
 };
 const changeName=async(mode,name)=>{
   w.saved=await call("nameSuite",{mode,name,sequence:w.saved?.sequence??0});
@@ -313,7 +315,7 @@ actions.home=async()=>{
   const named=library.entries.filter(x=>x.saved).sort((a,b)=>a.saved.name.localeCompare(b.saved.name));
   const recovery=library.entries.filter(x=>x.revision!==x.saved?.revision);
   page("home",0,`<div class="line title"><div><h1>API workspace</h1><p>API Testing is an experimental POC. Automated test generation currently requires Swagger/OpenAPI. ${btn("capabilities","Read more","info-link")}</p></div><div class="right">${btn("manual","Register API")}</div></div>`+
-    `<section class="card stack"><div class="line">
+    `<section id="suitePicker" class="card stack"><div class="line">
     ${btn("newSuite","+ New Suite","primary")}
     ${select("Saved Suites","named",[["","Select a suite…"],...named.map(x=>[x.id,x.saved.name+" · r"+x.saved.revision])])}
     ${btn("openNamed","Open Suite","","",true)}
@@ -380,9 +382,9 @@ function configureForm(c=defaults) {
   toggle();
   if ($("saved")) $("saved").onchange=()=>configureForm(w.configurations.find(x=>x.id===value("saved")));
 }
-actions.open=async id=>{
+actions.open=async (id,pin)=>{
+  await refresh(id,pin?.openSequence?pin:{});
   suite=approvalId=runId=generated=undefined;
-  await refresh(id);
   const c=w.spec?.catalogue;
   page("open",1,heading(w.name,c?c.title+" · "+c.version+" · "+w.spec.dialect+" · Revision "+w.revision:w.base,
     btn("builder","Request builder")+(w.suites.length?btn("suite","Review latest suite","primary",w.suites.at(-1).id):""))+
@@ -442,6 +444,8 @@ function scope() {
 const targetScope=()=>selection.size?{ids:[...selection]}:scope();
 const filter=(id,label,values)=>select(label,id,[["","All"],...values]);
 actions.suite=async id=>{suite=w.suites.find(s=>s.id===id);generated=approvalId=runId=undefined;await openReview();};
+const reasonLabel=code=>({invalid:"Error status",access:"Access",resource:"Test data",uncertain:"Input constraints",
+  protected:"Protected input",schema:"Response schema",ambiguous:"Success status",unknown:"Provenance",edited:"Edited request",missing:"Missing check"})[code]||code;
 let catalogue;
 async function openReview(fresh=false,retain=false) {
   const back=retain && screen!=="review" && catalogue?.suite===suite?.id;
@@ -459,10 +463,10 @@ async function openReview(fresh=false,retain=false) {
     <div class="line">${f.unresolved?btn("pending","Review "+f.unresolved+" unresolved","warn"):""}${f.high?btn("high","⚠ High · "+f.high+" cases","bad"):""}</div>
     ${w.base.startsWith("https://")?publicScope(w.base):""}
     ${s.reasons.length?`<details open id="reviewReasons"><summary>Why cases need review · counts can overlap</summary>
-      ${s.categories.map(r=>`<div class="line">${btn("reason",r.count+" · "+r.code,"",r.code)}<span>${esc(r.label)}</span></div>`).join("")}</details>`:""}
+      ${s.categories.map(r=>`<div class="line">${btn("reason",r.count+" · "+reasonLabel(r.code),"",r.code)}<span>${esc(r.label)}</span></div>`).join("")}</details>`:""}
     ${coverage(review.coverage)}
     <section class="card stack">
-    <div class="line"><h2>Bulk expectations</h2>${tag(s.bulkEligible+" eligible")}${review.undo?btn("undo","Undo last change","right"):""}</div>
+    <div class="line"><h2>Bulk expectations</h2>${tag(s.bulkEligible+" open for bulk decisions")}${review.undo?btn("undo","Undo last change","right"):""}</div>
     <p>Use Configure for matching decisions. Manual rules below can span different constraints. Check the preview. Documented and individual decisions stay protected.</p>
     <div class="line">${select("Suggested group","suggest",[
       ["filter","Selection or filtered cases"],["pending","All unresolved · "+f.unresolved],
@@ -477,7 +481,7 @@ async function openReview(fresh=false,retain=false) {
     ${filter("method","Method",["GET","POST"])+filter("endpoint","Endpoint",f.endpoints)+filter("technique","Technique",f.techniques.map(t=>[t,names[t]]))}
     ${filter("violation","Violation",f.violations)+filter("field","Field",f.fields)}
     ${filter("state","Approval",[["eligible","Ready"],["unresolved","Requires review"],["approved","Approved"]])}
-    ${filter("reason","Review reason",s.categories.map(r=>[r.code,r.code+" · "+r.count]))}
+    ${filter("reason","Review reason",s.categories.map(r=>[r.code,reasonLabel(r.code)+" · "+r.count]))}
     ${filter("source","Expectation",["documented","unresolved","bulk","individual","human-confirmed"])}</div>
     <div id="cases" class="stack"></div></section></div>`);
   const filters=$("filters");
@@ -499,18 +503,19 @@ actions.reason=async code=>{
   selection.clear();$("reason").value=code;$("state").value="unresolved";$("suggest").value="filter";
   await list();$("selected").scrollIntoView({block:"center"});
 };
-actions.pending=()=>{selection.clear();filterKeys.forEach(k=>$(k).value="");$("state").value="unresolved";$("suggest").value="pending";return list();};
+actions.pending=()=>{if(selection.size&&!confirm("Clear the selection to show all unresolved cases?")) return;selection.clear();filterKeys.forEach(k=>$(k).value="");$("state").value="unresolved";$("suggest").value="pending";return list();};
 actions.high=async()=>{const a=await call("approval",{scope:{}});dialog("Contract deviations",deviations(a.deviations));};
 let visibleScope;
 function selectedLabel() {
   const count=selection.size||visibleScope.total;
   const blocked=selection.size?review.suggestions.unresolvedIds.filter(id=>selection.has(id)).length:visibleScope.unresolved;
   const ready=count-blocked;
-  const summary=ready+" ready · "+blocked+" need configuration";
+  const approved=selection.size?review.suggestions.approvedIds.filter(id=>selection.has(id)).length:visibleScope.approved;
+  const summary=(ready-approved)+" ready · "+blocked+" need configuration"+(approved?" · "+approved+" already approved":"");
   $("selected").textContent=(selection.size?selection.size+" selected across pages · overrides filters":"No selection · all eligible cases within filters")+" · "+summary;
   const configure=selection.size?"Configure selected":"Configure tests";
   const buttons=(!count?tag("No matching tests"):"")+
-    (blocked||selection.size?btn("configureCases",configure+" · "+(selection.size||count),ready?"":"primary"):"")+
+    (blocked||selection.size?btn("configureCases",configure+" · "+(selection.size||blocked),ready?"":"primary"):"")+
     (ready?btn("approval","Run tests… · "+ready+" eligible","primary"):"");
   $("runAction").innerHTML=`<small>${summary}</small>`+buttons;
   $("catalogueAction").innerHTML=buttons;
@@ -545,7 +550,7 @@ function rule() {
   const key=value("suggest"),n=+key.slice(1),s=review.suggestions;
   let filter={state:"unresolved"};
   if(key==="filter") filter=targetScope();
-  if(key.startsWith("r")) filter.ids=s.reasonGroups[n].ids;
+  if(key.startsWith("r")) filter={state:"unresolved",ids:s.reasonGroups[n].ids};
   if(key.startsWith("e")) {
     const [method,endpoint]=s.endpoints[n].key.split(" ");
     filter={...filter,method,endpoint};
@@ -554,6 +559,13 @@ function rule() {
   if(selection.size && key!=="filter"){
     filter.ids=filter.ids?filter.ids.filter(id=>selection.has(id)):[...selection];
     if(!filter.ids.length) throw Error("This group has no selected cases.");
+  }
+  if(key!=="filter" && !selection.size){
+    const current=scope();
+    for(const [k,v] of Object.entries(current)){
+      if(filter[k]!==undefined && filter[k]!==v) throw Error("Group and filters do not overlap. Adjust the filters or choose another group.");
+      filter[k]=v;
+    }
   }
   const extra=bodyChecks("bulk");
   return {scope:filter,status,...(extra.length?{extra}:{})};
@@ -679,7 +691,7 @@ actions.configureCases=async()=>{
   if(selection.size===1) return actions.configureRow([...selection][0]);
   compatible=await call("decisions",{scope:targetScope()});
   const {unresolved,first,groups}=compatible;
-  if(!unresolved) { $("status").focus();return; }
+  if(!unresolved) { $("suggest").value="filter";$("status").focus();return; }
   if(unresolved===1) return actions.configureRow(first);
   const total=groups.reduce((sum,g)=>sum+g.ids.length,0);
   dialog("Configure tests",`<p>${unresolved} require review · ${total} missing status decisions · ${unresolved-total} require other review.
@@ -692,7 +704,13 @@ actions.configureCases=async()=>{
       btn("configureRow","Review this case","",first)+"<p>Review each actual resource against known data. Unsupported requirements and access restrictions stay blocked.</p>";
     return;
   }
-  $("compatible").onchange=()=>act(showGroup);
+  let last="0";
+  $("compatible").onchange=()=>{
+    if(working || (modalDirty&&!confirm("Discard this group’s pending choices?"))) { $("compatible").value=last;return; }
+    last=value("compatible");
+    $("compatible").disabled=true;
+    act(showGroup);
+  };
   await showGroup();
 };
 async function showGroup(){
@@ -704,6 +722,7 @@ async function showGroup(){
     ${choices(example.context[0],true)}${field("Expected HTTP status","groupStatus","","type=number min=100 max=599")}
     ${bodyForm("group")}${btn("groupPreview","Preview changes","primary")}
     <details><summary>Documented responses and restrictions</summary>${notice(example.context[0])}</details>`;
+  $("compatible").disabled=false;
   $("groupStatus").oninput=()=>$("groupPicked").textContent="Custom status · "+value("groupStatus");
 }
 actions.groupPreview=async()=>{
@@ -740,6 +759,10 @@ actions.saveEdit=async (i,approve=false)=>{
   const changedRequest=JSON.stringify(r)!==JSON.stringify(editItem.requests[i]);
   if(changedRequest && (decisionSource||checks.length)) throw Error("Save the changed request first, then review expectations on the new revision.");
   const id=editItem.test.id;
+  if(!changedRequest && !checks.length && !checked("confirmResource")){
+    if(approve===true) return actions.inspect(id);
+    throw Error("Choose an expectation, change the request or confirm the resource before saving.");
+  }
   const saved=await call("edit",{id,step:+i,checks:checks.length?checks:undefined,source:decisionSource,auditId:observedId,
     confirmResource:$("confirmResource")?.checked,request:changedRequest?r:undefined});
   modalDirty=false;
@@ -762,6 +785,7 @@ actions.approval=async()=>{
   page("approval",3,heading("Run setup · Approve eligible tests",suite.name+" · Revision "+w.revision,btn("backReview","Back to review"))+
     `<div class="stack">${metrics([["Ready for approval",p.count],["Requires review",p.unresolved,"warn"],["Planned requests",p.requests]])}
     <div class="card stack"><h2>${esc(p.target)}</h2>
+    <p>Review includes any previously approved tests in scope. A new approval preserves earlier selections.</p>
     <p>${p.unresolved?"Cases missing confirmed expectations or requiring further review are excluded. ":""}Approval pins this selection and its current expectations. No requests are sent.</p>
     ${deviations(p.deviations)}${p.deviations.high?box("ack","I acknowledge the high contract deviations for this selection"):""}
     ${breakdown(p.breakdown)}
@@ -950,7 +974,7 @@ actions.builder=async()=>{
     <div id="response" class="stack"><p>Save a request to define checks or authorise one observation.</p></div></section></div>`);
   let last="";
   $("template").onchange=()=>act(async()=>{
-    if(dirty&&!confirm("Discard unsaved changes to this request or its checks?")) {$("template").value=last;return;}
+    if(dirty && !confirm("Discard unsaved changes to this request or its checks?")) {$("template").value=last;return;}
     const x=value("template");
     last=x;
     requestForm(!x?undefined:x[0]==="r"?await call("request",{id:x.slice(1)}):await call("template",{operation:x.slice(1)}),x[0]==="r");
@@ -959,7 +983,7 @@ actions.builder=async()=>{
 };
 function requestForm(r={name:"New request",method:"GET",path:"/",parameters:[]},saved=false) {
   requestItem=r;
-  accepted=[];observedId=undefined;dirty=!saved&&!!r.id;
+  accepted=[];observedId=undefined;dirty=!saved&&!!r.id;suiteState();
   $("request").innerHTML=field("Name","requestName",r.name)+`<div class="grid">${select("Method","requestMethod",["GET","POST"],r.method)+field("Path","path",r.path)}</div>
     <label>Parameters and headers · JSON array<textarea id="params" rows="5">${json(r.parameters)}</textarea></label>
     <small>Example · [{"in":"query","name":"limit","value":1}]</small>

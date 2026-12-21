@@ -102,13 +102,14 @@ try {
   assert.equal(context.pages().length,1);
   await wait("#uploadFile");
   await shot("01-import");
+  await ui("newSuite").click();await by("newName").fill("Warehouse");
   await button("Import warehouse demo");
   await wait("#complete");
   await shot("02-generate");
   await button("Generate tests");
   await wait("#cases tbody");
   await shot("03-review");
-  const group=await by("suggest").locator("option").evaluateAll(list=>list.find(o=>o.textContent.startsWith("POST /shipments"))?.value);
+  const group=await by("suggest").locator("option").evaluateAll(list=>list.find(o=>/^e\d+$/.test(o.value)&&o.textContent.startsWith("POST /shipments"))?.value);
   await by("suggest").selectOption(group);
   for (const [status,remaining] of [["422",453],["400",0]]) {
     if (!remaining) await by("suggest").selectOption("pending");
@@ -122,7 +123,17 @@ try {
     });
     console.log("Workspace review",await page.locator(".metrics").first().innerText());
   }
-  await button("Review approval · 1000 eligible");
+  const saveWarehouse=async()=>{
+    await ui("saveSuite").click();await by("suiteState").getByText(/Saved/).waitFor();
+  };
+  const resumeWarehouse=async()=>{
+    await wait("#named");
+    assert.equal(await by("named").inputValue(),"");
+    const choice=await by("named").locator("option").evaluateAll(list=>list.find(o=>o.textContent.startsWith("Warehouse ·")).value);
+    await by("named").selectOption(choice);await ui("openNamed").click();await wait("#complete");
+  };
+  await saveWarehouse();
+  await by("runAction").getByRole("button",{name:"Run tests… · 1000 eligible",exact:true}).click();
   await wait('[data-do="approve"]');
   await shot("05-approval");
   await measure("approve",async()=>{await button("Approve 1000 tests");await wait("#allow");});
@@ -138,7 +149,7 @@ try {
   await shot("07-progress");
   const prior=await by("progress").evaluate(el=>el.value);
   await by("nav-run").click();await wait('#nav-run[aria-current="page"]');
-  await by("nav-api").click();await wait("#progress[value]");
+  await by("nav-api").click();await wait("#named");await by("returnRun").click();await wait("#progress[value]");
   assert.ok(await by("progress").evaluate(el=>el.value)>=prior);
   assert.equal(context.pages().length,1);
   await shot("07-return");
@@ -213,7 +224,7 @@ try {
   assert.ok(cancelled>0 && cancelled<1000);
   assert.ok(stopped.audits.reduce((n,a)=>n+a.count,0)<1000);
   await shot("12-cancelled");
-  await page.locator('#steps [data-id="2"]').click();
+  await ui("home").click();await resumeWarehouse();await button("Review latest suite");
   await wait("#cases tbody");
   await pick(()=>by("source").selectOption("bulk"),"view");
   await page.locator("#cases tbody tr").first().getByText("bulk",{exact:true}).waitFor();
@@ -223,9 +234,10 @@ try {
   await button("Save revision");
   await wait("#cases tbody");
   await page.locator("#modal").waitFor({state:"hidden"});
+  await saveWarehouse();
   await by("nav-existing").click();await wait('#nav-existing[aria-current="page"]');
-  await by("nav-api").click();await wait("#cases tbody");
-  await page.reload();
+  await by("nav-api").click();await resumeWarehouse();
+  await page.reload();await resumeWarehouse();await button("Review latest suite");
   await wait("#cases tbody");
   assert.match(await page.locator("main").innerText(),/Revision 6/);
   await ui("history").click();
@@ -233,7 +245,7 @@ try {
   await shot("13-history");
   await clickRun(id);
   await complete();
-  await page.reload();
+  await page.reload();await wait("#named");await ui("history").click();await wait("main tbody");await clickRun(id);
   await complete();
   assert.match(await page.locator("main").innerText(),/Revision 5/);
   assert.equal(await page.locator(".metrics strong").nth(2).innerText(),"1000");
@@ -302,7 +314,7 @@ try {
   await button("Undo last change");
   await page.locator('[data-do="undo"]').waitFor({state:"detached"});
   await wait("#cases tbody");
-  await ui("home").click();
+  page.once("dialog",d=>d.accept());await ui("home").click();
   await wait("#uploadFile");
   await by("uploadFile").setInputFiles({name:"capacity.json",mimeType:"application/json",buffer:capacityFile().bytes});
   await button("Import specification");
@@ -336,16 +348,14 @@ try {
   await measure("preview5000",async()=>{await button("Preview changes");await wait("dialog[open] .metrics strong");});
   assert.equal(await page.locator("dialog .metrics strong").nth(2).innerText(),"5000");
   await button("Cancel");await page.locator("body[aria-busy=true]").waitFor({state:"detached"});
-  await button("Review approval · 5000 eligible");
+  await by("runAction").getByRole("button",{name:"Run tests… · 5000 eligible",exact:true}).click();
   await wait('[data-do="approve"]');
   const beforeCount=(await store.listRuns()).length;
   await measure("approve5000",async()=>{await button("Approve 5000 tests");await wait("main .bad");});
   assert.equal((await store.listRuns()).length,beforeCount);
   assert.equal(await page.locator('[data-do="start"]').count(),0);
   await shot("21-design-only");
-  await ui("home").click();
-  await wait("#uploadFile");
-  await page.locator("main tbody tr").filter({hasText:"http://127.0.0.1:"}).getByRole("button",{name:"Open"}).click();
+  page.once("dialog",d=>d.accept());await ui("home").click();await resumeWarehouse();
   await button("Request builder");
   await by("template").selectOption("oGET /inventory");
   await page.waitForFunction(()=>document.querySelector("#path")?.value==="/inventory");

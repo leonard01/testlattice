@@ -158,6 +158,11 @@ try {
   await go("resolve");await wait("#override");await go("close");
   assert.match(await by("selected").innerText(),/2 selected/);
   await go("approval");await go("backReview");assert.ok(await first.isChecked());
+  await click(p.getByRole("button",{name:"Next",exact:true}));
+  await first.check();await go("approval");
+  assert.deepEqual(await p.locator("main .metrics strong").allInnerTexts(),["2","1","2"]);
+  await go("backReview");assert.ok(await first.isChecked());
+  await proof("11b-across-pages");
   await go("clear");await by("search").fill("no-such-test-425");
   await p.locator("#runAction").getByText("No matching tests").waitFor();
   await go("clear");
@@ -182,6 +187,14 @@ try {
   const [run]=await store.listRuns(),history=await store.history(run);
   assert.equal(history.run.results.filter(r=>r.outcome==="passed").length,1000);
   await proof("15-results",{run,passed:1000});
+  await go("repeat");await choose("mode","defects");await by("allow").check();await by("post").check();await go("start");
+  await p.locator("#results tbody").waitFor({timeout:40000});
+  const defectId=(await store.listRuns()).find(x=>x!==run);
+  const faults=await store.history(defectId);
+  assert.equal(faults.run.results.filter(r=>r.outcome==="passed").length,847);
+  assert.equal(faults.run.results.filter(r=>r.outcome==="assertion-failed").length,153);
+  assert.equal(history.approval.id,faults.approval.id);
+  await proof("15b-defects",{run:defectId,passed:847,detected:153});
   const pins=await Promise.all((await store.listApprovals()).map(id=>store.approval(id)));
   const wh=await counts(warehouse);
   await stop();await launch();await p.reload();await landing();await proof("16-restarted");
@@ -192,7 +205,7 @@ try {
     assert.equal(await p.locator("main .metrics strong").nth(4).innerText(),String(snapshot.approved));
     await proof(id===pet?"17-pet-reopened":"18-warehouse-reopened",snapshot);
     await go("suiteHistory");
-    assert.equal(await p.locator('main [data-do="results"]').count(),id===pet?0:1);
+    assert.equal(await p.locator('main [data-do="results"]').count(),id===pet?0:2);
     await go("home");
   }
   assert.deepEqual(await store.history(run),history);
@@ -201,10 +214,10 @@ try {
   response(false);await go("deleteSuite");await proof("19-renamed");
   response(true);await go("deleteSuite");await landing();
   assert.equal(await by("named").locator("option").count(),2);
-  await go("history");await go("results");await wait("#results tbody");await proof("20-historical");
+  await go("history");await click(p.locator('[data-do="results"][data-id="'+run+'"]'));await wait("#results tbody");await proof("20-historical");
   assert.deepEqual(await store.history(run),history);
   for(const pin of pins) assert.deepEqual(await store.approval(pin.id),pin);
-  assert.equal((await store.listRuns()).length,1);
+  assert.equal((await store.listRuns()).length,2);
   await go("home");await go("warehouse");await by("limit").fill("100");await go("generate");
   response(true);await go("home");await landing();await go("open");await wait("#complete");
   await go("saveSuite");await by("suiteName").fill("Recovered");await go("confirmName");
@@ -219,8 +232,45 @@ try {
   assert.equal(item.test.chain[0].assertions[0].decision.kind,"individual");
   const a=(await Promise.all((await store.listApprovals()).map(id=>store.approval(id)))).find(a=>a.apiId===recovered.apiId);
   assert.deepEqual(a.testIds,[exact]);assert.equal(a.revision,(await store.open(recovered.apiId)).revision);
-  assert.equal((await store.listRuns()).length,1);
+  assert.equal((await store.listRuns()).length,2);
   await save();await proof("23-recovered",{revision:a.revision,source:"individual",single});
+  await go("clear");
+  // A second tab changes the working copy while the first holds a preview.
+  const beforeRace=await store.open(recovered.apiId);
+  for(const individual of [true,false]){
+    await choose("suggest","pending");await by("status").fill("400");await go("preview");
+    p=await context.newPage();await p.goto(origin+"/api-testing");await landing();
+    if(individual) await pick(recovered.apiId);else await go("open");
+    await go("suite");
+    if(individual){
+      await go("pending");await go("configureRow");
+      await click(p.locator('[data-do="choose"][data-id$="-422"]'));await go("saveEdit");
+    }else{
+      await choose("suggest","pending");await by("status").fill("422");await go("preview");
+      const second=p;p=main;await go("apply");await wait("dialog #error:not([hidden])");p=second;
+      await go("exclude");await go("apply");
+    }
+    await p.close();p=main;
+    const newer=await store.open(recovered.apiId);
+    await go("apply");await wait("dialog #error:not([hidden])");
+    await proof(individual?"24-stale-edit":"25-stale-preview",{revision:newer.revision});
+    if(individual) await go("close");else await p.keyboard.press("Escape");
+    await ready();await by("modal").waitFor({state:"hidden"});
+    assert.deepEqual(await store.open(recovered.apiId),newer);
+    assert.match(await text(),new RegExp("Revision "+newer.revision));
+  }
+  response(true);await go("home");await landing();response(true);await pick(recovered.apiId);
+  assert.deepEqual((await store.open(recovered.apiId)).workspace,beforeRace.workspace);
+  await save();await go("home");
+  await go("items");await go("builder");await choose("template","oPOST /items");
+  await by("body").fill('{"name":"review"}');await go("saveRequest");await choose("scenario","creation");
+  await by("expected").fill("200");await go("createTest");await go("inspect");
+  await go("approveOne");await wait("dialog #error:not([hidden])");
+  assert.match(await by("error").innerText(),/Acknowledge/);
+  await proof("26-acknowledgement");await by("singleAck").check();await go("approveOne");
+  assert.match(await by("notice").innerText(),/approved/);
+  assert.equal((await store.listRuns()).length,2);
+  assert.deepEqual(await store.history(defectId),faults);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
 } catch(e) {
   console.error("Journey",errors,external,await by("notice").innerText(),(await text()).slice(0,500));

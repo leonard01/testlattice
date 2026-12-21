@@ -120,6 +120,8 @@ export function workbench(root:string) {
       const {latest}=await store.directory();
       for (const item of await store.list()) {
         const saved=latest.get(item.id);
+        if(d.openSequence!==undefined && (d.openSequence!==saved?.sequence || revision!==d.expectedRevision))
+          throw new Error("This suite changed. Refresh the suite list and choose again.");
         if(saved?.deleted) continue;
         const {workspace:w} = await store.open(item.id,item.revision);
         entries.push({...item,saved,name:w.name,base:w.baseUrl,suites:w.suites.length,
@@ -206,6 +208,8 @@ export function workbench(root:string) {
       return store.nameSuite(api,z.number().int().positive().parse(d.revision),z.number().int().nonnegative().parse(d.sequence),
         mode,z.string().parse(d.name??""));
     }
+    if(["edit","approve","apply","undo","remove","configure","generate","createTest","saveRequest","observe"].includes(action)
+      && (await store.directory()).latest.get(api)?.deleted) throw new Error("Suite deleted. Return to the suite list.");
     const key = api+"/"+d.suite;
     if (["workspace","configure","generate","template","request","saveRequest","observe","createTest"].includes(action)) {
       const {workspace:w,revision} = await store.open(api,latest);

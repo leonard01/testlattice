@@ -92,6 +92,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       if (!hidden.has(key)) visible.push(...members);
     }
     return {total:selected.length,visible:visible.length,groups:groupInfo,
+      approved:selected.filter(r => r.state === "approved").length,
       unresolved:selected.filter(r => r.state === "unresolved").length,
       page:structuredClone(visible.slice(offset,offset+limit))};
   }
@@ -147,7 +148,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
     const spec = workspace.specifications.find(s => s.id === suite.generation?.specificationId);
     const bulkEligible = suite.tests.filter(t => t.generated?.oracle === "review" && !t.manuallyEdited &&
       t.chain.length === 1 && !t.chain[0].assertions.length).length;
-    return {bulkEligible,unresolvedIds:rows.filter(r=>r.state==="unresolved").map(r=>r.id),categories:[...byCode].map(([code,count])=>({code,count,label:explanations[code as keyof typeof explanations]})),
+    return {bulkEligible,approvedIds:[...approvals],unresolvedIds:rows.filter(r=>r.state==="unresolved").map(r=>r.id),categories:[...byCode].map(([code,count])=>({code,count,label:explanations[code as keyof typeof explanations]})),
       reasonGroups:decisions().groups.filter(g=>g.ids.length>1),
       reasons:Array.from(totals,([label,count])=>({label,count})),violations:[...counts].map(([violation,count]) => ({violation,count})).sort((a,b) => b.count-a.count),
       endpoints:[...endpoints].map(([key,count]) => ({key,count,
