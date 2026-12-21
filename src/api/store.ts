@@ -8,7 +8,7 @@ import {auditRecord,profileRecord,profile,type Audit,type Configuration} from ".
 import {safeEvidence} from "./redaction.js";
 import {replaceDiscoveryJSON} from "../discovery-local-json.js";
 import {
-  apiId, expectationPolicy, savedSuite, approvalRecord, revision, runRecord, unique, workspaceRecord, needsReview,
+  apiId, expectationPolicy, savedSuite, approvalRecord, revision, runRecord, unique, workspaceRecord, needsReview, protectedFields,
   type ApiApproval, type ApiCoverageRecord, type ApiRequest, type ApiRun, type ApiSuite,
   type ApiTest, type ApiWorkspace, type WorkspaceRecord,
 } from "./contracts.js";
@@ -52,7 +52,7 @@ function selection(record: WorkspaceRecord, approval: ApiApproval) {
 }
 
 function checkEvidence(run: ApiRun, selected: ApiTest[], workspace:ApiWorkspace) {
-  const authenticated = new Set(workspace.requests.filter(r => r.auth).map(r => r.id));
+  const requests=new Map(workspace.requests.map(r=>[r.id,r]));
   const byId = new Map(selected.map(t => [t.id,t]));
   if (run.results.length !== selected.length || !unique(run.results.map(r => r.testId))) throw invalid();
   for (const result of run.results) {
@@ -67,7 +67,9 @@ function checkEvidence(run: ApiRun, selected: ApiTest[], workspace:ApiWorkspace)
     let failed = false;
     for (const [i,step] of result.steps.entries()) {
       const planned = test.chain[i];
-      if (step.stepId !== planned.id || failed || !safeEvidence(step,authenticated.has(planned.requestId))) throw invalid();
+      const request=requests.get(planned.requestId);
+      if (step.stepId !== planned.id || failed || !request ||
+          !safeEvidence(step,!!request.auth,protectedFields(workspace,request).fields)) throw invalid();
       if (step.error && (i < result.steps.length-1 || result.outcome === "passed")) throw invalid();
       const checks = new Set(planned.assertions.map(a => a.id));
       if (!unique(step.assertions.map(a => a.assertionId)) ||

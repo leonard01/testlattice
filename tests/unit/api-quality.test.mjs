@@ -55,6 +55,7 @@ test("431 · documented secrets, ordinary keys, ambiguous text, annotations and 
     "/ordinary":get([query("Business sorting key")]),
     "/secret":get([query("Base32 secret or otpauth:// URI.")]),
     "/unclear":get([query("Possibly private")]),
+    "/possible":get([query("May hold a credential")]),
     "/secured":get([query("Parameter","client")]),
     "/array":post({type:"object",properties:{entries:{type:"array",items:{type:"object",required:["key"],
       properties:{key:{$ref:"#/components/schemas/Credential"},title:{type:"string"}}}}}}),
@@ -68,6 +69,7 @@ test("431 · documented secrets, ordinary keys, ambiguous text, annotations and 
   assert.equal(op("/secret").review.omissions[0].source,"documentation");
   assert.equal(op("/secured").review.protectedInput,true);
   assert.equal(op("/unclear").review.protectedInput,true);
+  assert.equal(op("/possible").review.protectedInput,true);
   assert.deepEqual(op("/array").review.omissions[0].path,["entries",null,"key"]);
   assert.deepEqual(op("/array").body.schema.properties.entries.items.required,["key"]);
   assert.equal(op("/values").review.omissions[0].source,"annotation");
@@ -111,6 +113,7 @@ test("432 · documented media and input condition take precedence over policy or
     const req=f.requests.find(r=>r.id===row.chain[0].requestId);
     return evaluate(row.chain[0].assertions[1],{status:code,body:Buffer.from(body),headers:type?[["Content-Type",type]]:[]},null,req,f.spec);
   }
+  assert.equal(check(amb,"application/json",'{"ok":true}').outcome,"unverified");
   assert.equal(check(html,"text/html; charset=utf-8","<p>OK</p>").passed,true);
   assert.equal(check(html,"application/json","{}").outcome,"failed");
   assert.equal(check(data,"application/json",'{"ok":true}').passed,true);
@@ -156,7 +159,13 @@ test("431 432 · approved loopback execution detects wrong media, missing media 
     assert.equal(run.results[0].outcome,expected);
     const history=await createApiStore(f.root).history(run.id);
     assert.ok(!JSON.stringify(history).includes("synthetic-marker"));
-    if(expected==="passed")assert.equal(JSON.parse(run.results[0].steps[0].response.bodyText).key,"[redacted]");
+    if(expected==="passed"){
+      assert.equal(JSON.parse(run.results[0].steps[0].response.bodyText).key,"[redacted]");
+      const forged=structuredClone(run);
+      forged.id=randomUUID();
+      forged.results[0].steps[0].response.bodyText=JSON.stringify({key:"synthetic-marker"});
+      await assert.rejects(f.store.recordRun(forged),/sensitive/);
+    }
   }
   assert.equal(variant,4);
 });

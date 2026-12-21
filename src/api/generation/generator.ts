@@ -1,5 +1,5 @@
 import {resolveExpectation,policyVersion,mediaVersion,incomplete} from "./expectations.js";
-import {bodyCheck} from "../representation.js";
+import {ambiguous,bodyCheck} from "../representation.js";
 export {incomplete} from "./expectations.js";
 import {generatedLabel,policySnapshot,type PolicySnapshot,requestSchema,type ApiRequest,type ApiSuite,type ApiTest,type ApiAssertion,
   type GenerationConfiguration,type GenerationProvenance,type SpecificationRevision} from "../contracts.js";
@@ -69,7 +69,8 @@ export function oracle(op:Operation,specificationId:string,invalid:boolean,uncer
       gate.access==="required" && "Access required.",
       gate.resourceFields.length>0 && "Resource existence is unverified."
     ].filter(Boolean).join(" ")};
-  const review = !!op.responses[responseCode].limitation || (!!schema && incomplete(schema));
+  const review = ambiguous(op.responses[responseCode],request) ||
+    !!op.responses[responseCode].limitation || (!!schema && incomplete(schema));
   return {checks,review,rationale:review ? "Documented response has unsupported constraints. Review before approval." :
     "Schema-valid input. Check the sole documented success selector"+(schema ? " and response schema." : ".")};
 }

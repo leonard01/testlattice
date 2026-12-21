@@ -15,25 +15,25 @@ export function protect(value:unknown,depth=0,extra:string[]=[]):unknown {
     return Object.fromEntries(Object.entries(value).map(([k,v]) => [k,privateField(k,extra) ? hidden : protect(v,depth+1,extra)]));
   return value;
 }
-function safeText(text:string):boolean {
+function safeText(text:string,extra:string[]=[]):boolean {
   if (text === hidden) return true;
   let value:unknown;
   try { value = JSON.parse(text); } catch { value = text; }
-  return isDeepStrictEqual(value,protect(value));
+  return isDeepStrictEqual(value,protect(value,0,extra));
 }
 
 // The store also accepts evidence from trusted adapters. Enforce the same
 // exclusions when publishing or reopening a result from another producer.
-export function safeEvidence(step:ApiExecutionEvidence,authenticated:boolean) {
+export function safeEvidence(step:ApiExecutionEvidence,authenticated:boolean,extra:string[]=[]) {
   if (step.response) {
     const {bodyText,headers} = step.response;
-    if (authenticated ? bodyText !== hidden : !safeText(bodyText)) return false;
+    if (authenticated ? bodyText !== hidden : !safeText(bodyText,extra)) return false;
     for (const [key,value] of Object.entries(headers)) {
-      if ((authenticated || sensitiveKey(key)) ? value !== hidden : !safeText(value)) return false;
+      if ((authenticated || privateField(key,extra)) ? value !== hidden : !safeText(value,extra)) return false;
     }
   }
   return step.assertions.every(({expected,actual,reason}) =>
-    (reason === undefined || safeText(reason)) &&
-    (expected === undefined || safeText(expected)) &&
-    (actual === undefined || (authenticated ? actual === hidden : safeText(actual))));
+    (reason === undefined || safeText(reason,extra)) &&
+    (expected === undefined || safeText(expected,extra)) &&
+    (actual === undefined || (authenticated ? actual === hidden : safeText(actual,extra))));
 }

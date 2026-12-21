@@ -124,6 +124,14 @@ export function reviewer(w:ApiWorkspace) {
     const observed=step.observation?.status;
     const values={authored:expected,observed,execution:response};
     const notices:{source:string;value:number|string;level:string;reason:string}[]=[];
+    for(const code of new Set(applicable)){
+      const branch=code && m?.op.responses[code];
+      if(branch && branch.media && branch.media.length>1)
+        notices.push({source:"Coverage",value:"media",level:"Medium",
+          reason:"HTTP "+code+" has multiple representations. "+(ambiguous(branch,req)
+            ?"The applicable media type is unresolved."
+            :"Only the applicable supported response is checked. Alternative body constraints are unverified.")});
+    }
     const policyStatus=step.assertions.some(a=>a.origin==="policy" && (a.check.kind==="status"||a.check.kind==="status-set"));
     if(rule && policyStatus) notices.push({source:rule.source+" policy r"+(rule.source==="operation"?rule.operationRevision??rule.revision:rule.revision),value:selectors.join(" or "),
       level:"Low",reason:g!.rationale!});

@@ -60,7 +60,7 @@ export function resolveExpectation(op:Operation,specificationId:string,invalid:b
     if(kinds.includes("representation")) checks.push({kind:"representation",specificationId,operationKey:op.key,byStatus:settings.schema});
     else if(kinds.includes("schema")) checks.push({kind:"schema",pointer:"",specificationId,operationKey:op.key,byStatus:settings.schema});
   }
-  if(limited && rule.partial) rule.severity="Medium";
+  if((limited && rule.partial) || responses.some(r=>(r.media?.length??0)>1)) rule.severity="Medium";
   const review=!checks.length || !!gate?.protectedInput || (!invalid && !!gate?.resourceFields.length) ||
     responses.some(r=>ambiguous(r,request)) || (limited && !rule.partial);
   return {checks,review,rationale,rule};

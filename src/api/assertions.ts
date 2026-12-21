@@ -5,7 +5,7 @@ import {validNumber} from "./numbers.js";
 import {RE2JS} from "re2js";
 import type {ApiAssertion, ApiExecutionEvidence, ApiRequest, ApiResponse, SpecificationRevision} from "./contracts.js";
 import {sensitiveKey, type Shape} from "./spec-model.js";
-import {bodyCheck,jsonMedia,representation} from "./representation.js";
+import {ambiguous,bodyCheck,jsonMedia,representation} from "./representation.js";
 
 export const missing = Symbol("missing");
 export function fieldAt(body:unknown, pointer:string):unknown {
@@ -152,6 +152,7 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
         if(!actual || !branch.media.some(m=>m===actual || m.endsWith("/*") && actual.startsWith(m.slice(0,-1))) ||
             expected && !expected.includes("*") && actual!==expected)
           return report("failed","Missing or unexpected response content type");
+        if(ambiguous(branch,request)) return report("unverified","Unresolved documented representation");
         if(!jsonMedia(actual)){
           if(!expected || c.kind==="schema") return report("unverified","Documented alternative has no applicable JSON check");
           return report("passed","Documented media type matched. Body semantics not verified.");

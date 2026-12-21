@@ -90,6 +90,7 @@ function extract(root:Dict):Catalogue {
     if(parameter && securityFields.has(parameter.in+":"+name.toLowerCase())) return "security scheme";
     if(s?.format==="password" || s?.["x-sensitive"]===true || parameter?.["x-sensitive"]===true) return "annotation";
     const words=[parameter?.description,s?.description,s?.title].filter(x=>typeof x==="string").join(" ");
+    if(/\b(?:may|might|possibly|sometimes|not)\b.{0,32}\b(?:secret|password|api[- ]?key|credential)\b/i.test(words)) return "uncertain";
     if(/\b(?:secret|password|passphrase|credentials?|api[- ]?key|private key|access token|refresh token|auth(?:entication)? token|otpauth)\b/i.test(words))
       return "documentation";
     if(s?.writeOnly===true || /\b(?:sensitive|confidential|authentication key|auth key|possibly private)\b/i.test(words))
@@ -259,7 +260,8 @@ function extract(root:Dict):Catalogue {
           const required=p.required===true||location==="path";
           const block=required||!raw||reason==="uncertain"||reason==="name"||reason==="security scheme";
           if(block){ unresolved=true; evidence.protectedInput=true; }
-          (evidence.omissions??=[]).push({location,path:[name],required,source:reason,
+          // Existing name-based gates deliberately do not echo credential parameter names in the UI.
+          if(reason!=="name") (evidence.omissions??=[]).push({location,path:[name],required,source:reason,
             type:typeof raw?.type==="string"?raw.type:"unknown"});
           warn(label+" · protected parameter "+(block?"requires manual review":"omitted from coverage"));
           continue;
@@ -330,7 +332,8 @@ function extract(root:Dict):Catalogue {
           responseModel.media=media;
           if(media.includes("text/html") && media.includes("application/json") && conditions.size===1)
             responseModel.condition=[...conditions.values()][0];
-          if(media.length>1) responseModel.limitation="Multiple documented media. Only the applicable supported representation can be checked.";
+          // An XML alternative does not invalidate a complete JSON schema.
+          // Report the media limitation separately from missing schema constraints.
         }
       }
       if (!Object.keys(out.responses).length) fail("An operation needs documented responses.");

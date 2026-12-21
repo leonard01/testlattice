@@ -15,6 +15,12 @@ export function representation(response:Response,request?:ApiRequest) {
     const expected=supplied?condition.present:condition.absent;
     if(expected && media.includes(expected)) return expected;
   }
+  // A single explicitly supplied Accept value can narrow the documented alternatives.
+  const accept=request?.parameters.filter(p=>p.in==="header" && p.name.toLowerCase()==="accept");
+  if(accept?.length===1 && typeof accept[0].value==="string"){
+    const type=accept[0].value.trim().toLowerCase();
+    if(media.includes(type)) return type;
+  }
   return undefined;
 }
 
