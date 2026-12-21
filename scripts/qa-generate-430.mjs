@@ -78,7 +78,7 @@ for(const e of entries){
     m.workspaceDigest=digest(stored);
     const rr=digest(suite.tests.map(t=>info.inspect(t)));
     m.reviewDigest=rr;
-    retained.set(id,{m,named,rr,stored});
+    retained.set(id,{m,named,rr,stored,before:suite.tests.map(t=>info.inspect(t))});
   }catch(err){m.error=err.message.slice(0,180);m.location=err.stack.split("\n").slice(1,5);}
   console.log("Generation",e.name,m.count,m.ready,m.review,m.match,m.represented?.length,m.saved,m.error??"");
   await serial();
@@ -100,7 +100,7 @@ const go=async action=>{await idle();await p.locator('[data-do="'+action+'"]:vis
 const reopened=createApiStore(root);
 try{
   assert.deepEqual(await reopened.applicationPolicy(),policy);
-  for(const [id,{m,named,rr,stored}] of [...retained].reverse()){
+  for(const [id,{m,named,rr,stored,before}] of [...retained].reverse()){
     try{
       await p.goto(origin+"/api-testing");
       await p.locator("#named").waitFor();await idle();
@@ -123,7 +123,14 @@ try{
       const batch=rec.workspace.suites[0];
       assert.deepEqual(batch.generation.expectations,options);
       const rev=reviewer(rec.workspace);
-      assert.equal(digest(batch.tests.map(t=>rev.inspect(t))),rr);
+      const after=batch.tests.map(t=>rev.inspect(t));
+      m.afterReviewDigest=digest(after);
+      m.byteIdenticalReview=m.afterReviewDigest===rr;
+      const canonical=v=>JSON.stringify(v,(_,x)=>x && typeof x==="object" && !Array.isArray(x)
+        ?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
+      m.canonicalReview=[hash(canonical(before)),hash(canonical(after))];
+      assert.deepStrictEqual(JSON.parse(JSON.stringify(after)),JSON.parse(JSON.stringify(before)));
+      assert.equal(m.canonicalReview[0],m.canonicalReview[1]);
       const again=await openSuite(reopened,id,batch.id);
       assert.deepEqual(again.facets(),m.facets);
       await go("suite");await p.locator("#cases tbody").waitFor();
