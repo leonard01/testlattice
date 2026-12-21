@@ -82,7 +82,7 @@ function notice(row) {
 }
 function deviations(d,ack=false) {
   if(!d?.rows.length) return "";
-  return `<section class="callout ${d.high?"bad":""}"><strong>${d.high?"⚠ High · documented contract deviation · "+d.high+" cases":""} ${d.low?"Low · "+d.low+" cases":""} ${d.medium?"Medium · "+d.medium+" cases":""}</strong>
+  return `<section class="callout ${d.high?"bad":""}"><strong>${d.high?"⚠ High · significant deviation · "+d.high+" cases":""} ${d.low?"Low · "+d.low+" cases":""} ${d.medium?"Medium · "+d.medium+" cases":""}</strong>
     ${ack?" · Known deviations acknowledged at approval":""}
     <details><summary>Compare expectations and outcomes</summary>${d.rows.map(r=>`<details><summary>${esc(r.warning)} · ${esc(r.operation)} · ${esc(r.id)}</summary>${notice(r)}</details>`).join("")}</details></section>`;
 }
@@ -391,7 +391,7 @@ actions.open=async (id,pin)=>{
   page("open",1,heading(w.name,c?c.title+" · "+c.version+" · "+w.spec.dialect+" · Revision "+w.revision:w.base,
     btn("builder","Request builder")+(w.suites.length?btn("suite","Review latest suite","primary",w.suites.at(-1).id):""))+
     `<div class="stack">${w.suites.length||w.approvals.length?`<section class="card stack"><div class="line">
-    <h2>Test sets</h2>${w.suites.map(s=>btn("suite",s.name+" · "+s.count,"",s.id)).join("")}</div>
+    <h2>Test sets</h2>${w.suites.map(s=>btn("suite",s.name+" · "+s.count+(s.policy?" · "+policyLabel(s.policy)+(s.overrides?" · "+s.overrides+" overrides":""):""),"",s.id)).join("")}</div>
     ${w.approvals.length?`<details><summary>Approved selections (${w.approvals.length})</summary>
     ${w.approvals.map(a=>btn("plan","Revision "+a.revision+" · "+a.count+" approved · "+date(a.at),"link",a.id)).join("")}</details>`:""}</section>`:""}
     ${c?`<div class="cols"><div class="card stack">
@@ -445,7 +445,7 @@ function policySummary(){
 function policyDialog(generate){
   const first=!w.application;
   const modes=[["application","Application defaults"],["suite","Override this suite"],["operation","Override one operation"]];
-  if(w.suitePolicy || w.policy?.scope==="suite") modes.push(["inherit","Remove suite override"]);
+  if(w.policy?.scope==="suite") modes.push(["inherit","Remove suite override"]);
   dialog(first?"Configure expectation policies":"Expectation policies",`<div id="policyForm" class="stack">
     <p>${first?"Confirm a policy before generating tests. Recommended settings are shown below.":"Changes apply to future generation. Generate a new set to use them. Existing sets, approvals and runs keep their original policy."}</p>
     ${first?"<strong>Application defaults · inherited by new suites</strong>":select("Apply to","policyMode",modes,w.policy.scope)}

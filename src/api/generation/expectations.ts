@@ -16,7 +16,7 @@ export function resolveExpectation(op:Operation,specificationId:string,invalid:b
   const branch=invalid?"invalid":"success";
   const success=Object.keys(op.responses).filter(code=>code.startsWith("2")).sort();
   const gate=op.review;
-  const rule:Rule={source:"manual",revision:policy.revision,invalid,uncertain,partial:settings.schema==="partial",selectors:[]};
+  const rule:Rule={source:"manual",revision:policy.revision,...(local?.revision?{operationRevision:local.revision}:{}),invalid,uncertain,partial:settings.schema==="partial",selectors:[]};
   const checks:ApiAssertion["check"][]=[];
   const conventional=local?.purpose==="retrieval"?"200":local?.purpose==="creation"?"201":
     local?.purpose==="asynchronous"?"202":undefined;

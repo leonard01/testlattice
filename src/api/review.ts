@@ -123,7 +123,7 @@ export function reviewer(w:ApiWorkspace) {
     const values={authored:expected,observed,execution:response};
     const notices:{source:string;value:number|string;level:string;reason:string}[]=[];
     const policyStatus=step.assertions.some(a=>a.origin==="policy" && (a.check.kind==="status"||a.check.kind==="status-set"));
-    if(rule && policyStatus) notices.push({source:rule.source+" policy r"+rule.revision,value:selectors.join(" or "),
+    if(rule && policyStatus) notices.push({source:rule.source+" policy r"+(rule.source==="operation"?rule.operationRevision??rule.revision:rule.revision),value:selectors.join(" or "),
       level:"Low",reason:g!.rationale!});
     if(rule?.partial && responseIssues.length) notices.push({source:"Coverage",value:"partial",level:"Medium",
       reason:"Unsupported constraints skipped · "+responseIssues.join(", ")});
@@ -135,7 +135,7 @@ export function reviewer(w:ApiWorkspace) {
       const result=severity(codes,scenario,req.method,value);
       notices.push({source,value,...result});
     }
-    if(!selectors.length && step.assertions.some(a=>a.origin==="human-confirmed") ||
+    if((!selectors.length && step.assertions.some(a=>a.origin==="human-confirmed")) ||
       step.assertions.some(a=>a.origin==="human-confirmed" && a.check.kind!=="status"))
       notices.push({source:"User",value:"checks",level:"Low",reason:"User-defined assertions require independent intent."});
     const guidance:string[]=[];

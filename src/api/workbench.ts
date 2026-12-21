@@ -225,12 +225,12 @@ export function workbench(root:string) {
         if(mode==="inherit") delete w.suitePolicy;
         if(mode==="suite") w.suitePolicy={...expectationSettings.parse(d.settings),scope:"suite",revision:revision+1};
         if(mode==="operation"){
-          const rule=operationRule.parse(d.settings);
+          const rule=operationRule.omit({revision:true}).parse(d.settings);
           const op=spec?.catalogue?.operations.find(o=>o.key===rule.key && o.supported);
           if(!op) throw new Error("Choose a supported operation.");
           if(op.method==="GET" && rule.purpose==="creation") throw new Error("A GET cannot use the resource creation rule.");
           const rules=(w.operationRules??[]).filter(r=>r.key!==rule.key);
-          if(Object.keys(rule).length>1) rules.push(rule);
+          if(Object.keys(rule).length>1) rules.push({...rule,revision:revision+1});
           w.operationRules=rules.sort((a,b)=>a.key<b.key?-1:1);
         }
         return {revision:(await store.save(w,revision)).revision};
@@ -251,7 +251,8 @@ export function workbench(root:string) {
               !r.parameters.some(p=>p.value && typeof p.value==="object"))
             .map(r => ({id:r.id,name:r.name,method:r.method})),
           basic:!!(process.env.TESTLATTICE_FIXTURE_USER && process.env.TESTLATTICE_FIXTURE_PASSWORD),
-          suites:w.suites.map(s => ({name:s.name,id:s.id,count:s.tests.length,generated:!!s.generation})),approvals:approvals.sort((a,b)=>b.at.localeCompare(a.at))};
+          suites:w.suites.map(s => ({name:s.name,id:s.id,count:s.tests.length,generated:!!s.generation,
+            policy:s.generation?.expectations?.policy,overrides:s.generation?.expectations?.operations.length})),approvals:approvals.sort((a,b)=>b.at.localeCompare(a.at))};
       }
       if (action === "configure" || action === "generate") {
         if (!spec?.catalogue) throw new Error("Import a specification first.");

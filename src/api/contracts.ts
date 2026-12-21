@@ -122,7 +122,7 @@ export const expectationSettings=z.object({
 export const expectationPolicy=expectationSettings.extend({revision,scope:z.enum(["application","suite"])}).strict();
 export type ExpectationPolicy=z.infer<typeof expectationPolicy>;
 export const operationRule=z.object({
-  key:z.string().min(1).max(2048),
+  revision:revision.optional(),key:z.string().min(1).max(2048),
   purpose:z.enum(["retrieval","creation","asynchronous"]).optional(),
   ...expectationSettings.partial().shape,
 }).strict();
@@ -131,7 +131,7 @@ export const policySnapshot=z.object({policy:expectationPolicy,operations:z.arra
 export type PolicySnapshot=z.infer<typeof policySnapshot>;
 const appliedRule=z.object({
   source:z.enum(["documented","operation","suite","application","manual"]),
-  revision,invalid:z.boolean(),uncertain:z.boolean(),partial:z.boolean(),
+  revision,operationRevision:revision.optional(),invalid:z.boolean(),uncertain:z.boolean(),partial:z.boolean(),
   severity:z.enum(["Low","Medium"]).optional(),
   selectors:z.array(statusSelector).max(101),
 }).strict();
@@ -209,7 +209,11 @@ function validReferences(w: ApiWorkspace) {
     const captures = new Set<string>();
     const source = t.generated;
     const policy=suite.generation?.expectations;
-    if(source?.rule && (!policy || source.rule.revision!==policy.policy.revision)) return false;
+    if(source?.rule){
+      if(!policy || source.rule.revision!==policy.policy.revision) return false;
+      const op=policy.operations.find(r=>r.key===source.operation.method+" "+source.operation.path);
+      if(op?.revision!==source.rule.operationRevision) return false;
+    }
     if (source && (!specs.has(source.specificationId) || !configs.has(source.configurationId))) return false;
     for (const [i,s] of t.chain.entries()) {
       const req = requests.get(s.requestId);
@@ -225,6 +229,9 @@ function validReferences(w: ApiWorkspace) {
       }
       for (const {check,decision,origin} of s.assertions) {
         if ((origin==="policy" || check.kind==="status-set" || (check.kind==="schema" && check.byStatus)) && !source?.rule) return false;
+        if(origin==="policy" && (source?.rule?.source==="manual" || source?.rule?.source==="documented" || source?.rule?.uncertain)) return false;
+        if(check.kind==="status-set" && (origin==="human-confirmed" ||
+          JSON.stringify(check.selectors)!==JSON.stringify(source?.rule?.selectors))) return false;
         if(check.kind==="schema" && check.byStatus && (check.byStatus==="partial")!==source?.rule?.partial) return false;
         if (decision && origin !== "human-confirmed") return false;
         if (decision?.kind === "bulk" && (!decision.rules?.length || !decision.rules.every(id =>

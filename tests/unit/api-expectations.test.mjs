@@ -9,6 +9,7 @@ import {resolveExpectation} from "../../dist/api/generation/expectations.js";
 import {importSpecification} from "../../dist/api/import.js";
 import {reviewer,severity} from "../../dist/api/review.js";
 import {evaluate} from "../../dist/api/assertions.js";
+import {workbench} from "../../dist/api/workbench.js";
 import {openSuite} from "../../dist/api/suite.js";
 import {petstoreBase} from "../../dist/api/policy.js";
 import {restrictedOperation} from "../../dist/api/execution.js";
@@ -74,7 +75,7 @@ test("Warning levels track semantic divergence",()=>{
     assert.equal(severity(["201"],"invalid","POST",value).level,level);
   assert.equal(severity(["201"],"creation","POST",200).level,"High");
 });
-test("Policy editions are immutable, stale writes rejected, prior approvals retain their snapshot",async t=>{
+test("Application policy survives reopening and rejects stale writes",async t=>{
   const f=await fixture(t);
   assert.equal(await f.store.applicationPolicy(),undefined);
   const policy=await f.store.saveApplicationPolicy(0,defaults);
@@ -83,6 +84,20 @@ test("Policy editions are immutable, stale writes rejected, prior approvals reta
   assert.deepEqual(await reopened.applicationPolicy(),policy);
   const next=await reopened.saveApplicationPolicy(1,{...defaults,invalid:"manual"});
   assert.equal(next.revision,2);assert.equal(policy.invalid,"either");
+});
+test("First-use enforcement and stale policy edits fail before generation or dispatch",async t=>{
+  const f=await fixture(t),api=workbench(f.root);
+  t.after(()=>api.close());
+  const {workspace:w}=await importSpecification(f.store,f.source,{baseUrl:f.access.origin});
+  const request={api:w.id,revision:1};
+  const prior=await f.store.open(w.id);
+  await assert.rejects(api.handle({...request,action:"generate"}),/Confirm expectation policies/);
+  const change={...request,action:"savePolicy",mode:"application",applicationRevision:0,settings:defaults};
+  await api.handle(change);
+  await assert.rejects(api.handle(change),/Policies changed/);
+  await assert.rejects(api.handle({...request,action:"generate",policyScope:"application",policyRevision:0}),/policies changed/);
+  assert.deepEqual(await f.store.open(w.id),prior);
+  assert.deepEqual(await f.store.listAudits(),[]);assert.deepEqual(await f.store.listApprovals(),[]);
 });
 test("Unmodified Petstore, identical generation inputs, explicit policy with no execution grants",async t=>{
   const f=await fixture(t);
