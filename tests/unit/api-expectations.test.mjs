@@ -120,6 +120,7 @@ for(const mode of ["optional","nested","items","required","conditional","composi
     const {workspace:w}=await store.open(imported.workspace.id);
     const spec=w.specifications[0],record=spec.catalogue.operations[0].review;
     assert.equal(spec.retention.state,"sensitive");
+    if(mode==="required") assert.deepEqual(spec.catalogue.operations[0].body.schema.required,["password"]);
     assert.deepEqual(record.omissions,[{path:mode==="nested"?["person","password"]:mode==="items"?[null,"password"]:["password"],
       type:mode==="unresolved"?"unknown":"string",required:mode==="required"}]);
     const config=configurationFor({name:"Bodies",seed:27,limit:20,variance:"high",combinations:"pairwise",techniques:"complete"});

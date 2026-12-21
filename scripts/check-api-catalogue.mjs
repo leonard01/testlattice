@@ -22,7 +22,18 @@ const examples=[
 // No traffic by default. Import-only rehearsals stop at approval. Live checks
 // require separate host opt-ins, the explicit command and reviewed digests.
 export async function catalogueChecks({origin,p,store,go,by,landing,wait,save,proof,stop,launch,pick,ready,out,live}){
-  assert.equal(live,false,"Only document rehearsal is enabled");
+  const pins={
+    "petstore": "00441c05add60f28da55eb4563d3fb6bbda364ba8eb7b381e2e2c98613005c82",
+    "fake": "c0367244f8cee7dd83856af17c4aa2027112cf77bc282047d613914804c32aa4",
+    "dummy": "5e704f33a5591f161d3d3db67cac407ab63bb0847382614a8be3206f816a80ce",
+    "bin": "f31c8befba8bf58b24782b66c4aefacd889014cb4f00a822380d6ebfafdbedab",
+    "expand": "9ec1fba13d5a83d3da95a1a7f12421973729fa9705c18a3043310429d7284f65"
+  };
+  if(live) {
+    assert.ok(process.argv.includes("--authorise-four-simulated-posts"));
+    for(const flag of ["TESTLATTICE_PETSTORE_READ","TESTLATTICE_FAKEREST",...extraExamples.map(e=>e.flag)])
+      assert.equal(process.env[flag],"1");
+  }
   const evidence={commit:process.env.GITHUB_SHA,live,providers:[],dispatches:[]};
   const failures=[];
   const retained=[];
@@ -62,6 +73,8 @@ export async function catalogueChecks({origin,p,store,go,by,landing,wait,save,pr
       restricted:f.restricted,compatible:compatible.length,severity:f.severity,warnings,
       reasons:model.suggestions().categories.map(r=>[r.code,r.count]),coverage:model.coverage()});
     assert.equal(row.total,row.mandatory+row.eligible);
+    assert.ok(methods.GET>0 && methods.POST>0);
+    if(live) assert.equal(row.sha256,pins[e.id],"Provider document changed. Review before dispatch.");
     await proof(e.id+"-review",{methods,eligible:eligible.size,mandatory:f.unresolved});
     await open(id);
     assert.deepEqual(await store.open(id),saved);
@@ -93,7 +106,8 @@ export async function catalogueChecks({origin,p,store,go,by,landing,wait,save,pr
     assert.equal(suite.tests.length,1);
     const request=w.workspace.requests.find(r=>r.id===suite.tests[0].chain[0].requestId);
     assert.equal(request.operation.key,key);publicWire(e.base,request);
-    Object.assign(item,{key,status,check,revision:w.revision,requestId:request.id});
+    Object.assign(item,{key,status,check,revision:w.revision,requestId:request.id,
+      path:request.path,parameters:request.parameters,body:request.body});
     await proof(label+"-plan");
     if(!live){assert.equal(await by("allow").count(),0);return;}
     await wait("#allow");
@@ -106,6 +120,10 @@ export async function catalogueChecks({origin,p,store,go,by,landing,wait,save,pr
     const result=run.results[0],step=result.steps[0];
     Object.assign(item,{run:run.id,approval:pin.id,actual:step?.statusCode,bytes:step?.responseBytes,
       assertions:step?.assertions,error:step?.error,outcome:result.outcome,audits});
+    if(e.id==="bin" && post && step?.response?.bodyText) {
+      const echo=JSON.parse(step.response.bodyText);
+      for(const field of ["origin","headers"]) if(Object.hasOwn(echo,field)) assert.equal(echo[field],"[redacted]");
+    }
     retained.push({id:run.id,history,item});
     evidence.dispatches.push(...audits.flatMap(a=>a.events.filter(x=>x.type==="dispatched")));
     await checkpoint();

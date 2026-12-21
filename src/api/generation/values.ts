@@ -1,7 +1,7 @@
 import {checkShape} from "../assertions.js";
 import type {ApiRequest, JsonValue} from "../contracts.js";
 import {representative} from "../requests.js";
-import type {Operation, Shape} from "../spec-model.js";
+import {sensitiveKey,type Operation,type Shape} from "../spec-model.js";
 import {canonical, digest, stableId} from "./config.js";
 
 export type Change = {value?:JsonValue; constraint:string; invalid:boolean; boundary:boolean};
@@ -92,8 +92,20 @@ export function describe(op:Operation,specificationId:string) {
     add({label:p.in+"/"+p.name,location:p.in,name:p.name,trail:[],required:p.required,schema:p.schema,base:value});
   }
   if (op.body && op.method === "POST") {
-    base.body = baseline(op.body.schema,budget);
-    add({label:"body",location:"body",name:"body",trail:[],required:op.body.required,schema:op.body.schema,base:base.body});
+    let schema=op.body.schema;
+    if(op.review?.protectedInput && op.review.omissions?.length){
+      // A blocked design still needs a representative. Keep the imported
+      // required lists intact and never supply a protected value.
+      schema=structuredClone(schema);
+      function skeleton(s:Shape){
+        if(s.required) s.required=s.required.filter(k=>!sensitiveKey(k));
+        if(s.items) skeleton(s.items);
+        Object.values(s.properties??{}).forEach(skeleton);
+      }
+      skeleton(schema);
+    }
+    base.body = baseline(schema,budget);
+    add({label:"body",location:"body",name:"body",trail:[],required:op.body.required,schema,base:base.body});
   }
   return {base,fields,uncertain};
 }

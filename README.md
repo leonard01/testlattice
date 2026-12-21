@@ -179,7 +179,7 @@ npx playwright install chromium
 npm start
 ```
 
-Use the printed loopback URL. Open **API Testing → Read more** or **Example APIs and import help**. Try **Import warehouse demo** for the six local operations. To explore independent examples, choose the [Petstore snapshot](examples/api-specifications/public/README.md) or import an exact online JSON link. Automated generation requires Swagger/OpenAPI. Manual requests can start without a contract. Public execution is off by default and limited to [specific examples](docs/api-workspace.md#public-demonstration).
+Use the printed loopback URL. Open **API Testing → Read more** or **Example APIs and import help**. Try **Import warehouse demo** for the six local operations. To explore independent examples, choose the [Petstore snapshot](examples/api-specifications/public/README.md) or use an exact online specification link. The [five examples](examples/api-specifications/public/README.md) include Fake REST API, Swagger Petstore, DummyJSON, HTTPBin and Expand Testing. Automated generation requires Swagger/OpenAPI. Manual requests can start without a contract. Public execution is off by default and limited to [specific examples](docs/api-workspace.md#public-demonstration).
 
 - Fake REST API · [official project](https://github.com/kasuken/fakerestapi) · [Swagger UI](https://fakerestapi.azurewebsites.net/index.html) · [current JSON](https://fakerestapi.azurewebsites.net/swagger/v1/swagger.json)
 - Swagger Petstore v3 · [official project](https://github.com/swagger-api/swagger-petstore) · [Swagger UI](https://petstore3.swagger.io/) · [current JSON](https://petstore3.swagger.io/api/v3/openapi.json)

@@ -11,7 +11,9 @@ const digest=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 import {createApiStore} from "../dist/api/store.js";
 
 const policyJourney=process.argv.includes("--policies");
-const catalogue=process.argv.includes("--documents-only");
+const live=process.argv.includes("--authorise-five-public-reads");
+const catalogue=live||process.argv.includes("--documents-only");
+if(live && process.argv.includes("--documents-only")) throw Error("Conflicting catalogue modes");
 const out="qa-audit/api-workspace/"+(catalogue?"catalogue":policyJourney?"policies":"suites");
 await mkdir(out,{recursive:true});
 const journal=[],errors=[],external=[];
@@ -281,7 +283,7 @@ async function existingSuiteJourney(){
 try {
   if(catalogue){
     const {catalogueChecks}=await import("./check-api-catalogue.mjs");
-    await catalogueChecks({origin,p,store,go,by,landing,wait,save,proof,stop,launch,pick,ready,out,live:false});
+    await catalogueChecks({origin,p,store,go,by,landing,wait,save,proof,stop,launch,pick,ready,out,live});
   }else if(policyJourney){
     const {checkPolicies}=await import("./check-api-policies.mjs");
     await checkPolicies({origin,p,store,go,choose,by,landing,wait,save,proof,stop,launch,pick,ready,text,out});

@@ -10,6 +10,20 @@ import {createApiStore} from "../../dist/api/store.js";
 const file = text => ({kind:"file",name:"sample.json",bytes:Buffer.from(text)});
 const sample = async () => JSON.parse((await upload("catalog.json")).bytes);
 
+test("Swagger empty version and bearer path retain warnings without accepting credentials",async t=>{
+  const {store}=await fixture(t);
+  const doc={swagger:"2.0",info:{title:"Echo",version:""},paths:{"/bearer":{get:{
+    parameters:[{in:"header",name:"Authorization",type:"string"}],responses:{200:{description:"OK"}}}}}};
+  const result=await importSpecification(store,file(JSON.stringify(doc)));
+  const {catalogue}=result.workspace.specifications[0];
+  assert.equal(catalogue.version,"");
+  assert.ok(catalogue.warnings.some(w=>w.includes("Blank Swagger version")));
+  assert.ok(catalogue.warnings.some(w=>w.includes("protected parameter")));
+  assert.equal(catalogue.operations[0].review.protectedInput,true);
+  assert.deepEqual(catalogue.operations[0].parameters,[]);
+  doc.info.title="Bearer deliberately-invalid";
+  await assert.rejects(importSpecification(store,file(JSON.stringify(doc))),/Invalid or unsupported field/);
+});
 test("Dual-stack examples still pin public IPv4 and reject the entire set for any unsafe answer",()=>{
   const host="httpbin.org",v4="8.8.8.8",v6="2606:4700:4700::1111";
   assert.equal(publicAddress([v6,v4],host),v4);

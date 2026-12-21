@@ -15,9 +15,13 @@ The proposed defaults accept either 400 or 422 for established unmapped invalid 
 
 Changes apply through generation of a separate set. Previously generated or edited sets remain as saved, with the original rules on approved revisions. Open **Settings** in Review to see current defaults. The review header identifies the policy used to generate that set. Use the manual invalid-input option to exercise the existing bulk workflow. Policy changes never apply retroactively through a bulk rule. See [the offline policy checklist](manual-testing/api-policies.md).
 
+### Protected request properties
+
+On fresh import, the catalogue records each protected JSON body field's path, type and requiredness separately from request values. Optional omissions with no material uncertainty have a coverage warning. Protected fields do not count towards probed fields or constraints. A required protected input or unresolved condition remains a blocker. No protected value is taken from a sample or generated. Reimport an older specification in a separate suite to benefit from the new metadata. Earlier approvals retain their original definitions.
+
 ## What is saved
 
-- Import a Swagger 2.0 or OpenAPI 3.0 JSON/YAML file up to 1 MiB, select a listed Fake REST API or Petstore document URL, or choose **Register API** for manual authoring. URL import makes a separate document request. Review warnings, base URL, fields and supported operations. Import grants no execution rights.
+- Import a Swagger 2.0 or OpenAPI 3.0 JSON/YAML file up to 1 MiB, select a [listed example document](../examples/api-specifications/public/README.md), or choose **Register API** for manual authoring. URL import makes a separate document request. Review warnings, base URL, fields and supported operations. Import grants no execution rights.
 - **Save settings** retains a generation configuration. **Generate tests** saves the settings and draft. Complete selects all supported strategies within the budget. Advanced settings retain the seed, variance and combination mode. Review the [generation limits](api-generation.md) and missing probes even at 5,000 cases.
 - **New Suite** lets you name a new import or registration. Import directly for a quick draft. **Save Suite** pins this API, its specification and work to a named revision. Each import has an independent identity. Later changes are recovery revisions until you save again. Open existing unnamed work from **Recovery drafts** and choose **Save Suite**. If you open a saved suite with a newer recovery draft, confirm to copy the saved revision forward or cancel and open the draft. Earlier records remain on disk.
 - Rename keeps the saved revision. Delete removes the named entry and its recovery listing after confirmation. Historical approvals and results stay on disk. **Suite history** shows this API’s runs across revisions. **History** lists all executions, including deleted suites. Loading never resumes a send or restores authorisation.
@@ -53,6 +57,8 @@ Open **Example APIs and import help** or use the [example folder and provenance]
 With permission, enable `TESTLATTICE_FAKEREST=1` for independent Authors GETs with IDs 1–10 and a single accepted synthetic POST shape. The provider echoes the model without storing it. Select at most 20 requests. For Petstore, `TESTLATTICE_PETSTORE_READ=1` allows only one order read with numeric ID 1. No credentials, extras, dependency chains, retries or redirects. The server shares one public slot and one start per second. See [policy](api-execution-policy.md) and [manual steps](manual-testing/api-public.md).
 
 Generation understands the reviewed versioned JSON media type. Fixed signed int32 boundaries are available for integer inputs without declared min/max or enumeration (generator 1.0.1). Existing bounded inputs keep their earlier behaviour. A valid type cannot establish an ID exists. Negative and extreme cases remain design-only outside the exact execution policy. Check unsupported media, methods, incomplete coverage and unresolved outcomes.
+
+[DummyJSON, HTTPBin and Expand Testing](../examples/api-specifications/public/README.md#additional-public-examples) each have one read and one simulated or echo POST operation. Check the exact document URL, consent requirements, request shape and rate limits in the catalogue. See [the five-provider checklist](manual-testing/api-public-examples.md).
 
 ### What was exercised
 

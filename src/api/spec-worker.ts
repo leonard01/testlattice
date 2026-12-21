@@ -50,7 +50,10 @@ function extract(root:Dict):Catalogue {
   const version=v2 && info.version==="" ? "" : string(info.version);
   const warnings = new Set<string>();
   function warn(message:string) {
-    warnings.add(message.slice(0,1024));
+    // A bare path ending in /bearer or /basic followed by the generated
+    // separator otherwise resembles a credential. Delimit only this path.
+    const label=message.replace(/^([A-Z]+ \/(?:bearer|basic)) · /i,'"$1" · ');
+    warnings.add(label.slice(0,1024));
     if (warnings.size > 1000) fail("Too many unsupported features. Reduce the specification.");
   }
   if (!version) warn("Blank Swagger version · use the document digest for revision identity");
@@ -125,12 +128,7 @@ function extract(root:Dict):Catalogue {
       else if (keywords.has(key)) Object.assign(result,{[key]:value});
       else unsupported(key);
     }
-    if (body && result.required?.some(sensitiveKey)) {
-      body.protectedInput=true;
-      // The protected requirement is enforced by the operation gate. Do not
-      // ask the representative generator to satisfy it with a credential.
-      result.required=result.required.filter(k=>!sensitiveKey(k));
-    }
+    if (body && result.required?.some(sensitiveKey)) body.protectedInput=true;
     if (result.type === "array" && !result.items) unsupported("array without items");
     if (!result.type && !result.properties && !result.enum) warn(at+" · incomplete schema");
     if ((result.minimum ?? -Infinity) > (result.maximum ?? Infinity) ||
@@ -249,16 +247,16 @@ function extract(root:Dict):Catalogue {
           else { inputIssue("body · no supported JSON schema"); warn(label+" · no supported JSON body schema"); }
         }
       }
-      if (out.body) {
+      if (out.body && evidence.omissions) {
         // A conditional or composition may impose a requirement outside
         // properties. Do not infer that omission is safe through such a gap.
         function ambiguous(s:Shape):boolean {
           return !!s.unsupported?.some(k=>/^(if|then|else|allOf|anyOf|oneOf|not|dependencies|dependentRequired|dependentSchemas|minProperties|patternProperties|unresolved reference|depth)$/.test(k))
             || !!(s.items && ambiguous(s.items)) || Object.values(s.properties??{}).some(ambiguous);
         }
-        if (ambiguous(out.body.schema)) {
+        if (ambiguous(out.body.schema) || [...warnings].some(w=>w.startsWith(label+" body") && w.endsWith("reference siblings ignored"))) {
           inputIssue("body · unresolved structural constraints");
-          if(evidence.omissions) evidence.protectedInput=true;
+          evidence.protectedInput=true;
         }
       }
       if (out.method === "GET" && out.body) { inputIssue("GET body"); warn(label+" · GET bodies are not dispatched"); }
