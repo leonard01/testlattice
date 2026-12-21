@@ -161,7 +161,7 @@ function showError(e) {
   notice.scrollIntoView({block:"nearest"});
 }
 async function act(fn,label="Loading…") {
-  if(working) return;
+  if (working) return;
   working=true;document.body.setAttribute("aria-busy","true");
   $("notice").hidden=true;
   if ($("error")) $("error").hidden=true;
@@ -189,7 +189,7 @@ document.addEventListener("click",e=>{
   const action=b.dataset.do;
   if(action==="stage" && b.dataset.id==="2" && (screen==="approval" || screen==="plan" && catalogue?.suite===suite?.id)) {act(actions.backReview);return;}
   if(action==="stopObservation"){void call("cancelObservation").catch(showError);return;}
-  if(working && action!=="history") return;
+  if (working && action!=="history") return;
   if((action==="home" || (action==="stage" && b.dataset.id==="0")) && unsaved() && !pending() &&
       !confirm("Leave without saving this suite? The working revision remains available under Recovery drafts.")) return;
   if(screen==="home" && value("newName") && ["open","openNamed","history","home","stage","live"].includes(action) &&
@@ -511,7 +511,7 @@ function selectedLabel() {
   const blocked=selection.size?review.suggestions.unresolvedIds.filter(id=>selection.has(id)).length:visibleScope.unresolved;
   const ready=count-blocked;
   const approved=selection.size?review.suggestions.approvedIds.filter(id=>selection.has(id)).length:visibleScope.approved;
-  const summary=(ready-approved)+" ready · "+blocked+" need configuration"+(approved?" · "+approved+" already approved":"");
+  const summary=(ready-approved)+" ready · "+blocked+(blocked===1?" needs configuration":" need configuration")+(approved?" · "+approved+" already approved":"");
   $("selected").textContent=(selection.size?selection.size+" selected across pages · overrides filters":"No selection · all eligible cases within filters")+" · "+summary;
   const configure=selection.size?"Configure selected":"Configure tests";
   const buttons=(!count?tag("No matching tests"):"")+
@@ -550,7 +550,7 @@ function rule() {
   const key=value("suggest"),n=+key.slice(1),s=review.suggestions;
   let filter={state:"unresolved"};
   if(key==="filter") filter=targetScope();
-  if(key.startsWith("r")) filter={state:"unresolved",ids:s.reasonGroups[n].ids};
+  if(key.startsWith("r")) filter.ids=s.reasonGroups[n].ids;
   if(key.startsWith("e")) {
     const [method,endpoint]=s.endpoints[n].key.split(" ");
     filter={...filter,method,endpoint};
@@ -609,7 +609,7 @@ actions.discard=async()=>{
     const old=w.revision;
     await refresh();
     if(old!==w.revision) await openReview(false,true);
-    $("status").focus();
+    $("status").focus();suiteState();
   }
 };
 actions.close=()=>{if(draft)return actions.discard();if(modalDirty&&!confirm("Discard unsaved case changes?"))return;modalDirty=false;modal.close();suiteState();
@@ -760,7 +760,7 @@ actions.saveEdit=async (i,approve=false)=>{
   if(changedRequest && (decisionSource||checks.length)) throw Error("Save the changed request first, then review expectations on the new revision.");
   const id=editItem.test.id;
   if(!changedRequest && !checks.length && !checked("confirmResource")){
-    if(approve===true) return actions.inspect(id);
+    if(approve===true) {modalDirty=false;return actions.inspect(id);}
     throw Error("Choose an expectation, change the request or confirm the resource before saving.");
   }
   const saved=await call("edit",{id,step:+i,checks:checks.length?checks:undefined,source:decisionSource,auditId:observedId,
