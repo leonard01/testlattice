@@ -100,7 +100,7 @@ let proposedName="";
 const unsaved=()=>w && w.saved?.revision!==w.revision;
 window.addEventListener("beforeunload",e=>{if(pending()||unsaved()||value("newName")){e.preventDefault();e.returnValue="";}});
 document.addEventListener("input",e=>{
-  if(e.target.closest("#newName,#named,#template,#allow,#post,#scenario,#mode,#stop")) return;
+  if(e.target.closest("#newName,#named,#template,#allow,#post,#scenario,#mode,#stop,#compatible")) return;
   if(modal.contains(e.target)) modalDirty=true;
   else if(!e.target.closest("#filters,#resultFilters,#cases,#results") && e.target.id!=="appearance" &&
     (["builder","open","home"].includes(screen)||e.target.closest(".bodyForm")||e.target.id==="status")) dirty=true;

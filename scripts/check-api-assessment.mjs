@@ -271,7 +271,17 @@ try{
         const partIndex=groups.length+groups.slice(0,index).flatMap(g=>g.parts??[]).length;
         await options.selectOption(String(partIndex));await idle();
         assert.ok((await p.locator("#groupDetail").innerText()).includes(groups[index].parts[0].ids.length+" in this group"));
+        assert.equal(await options.inputValue(),String(partIndex));
+        await p.locator("#groupStatus").fill("422");
+        const prompts=[];
+        p.once("dialog",async dialog=>{prompts.push(dialog.message());await dialog.dismiss();});
+        await options.selectOption(String(index));await idle();
+        assert.deepEqual(prompts,["Discard this group’s pending choices?"]);
+        assert.equal(await options.inputValue(),String(partIndex));
+        assert.equal(await p.locator("#groupStatus").inputValue(),"422");
+        p.once("dialog",dialog=>dialog.accept());
         await p.keyboard.press("Escape");await idle();
+        assert.ok(!(await p.locator("#modal").isVisible()));
         m.grouping.browserChecked=true;
       }
       if(m.name==="dummy"){
