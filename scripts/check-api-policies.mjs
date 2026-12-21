@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import {readFile,writeFile} from "node:fs/promises";
+import {openSuite} from "../dist/api/suite.js";
+import {executionReport} from "../dist/api/report.js";
+
+export async function checkPolicies({origin,p,store,go,choose,by,landing,wait,save,proof,stop,launch,pick,ready,text,out}){
+  const defaults={scope:"application",revision:1,invalid:"either",multiple:"documented",missing:"conventional",schema:"partial"};
+  await p.goto(origin+"/api-testing");await landing();
+  if(await by("welcome-dismiss").isVisible()) await by("welcome-dismiss").click();
+  await go("newSuite");await by("newName").fill("Policy Petstore");
+  await by("uploadFile").setInputFiles("examples/api-specifications/public/petstore-v3.json");
+  await p.locator("summary").filter({hasText:/^Override base URL$/}).click();
+  await by("base").fill("https://petstore3.swagger.io/api/v3");await go("upload");await wait("#complete");
+  const [{id:pet}]=await store.list(),original=await store.open(pet);
+  await go("generate");await wait("#policyForm");
+  assert.ok(await by("policy-invalid").evaluate(el=>document.activeElement===el));
+  for(const option of ["invalid","multiple","missing","schema"]) assert.equal(await by("policy-"+option).inputValue(),defaults[option]);
+  const clipped=await p.locator("#policyFields select").evaluateAll(fields=>fields.filter(field=>{
+    const ctx=document.createElement("canvas").getContext("2d"),style=getComputedStyle(field);
+    ctx.font=style.font;
+    const label=ctx.measureText(field.selectedOptions[0].textContent).width;
+    return label+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+24>field.clientWidth;
+  }).map(field=>field.id));
+  assert.deepEqual(clipped,[],"First-use policy choices should fit beside the dropdown arrow");
+  await proof("01-first-use");await go("cancelPolicy");
+  assert.deepEqual(await store.open(pet),original);assert.equal(await store.applicationPolicy(),undefined);
+  assert.deepEqual(await store.listRuns(),[]);assert.deepEqual(await store.listAudits(),[]);
+  assert.ok(await p.locator('[data-do="generate"]').evaluate(el=>document.activeElement===el));
+  await proof("02-cancelled");
+  await choose("appearance","light");await p.locator('[data-do="generate"]').press("Enter");await ready();await wait("#policyForm");
+  await proof("03-defaults-light");await go("savePolicy");await wait("#cases tbody");
+  assert.deepEqual(await store.applicationPolicy(),defaults);
+  const first=await store.open(pet),suite=first.workspace.suites[0];
+  const model=await openSuite(store,pet,suite.id),facets=model.facets();
+  assert.equal(facets.total,1000);assert.ok(facets.policy>0 && facets.unresolved<919);
+  assert.deepEqual(facets.expectations.policy,defaults);
+  const metrics={eligible:1000-facets.unresolved,mandatory:facets.unresolved,documented:facets.documented,
+    policy:facets.policy,restricted:facets.restricted,severity:facets.severity,
+    reasons:model.suggestions().categories.map(x=>[x.code,x.count])};
+  await proof("04-policy-petstore",metrics);
+  await writeFile(out+"/petstore.json",JSON.stringify({metrics,settings:suite.generation.configuration,
+    operations:suite.generation.selected,spec:suite.generation.sourceDigest,policy:facets.expectations},null,2));
+  await choose("source","policy");await go("inspect");assert.match(await by("modal").innerText(),/policy r1/);
+  await proof("05-policy-case");await go("close");await go("clear");await save();
+  await go("approval");await proof("06-approval");await go("approve");
+  assert.equal(await p.locator('[data-do="start"]').count(),0);
+  assert.deepEqual(await store.listAudits(),[]);assert.deepEqual(await store.listRuns(),[]);
+  const [petPin]=await store.listApprovals();
+  assert.equal((await store.approval(petPin)).testIds.length,metrics.eligible);
+  await go("home");await go("newSuite");await by("newName").fill("Inherited warehouse");await go("warehouse");
+  const warehouse=(await store.list()).find(x=>x.id!==pet).id;
+  assert.match(await by("policySummary").innerText(),/Application policy · r1/);
+  await proof("07-inherited");await go("generate");await wait("#cases tbody");
+  const warehouseRecord=await store.open(warehouse),batch=warehouseRecord.workspace.suites[0];
+  assert.deepEqual(batch.generation.expectations.policy,defaults);assert.equal(batch.tests.length,1000);
+  assert.equal(batch.tests.filter(t=>t.chain[0].assertions[0]?.origin==="policy").length,544);
+  await save();await go("approval");await go("approve");await wait("#allow");
+  assert.deepEqual(await store.listAudits(),[]);assert.deepEqual(await store.listRuns(),[]);
+  const recorded=[];
+  for(const mode of ["clean","defects"]){
+    if(recorded.length) await go("repeat");
+    await choose("mode",mode);await by("allow").check();await by("post").check();await go("start");
+    await p.locator("#results tbody").waitFor({timeout:40000});
+    const entry=(await store.executionHistory()).items[0],history=await store.history(entry.id);
+    assert.equal(history.run.results.length,1000);
+    assert.deepEqual(history.workspace.suites[0].generation.expectations.policy,defaults);
+    const verdicts=Object.fromEntries(Object.entries(Object.groupBy(history.run.results,r=>r.outcome)).map(([k,v])=>[k,v.length]));
+    if(mode==="clean") assert.deepEqual(verdicts,{passed:1000});
+    else assert.equal((verdicts.passed??0)+(verdicts["assertion-failed"]??0),1000);
+    recorded.push(entry.id);
+    await proof("08-"+mode,{id:entry.id,verdicts});
+  }
+  const immutable=await store.history(recorded[0]);
+  const download=p.waitForEvent("download");await go("export");
+  const file=await download;await file.saveAs(out+"/policy-export.json");
+  const exported=JSON.parse(await readFile(out+"/policy-export.json","utf8"));
+  assert.deepEqual(exported.summary.expectations.policy,defaults);assert.equal(exported.policies.length,1000);
+  assert.ok(exported.policies.some(t=>t.rule.source==="application" && t.assertions.some(a=>a.kind==="status-set")));
+  assert.ok(exported.summary.deviations.low>0);
+  await stop();await launch();await p.reload();await landing();await pick(warehouse);
+  assert.deepEqual(await store.applicationPolicy(),defaults);
+  await proof("09-after-restart");
+  await go("policies");await choose("policyMode","suite");await choose("policy-invalid","manual");
+  await proof("10-suite-override");await go("savePolicy");
+  await by("limit").fill("100");await go("generate");await wait("#cases tbody");
+  const current=(await store.open(warehouse)).workspace;
+  assert.equal(current.suites[1].generation.expectations.policy.scope,"suite");
+  assert.ok(current.suites[1].generation.review>0);assert.deepEqual(current.suites[0],batch);
+  await save();await proof("11-manual-suite");await go("open");
+  await go("policies");await choose("policyMode","operation");await choose("operationKey","POST /shipments");
+  await choose("policy-invalid","422");await proof("12-operation");await go("savePolicy");
+  await go("generate");await wait("#cases tbody");
+  const revised=(await store.open(warehouse)).workspace.suites.at(-1);
+  const overridden=revised.tests.filter(t=>t.generated.rule.source==="operation");
+  assert.ok(overridden.length>0 && overridden.every(t=>t.generated.operation.path==="/shipments" &&
+    t.chain[0].assertions[0].check.expected===422));
+  await save();await go("home");await pick(pet);await go("policies");
+  await choose("policy-invalid","400");await go("savePolicy");
+  assert.equal((await store.applicationPolicy()).revision,2);await proof("13-application-r2");
+  assert.deepEqual(await store.open(pet),first);
+  await go("generate");await wait("#cases tbody");await save();
+  const regenerated=await store.open(pet);
+  assert.deepEqual(regenerated.workspace.suites[0],suite);
+  assert.equal(regenerated.workspace.suites[1].generation.expectations.policy.revision,2);
+  const retained=await store.approved(petPin);
+  assert.deepEqual(retained.workspace,first.workspace);
+  await go("home");await pick(warehouse);
+  assert.match(await by("policySummary").innerText(),/Suite policy/);
+  await go("suiteHistory");await go("results");await wait("#results tbody");
+  assert.match(await text(),/Application policy · r1/);
+  assert.deepEqual(await store.history(recorded[0]),immutable);
+  const reopened=await store.history(recorded[1]);
+  assert.deepEqual(JSON.parse(executionReport(reopened).exportResults()),exported);
+  await proof("14-historical-r1",{retainedApproval:petPin,oldApplicationRevision:1,currentApplicationRevision:2});
+  assert.equal((await store.listRuns()).length,2);
+}

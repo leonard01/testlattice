@@ -2,7 +2,7 @@ name: Development
 
 on:
   push:
-    branches: [release/v0.4.0]
+    branches: [release/v0.4.0, release/v0.5.0]
   workflow_dispatch:
 
 permissions:
@@ -14,13 +14,14 @@ concurrency:
 
 jobs:
   development:
-    if: github.repository == 'leonard01/testlattice' && github.ref == 'refs/heads/release/v0.4.0'
+    if: github.repository == 'leonard01/testlattice' && (github.ref == 'refs/heads/release/v0.4.0' || github.ref == 'refs/heads/release/v0.5.0')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: ${{ contains(github.event.head_commit.message, '[assessment]') && 12 || 1 }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -30,10 +31,83 @@ jobs:
       - name: Identify the release candidate and mandatory inventory
         if: contains(github.event.head_commit.message, '[test:graphical]')
         run: QA_PROFILE=performance node scripts/qa-readiness.mjs --pin-only
+      - name: Suite persistence, review and execution boundaries
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')
+        run: node --test tests/unit/api-{import,storage,suite,scoped-review,execution,safeguards,public,expectations,assertions,report}.test.mjs
       - run: npm run test:unit
+        if: ${{ !(github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')) }}
+        env:
+          API_FIXTURE_EVIDENCE: ${{ github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]') && 'true' || 'false' }}
+      - name: Preserve synthetic API execution evidence
+        if: always() && github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: warehouse-${{ github.sha }}
+          path: qa-audit/warehouse/*.json
+          if-no-files-found: error
+          retention-days: 14
       - run: npx --no-install playwright install --with-deps chromium
+      - name: Compare application navigation in both themes
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]')
+        run: node scripts/check-api-shell.mjs
+      - name: Walk the controlled API workspace
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]')
+        env:
+          API_WAREHOUSE_VIDEO: ${{ contains(github.event.head_commit.message, '[warehouse-video]') && '1' || '0' }}
+        run: node scripts/demo-api-workspace.mjs
+      - name: Verify API decisions, consent, dependencies and recovery
+        if: always() && github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]') && hashFiles('dist/review-server.js') != ''
+        run: node scripts/check-api-review.mjs
+      - name: Media and confidential evidence on controlled fixtures
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[assessment]')
+        run: node --test tests/unit/api-assessment.test.mjs
+      - name: Pinned documents, offline suite comparison and synthetic response probes
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[assessment]')
+        run: |
+          mkdir -p qa-audit/assessed
+          git archive 51dd01981a2a674af01136d66e9380217646fa08 src demo package.json tsconfig.json tsconfig.build.json | tar -x -C qa-audit/assessed
+          node node_modules/typescript/bin/tsc -p qa-audit/assessed/tsconfig.build.json
+          node scripts/check-api-assessment.mjs
+      - name: Shared shell and offline import smoke
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')
+        run: node scripts/check-api-shell.mjs
+      - name: Import official examples and rehearse plans without dispatch
+        if: github.ref == 'refs/heads/release/v0.5.0' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[example-docs]') && contains(github.event.head_commit.message, '[suite-review]')
+        run: node scripts/check-api-suites.mjs --documents-only
+      - name: Policy configuration, inheritance and immutable reports
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')
+        run: node scripts/check-api-suites.mjs --policies
+      - name: Named suites and scoped decisions
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')
+        run: node scripts/check-api-suites.mjs
+      - name: Generated label, protection and representation checks
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[quality-checks]')
+        run: node --test tests/unit/api-{quality,generation}.test.mjs
+      - name: Controlled warehouse comparison
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[quality-checks]')
+        run: node scripts/demo-api-workspace.mjs
       - name: Six core smoke cases
         run: node scripts/qa-smoke.mjs
+      - name: Bounded provider acceptance with separate simulated POST consent
+        if: github.ref == 'refs/heads/release/v0.5.0' && github.event_name == 'push' && github.run_attempt == 1 && github.event.before == '2e1ba2dfc65b81081cb9dfae6873543abe97f4df' && contains(github.event.head_commit.message, '[nine-example-requests]') && contains(github.event.head_commit.message, '[suite-review]')
+        env:
+          TESTLATTICE_PETSTORE_READ: '1'
+          TESTLATTICE_FAKEREST: '1'
+          TESTLATTICE_DUMMYJSON: '1'
+          TESTLATTICE_HTTPBIN: '1'
+          TESTLATTICE_EXPAND: '1'
+        run: node scripts/check-api-suites.mjs --authorise-five-public-reads --authorise-four-simulated-posts
+      - name: Save API browser evidence
+        if: always() && github.ref == 'refs/heads/release/v0.5.0' && (contains(github.event.head_commit.message, '[test:api-storage]') || contains(github.event.head_commit.message, '[suite-review]'))
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-${{ github.sha }}
+          path: qa-audit/api-workspace/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Existing editor and persistence compatibility
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[test:api-storage]')
+        run: node scripts/run-regression.mjs --profile=ci tests/visual-persistence.spec.ts tests/editor-switch.spec.ts tests/review-api-boundaries.spec.ts tests/verification-api.spec.ts
       - name: Graphical authoring and suite acceptance
         if: contains(github.event.head_commit.message, '[test:graphical]')
         env:

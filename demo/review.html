@@ -30,7 +30,7 @@
       }, { once: true });
     })();
   </script>
-  <style>
+  <style>/* application styles */
       .transition-dialog { width:min(48rem,94vw); max-height:90vh; overflow:auto; overflow-wrap:anywhere; }
       .transition-dialog input[type=url] { width:100%; min-width:0; }
       .transition-dialog .actions { position:sticky; bottom:0; padding:.65rem; background:Canvas; color:CanvasText; }
@@ -894,7 +894,6 @@
     .workspace-help > summary { cursor:pointer; width:fit-content; color:var(--ui-link); font-weight:600; }
     #element-review-layout:not([data-group-mode]) .discovery-scan-tools { display:none; }
     .discovery-scan-tools { grid-column:1/-1; margin:0; }
-    .workspace:has(main[data-workspace=discovery] #element-discovery:not([hidden])) { padding:10px 14px; }
     .workspace:has(main[data-workspace=discovery] #element-discovery:not([hidden])) #workspace-suite-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:6px; }
     #discovery-flow-panel:has(#element-discovery:not([hidden])) { padding:12px; }
     #discovery-flow-panel:has(#element-discovery:not([hidden])) > h2 { display:inline-block; margin:0 16px 0 0; }
@@ -994,7 +993,6 @@
     main:not([data-workspace="draft"]) :is(#draft-approval-help,#draft-review-intro) { display:none; }
     /* Discovery inventory uses the full review pane; the explorer and the table scroll independently. */
     @media (min-width:961px) {
-      .app-shell:has(main[data-workspace="discovery"] #element-discovery:not([hidden])):has(> .app-nav:not([hidden])) { grid-template-columns:9rem minmax(0,1fr); }
       #element-review-layout[data-group-mode]:not([data-explorer-collapsed]) { grid-template-columns:clamp(12rem,15vw,16rem) minmax(0,1fr); }
     }
     #discovery-flow-panel:has(#element-discovery:not([hidden])) { background:transparent; border:0; padding:0; box-shadow:none; }
@@ -1080,9 +1078,10 @@
       #element-discovery .inventory-tools .discovery-found-actions { margin-left:0; }
       #element-page-review #element-scan-summary { width:100%; margin-left:0; }
     }
-  </style>
+  /* end application styles */</style>
 </head>
 <body>
+  <!-- application shell -->
   <header>
     <div class="app-header">
       <div class="brand">
@@ -1118,6 +1117,7 @@
         <h2 id="help-title">Using TestLattice</h2>
         <button type="button" id="help-close" class="secondary help-close" aria-label="Close help">Close</button>
       </div>
+      <p>TestLattice v0.5.0</p>
       <aside class="help-setup" aria-labelledby="help-setup-title">
         <h3 id="help-setup-title">First-time setup: GroqCloud API key</h3>
         <p><strong>Required for AI generation.</strong> In the project root (the folder containing <code>package.json</code>), copy the tracked template <code>.env.example</code> to a new local file named <code>.env</code>:</p>
@@ -1161,12 +1161,14 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <button type="button" id="nav-new" data-view="instructions" aria-current="page">New Test</button>
       <button type="button" id="nav-run" data-view="run">Run Tests</button>
       <button type="button" id="nav-existing" data-view="existing">Test Management</button>
+      <button type="button" id="nav-api" onclick="location.assign('/api-testing')">API Testing</button>
       <div class="report-nav-label" id="reports-nav-heading">Reports</div>
       <div role="group" aria-labelledby="reports-nav-heading" class="report-nav">
         <button type="button" id="nav-diagnostics" data-view="diagnostics">Test Execution History</button>
         <button type="button" id="nav-ai-usage" data-view="ai-usage">AI Usage Analytics</button>
       </div>
     </nav>
+    <!-- end application shell -->
     <div class="workspace">
       <nav id="test-workflow" class="workflow-nav" aria-label="Test workflow">
         <button type="button" id="stage-instructions" data-view="instructions" aria-current="step" aria-label="1. Instructions"><span class="workflow-stage-number" aria-hidden="true">1</span><span>Instructions</span></button><span class="workflow-connector" aria-hidden="true"></span>
@@ -13704,7 +13706,8 @@ const elementImageDialog = $("element-image-preview");
       };
       window.addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue="";}});
     })();
-    showWorkspace("instructions");
+    const moduleEntry = new URLSearchParams(location.search).get("module");
+    showWorkspace(["run","existing","discovery","diagnostics","ai-usage"].includes(moduleEntry) ? moduleEntry : "instructions");
   /* group-flow-script */
 </script>
 <script type="module">/* visual-module */</script>

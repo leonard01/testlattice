@@ -1,6 +1,33 @@
 # Changelog
 
-TestLattice is a pre-1.0 browser testing prototype. See the [public roadmap](ROADMAP.md) for future work.
+TestLattice is a pre-1.0 browser and API testing prototype. See the [public roadmap](ROADMAP.md) for future work.
+
+## [0.5.0] — Deterministic API Testing POC
+
+### Highlights
+
+- Save and reopen named suites. Configure application, suite and operation policies, preview grouped changes and keep material review blockers visible.
+- Choose a generation seed and budget up to 5,000. Review coverage and omissions separately. Five external specifications yielded 5,000 designs with 3,841 eligible for approval. Six separately authorised GETs passed their checks.
+- Repeat one approved warehouse suite against normal and synthetic defect behaviour. All 1,000 cases passed the baseline. The changed fixture produced 847 passes and 153 failing cases.
+- Protect sensitive response evidence in history and exports. Check the selected media type and report when body contents remain unverified.
+- [Release notes and both annotated demonstrations](docs/releases/v0.5.0.md)
+
+### Review and execution safeguards
+
+- Block observations and execution for operation-bound requests with unavailable required access or omitted protected parameters. Keep unsupported response formats and unresolved references visible. An omitted optional input no longer inherits the constraints of an absent value.
+
+- Separate declarations of security schemes from operation requirements. Retain supported documented checks, group outstanding decisions and require confirmation of unknown resource preconditions. Existing drafts and approvals stay on their original revisions.
+- Honour History clicks during result filtering. Keep capture-bound GET copies inside the approved dependency and show the ordinary saved request once in the picker.
+- See the [release notes and limitations](docs/releases/v0.5.0.md) and [offline acceptance checklist](docs/manual-testing/api-final.md).
+
+### API workspace
+
+- Import OpenAPI or Swagger, generate bounded deterministic suites, review assertions and explicitly approve and execute a selection.
+- Compare contract warnings with actual verdicts. Review bulk decisions, edit individual cases, inspect historical results and author a local POST followed by a captured GET.
+- Use fresh observation consent, dismiss expired previews and recover from denied or unpublished attempts. Public execution remains disabled by default.
+- Keep the common sidebar, logo and appearance controls when opening API Testing. Read about current limits and future proposals from the landing page.
+- Import an original Petstore snapshot or use listed live specifications. Inspect provenance and versioned JSON schemas. Generate fixed int32 boundary cases where explicit bounds are absent.
+- With explicit consent, read a Petstore order or demonstrate bounded Authors reads and a simulated echo on Fake REST API. Scale tests stay on the controlled warehouse.
 
 ## [0.4.0] — Graphical test authoring and execution
 

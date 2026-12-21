@@ -1,9 +1,9 @@
 {
   "name": "ai-ui-testing-agent",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
-  "description": "AI-native UI test automation with human/AI browser collaboration (early-stage scaffold)",
+  "description": "Deterministic browser testing and experimental contract-based API testing with restricted execution",
   "engines": {
     "node": ">=22"
   },
@@ -37,8 +37,11 @@
   },
   "dependencies": {
     "gpt-tokenizer": "3.4.0",
+    "ipaddr.js": "2.5.0",
     "playwright": "1.65.1",
     "pngjs": "7.0.0",
+    "re2js": "1.3.3",
+    "yaml": "2.9.1",
     "zod": "3.25.76"
   }
 }

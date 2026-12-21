@@ -1,0 +1,54 @@
+openapi: 3.0.3
+info: {title: Fixture stock, version: '1.0'}
+servers:
+  - url: https://stock.example.invalid
+paths:
+  /items:
+    post:
+      operationId: createItem
+      parameters:
+        - {name: source, in: query, required: true, schema: {type: string, enum: [test, demo]}}
+        - {name: X-Client, in: header, schema: {type: string, minLength: 2, maxLength: 8}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Input'}
+      responses:
+        '201': {$ref: '#/components/responses/Found'}
+        '400': {description: Bad input}
+  /items/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: integer, format: int32, minimum: 1}
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/Found'}
+        '404': {description: Missing}
+    delete:
+      responses:
+        '204': {description: Unsupported}
+components:
+  schemas:
+    Input:
+      type: object
+      required: [name, quantity]
+      properties:
+        name: {type: string, minLength: 2, maxLength: 12, pattern: '^[a-z]+$'}
+        quantity: {type: integer, minimum: 2, maximum: 9}
+        colour: {type: string, enum: [green, blue]}
+    Item:
+      type: object
+      required: [id, name, quantity]
+      properties:
+        id: {type: integer, minimum: 1}
+        name: {type: string, pattern: '^[a-z]+$'}
+        quantity: {type: integer, minimum: 2, maximum: 9}
+  responses:
+    Found:
+      description: Stored item
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Item'}
