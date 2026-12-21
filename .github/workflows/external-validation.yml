@@ -1,0 +1,60 @@
+name: External validation
+on:
+  push:
+    branches: [qa/v050-quality-51dd019]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'leonard01/testlattice' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify product and dependency tree against 51dd019
+        run: |
+          test "$(git rev-parse HEAD^)" = "51dd01981a2a674af01136d66e9380217646fa08"
+          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/external-validation.yml' ':!scripts/qa-*-430.mjs'
+          git log -1 --format='%H %s'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Read four pinned documents and the exact reviewed Petstore snapshot
+        run: node scripts/qa-validation-430.mjs --documents
+      - name: Full catalogue design and isolation with all provider grants off
+        if: always() && hashFiles('validation/receipts.json') != ''
+        run: node scripts/qa-generate-430.mjs
+      - name: Focused quality, generation, storage, review and execution
+        if: always() && hashFiles('dist/review-server.js') != ''
+        run: node --test tests/unit/api-{quality,generation,import,storage,suite,scoped-review,execution,safeguards,public,expectations,assertions,report}.test.mjs
+      - name: Shared shell
+        if: always() && hashFiles('dist/review-server.js') != ''
+        run: node scripts/check-api-shell.mjs
+      - name: Suite and review browser checks
+        if: always() && hashFiles('dist/review-server.js') != ''
+        run: |
+          node scripts/check-api-suites.mjs --policies
+          node scripts/check-api-suites.mjs
+      - name: Core browser smoke
+        if: always() && hashFiles('dist/review-server.js') != ''
+        run: node scripts/qa-smoke.mjs
+      - name: Local warehouse benchmark
+        if: always() && hashFiles('dist/review-server.js') != ''
+        run: node scripts/demo-api-workspace.mjs
+      - name: Retain validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-${{ github.sha }}
+          path: |
+            validation/
+            qa-audit/api-workspace/
+          if-no-files-found: error
+          retention-days: 14
