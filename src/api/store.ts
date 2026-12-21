@@ -249,7 +249,7 @@ export function createApiStore(root: string) {
       if (!spec || prior.some(s => s.id === spec.id) || sourceDigest(bytes) !== spec.digest ||
           !bytes.length || bytes.length > 1048576) throw invalid();
       const text = bytes.toString("utf8");
-      const sensitive = spec.catalogue?.operations.some(op=>op.review?.omissions?.length) || sensitiveKey(text) || /examples?["']?\s*:|\\u[0-9a-f]{4}|\b(basic|bearer)\s+|https?:\/\/[^/\s]*@/i.test(text);
+      const sensitive = spec.catalogue?.operations.some(op=>op.review?.omissions?.length || op.review?.privateResponse?.length) || sensitiveKey(text) || /examples?["']?\s*:|\\u[0-9a-f]{4}|\b(basic|bearer)\s+|https?:\/\/[^/\s]*@/i.test(text);
       const used = prior.reduce((n,s) => n+(s.retention?.state === "retained" ? s.retention.bytes : 0),0);
       const state = sensitive ? "sensitive" : used+bytes.length > 8*1024*1024 ? "quota" : "retained";
       spec.retention = {state,format:text.trimStart().startsWith("{") ? "json" : "yaml",

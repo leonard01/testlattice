@@ -79,6 +79,24 @@ function extract(root:Dict):Catalogue {
   const keywords = new Set(["type","enum","nullable","format","multipleOf","minimum","maximum","exclusiveMinimum",
     "exclusiveMaximum","minLength","maxLength","pattern","minItems","maxItems","additionalProperties"]);
   type Evidence=NonNullable<Operation["review"]>;
+  const securityFields=new Set<string>();
+  for(const [,raw] of entries(v2?root.securityDefinitions:map(root.components??{}).securitySchemes)){
+    const scheme=resolve(raw,"security definition");
+    if(scheme?.type==="apiKey" && typeof scheme.name==="string")
+      securityFields.add(scheme.in+":"+scheme.name.toLowerCase());
+  }
+  function protection(name:string,s?:Dict,parameter?:Dict,depth=0):string|undefined {
+    if(sensitiveKey(name)) return "name";
+    if(parameter && securityFields.has(parameter.in+":"+name.toLowerCase())) return "security scheme";
+    if(s?.format==="password" || s?.["x-sensitive"]===true || parameter?.["x-sensitive"]===true) return "annotation";
+    const words=[parameter?.description,s?.description,s?.title].filter(x=>typeof x==="string").join(" ");
+    if(/\b(?:secret|password|passphrase|credentials?|api[- ]?key|private key|access token|refresh token|auth(?:entication)? token|otpauth)\b/i.test(words))
+      return "documentation";
+    if(s?.writeOnly===true || /\b(?:sensitive|confidential|authentication key|auth key|possibly private)\b/i.test(words))
+      return "uncertain";
+    if (s?.items && depth<16) return protection("",resolve(s.items,"array item"),undefined,depth+1);
+  }
+  let privateResponse:Set<string>;
   // null is an array item, not a literal property name. Never copy a protected
   // property's values, annotations or validation literals into the catalogue.
   function schema(input:unknown, at:string, depth=0, body?:Evidence, path:(string|null)[]=[]):Shape {
@@ -87,6 +105,12 @@ function extract(root:Dict):Catalogue {
     const data = resolve(input,at);
     if (!data) return {unsupported:["unresolved reference"]};
     const result:Shape = {};
+    const rootReason=path.length===0 && body && protection("",data);
+    if(rootReason){
+      body.protectedInput=true;
+      (body.omissions??=[]).push({path:[],type:typeof data.type==="string"?data.type:"unknown",required:true,source:rootReason});
+      return {unsupported:["sensitive property"]};
+    }
     const unsupported = (key:string) => {
       (result.unsupported ??= []).push(key);
       warn(at+" · unsupported "+key);
@@ -99,19 +123,23 @@ function extract(root:Dict):Catalogue {
       if (key === "properties") {
         result.properties = {};
         for (const [k,s] of entries(value)) {
-          if (sensitiveKey(k)) {
-            if (!body) { unsupported("sensitive property"); continue; }
-            const raw=resolve(s,at);
+          const raw=resolve(s,at);
+          const reason=protection(k,raw);
+          if (reason) {
+            if (!body) {
+              if(reason!=="name") privateResponse.add(k);
+              unsupported("sensitive property"); continue;
+            }
             const type=typeof raw?.type==="string" && /^(string|integer|number|object|array|boolean|null)$/.test(raw.type)?raw.type:"unknown";
             const required=array(data.required).includes(k);
-            (body.omissions??=[]).push({path:[...path,k],type,required});
-            if(required || !raw) body.protectedInput=true;
+            (body.omissions??=[]).push({path:[...path,k],type,required,...(reason!=="name"?{source:reason}:{})});
+            if(required || !raw || reason==="uncertain") body.protectedInput=true;
             // Retain the marker for legacy generation and value probing only.
             (result.unsupported??=[]).push("sensitive property");
             warn(at+"/"+k+" · protected "+(required?"required":"optional")+" property excluded from field and constraint coverage");
             continue;
           }
-          result.properties[k] = schema(s,at+"/"+k,depth+1,body,[...path,k]);
+          result.properties[k] = raw ? schema(raw,at+"/"+k,depth+1,body,[...path,k]) : {unsupported:["unresolved reference"]};
         }
       } else if (key === "items") result.items = schema(value,at+"/items",depth+1,body,[...path,null]);
       else if (key === "required") {
@@ -179,6 +207,7 @@ function extract(root:Dict):Catalogue {
       }
       if (operations.length >= 1000) fail("Operation limit exceeded.");
       const op = map(definition), method = key.toUpperCase(), label = method+" "+path;
+      privateResponse=new Set();
       const supported = method === "GET" || method === "POST";
       if (!supported) warn(label+" · unsupported method");
       const out:Operation = {key:label,method,path,supported,selected:supported,parameters:[],responses:{}};
@@ -194,6 +223,7 @@ function extract(root:Dict):Catalogue {
             (!v2 && feature === "requestBody")) continue;
         if (op[feature] !== undefined) warn(label+" · review "+feature+" separately");
       }
+      const conditions=new Map<string,NonNullable<Operation["responses"][string]["condition"]>>();
       const declared = new Set<string>();
       const inherited = array(item.parameters);
       let unresolved = false;
@@ -212,7 +242,31 @@ function extract(root:Dict):Catalogue {
         if (location !== "query" && location !== "path" && location !== "header") {
           warn(label+" · unsupported parameter location "+location); inputIssue("unsupported "+location+" parameter"); continue;
         }
-        if (sensitiveKey(name)) { unresolved = true; evidence.protectedInput=true; warn(label+" · protected parameter requires manual review"); continue; }
+        const raw=v2?p:p.schema===undefined?undefined:resolve(p.schema,label+" "+name);
+        conditions.delete(identity);
+        if((location==="query"||location==="header")&&!p.required){
+          // A deliberately narrow grammar. Never infer a mapping from the URL or a live result.
+          const description=String(p.description??raw?.description??"");
+          const absent=/(?:^|[.!?]\s+)(?:when|if) omitted,? (?:it )?returns (?:an? |the )?(HTML|JSON)(?: tool)?(?: page| response)?[.!]?$/i.exec(description.trim());
+          const present=/^(?:when|if) (?:present|provided),? (?:it )?returns (?:an? |the )?(HTML|JSON)(?: page| response)?\.\s+/i.exec(description);
+          const media=(s:string)=>s.toUpperCase()==="JSON"?"application/json":"text/html";
+          if(absent) conditions.set(identity,{name,in:location,absent:media(absent[1]),
+            ...(present?{present:media(present[1])}:{})});
+        }
+        const reason=protection(name,raw,p);
+        if(reason){
+          out.parameters=out.parameters.filter(x=>x.in!==location||x.name!==name);
+          const required=p.required===true||location==="path";
+          const block=required||!raw||reason==="uncertain"||reason==="name"||reason==="security scheme";
+          if(block){ unresolved=true; evidence.protectedInput=true; }
+          (evidence.omissions??=[]).push({location,path:[name],required,source:reason,
+            type:typeof raw?.type==="string"?raw.type:"unknown"});
+          warn(label+" · protected parameter "+(block?"requires manual review":"omitted from coverage"));
+          continue;
+        }
+        if(evidence.omissions?.some(o=>o.location===location&&o.path[0]===name)){
+          evidence.protectedInput=true;continue;
+        }
         if (location === "path" && !path.includes("{"+name+"}")) fail("Unexpected path parameter. Check the template.");
         if (location === "path" && p.required !== true) fail("Path parameters must be required.");
         const {name:_n,in:_i,required:_r,description:_d,...rest} = p;
@@ -269,11 +323,21 @@ function extract(root:Dict):Catalogue {
         if (definition?.headers || definition?.links) warn(at+" · response headers or links require review");
         out.responses[code] = body ? {schema:body} : !definition ? {limitation:"unresolved response reference"} :
           definition.content && entries(definition.content).length ? {limitation:"no supported JSON response media"} : {};
+        const responseModel=out.responses[code];
+        const declaredMedia=v2?array(op.produces??root.produces).map(string):Object.keys(map(definition?.content??{}));
+        const media=[...new Set(declaredMedia.map(x=>x.split(";")[0].trim().toLowerCase()))];
+        if(media.length && !["204","205","304"].includes(code)){
+          responseModel.media=media;
+          if(media.includes("text/html") && media.includes("application/json") && conditions.size===1)
+            responseModel.condition=[...conditions.values()][0];
+          if(media.length>1) responseModel.limitation="Multiple documented media. Only the applicable supported representation can be checked.";
+        }
       }
       if (!Object.keys(out.responses).length) fail("An operation needs documented responses.");
       if (method==="GET" && out.responses["404"]) evidence.resourceFields=out.parameters.filter(p=>p.in==="path").map(p=>p.name);
       // Keep unflagged catalogues byte-compatible when no warning needs disambiguation.
-      if (evidence.omissions || security!==undefined || root.securityDefinitions || map(root.components ?? {}).securitySchemes ||
+      if(privateResponse.size) evidence.privateResponse=[...privateResponse];
+      if (evidence.privateResponse || evidence.omissions || security!==undefined || root.securityDefinitions || map(root.components ?? {}).securitySchemes ||
           evidence.resourceFields.length || evidence.protectedInput || evidence.inputIssues.length ||
           [...warnings].some(w=>w.startsWith(label+" ·"))) out.review=evidence;
       operations.push(out);

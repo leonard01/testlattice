@@ -97,7 +97,8 @@ export function generationCoverage(spec:SpecificationRevision,suite:ApiSuite,req
       const request = byId.get(test.chain[0].requestId);
       if (!request) throw new Error("Missing generated request.");
       const tags = test.generated!.variations;
-      if (tags.some(t => t.technique === "happy-variance" || t.technique === "happy")) positives.push(request);
+      if (test.generated?.inputClass!=="unverified" &&
+          tags.some(t => t.technique === "happy-variance" || t.technique === "happy")) positives.push(request);
       for (const tag of tags) {
         strategies.add(key+" "+tag.technique);
         const f = tag.field && byLabel.get(tag.field);

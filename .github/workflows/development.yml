@@ -69,6 +69,12 @@ jobs:
       - name: Named suites and scoped decisions
         if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[suite-review]')
         run: node scripts/check-api-suites.mjs
+      - name: Generated label, protection and representation checks
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[quality-checks]')
+        run: node --test tests/unit/api-{quality,generation}.test.mjs
+      - name: Controlled warehouse comparison
+        if: github.ref == 'refs/heads/release/v0.5.0' && contains(github.event.head_commit.message, '[quality-checks]')
+        run: node scripts/demo-api-workspace.mjs
       - name: Six core smoke cases
         run: node scripts/qa-smoke.mjs
       - name: Bounded provider acceptance with separate simulated POST consent

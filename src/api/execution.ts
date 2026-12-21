@@ -7,6 +7,7 @@ import {safetyFault,type Audit,type Fault,type Note} from "./policy.js";
 import {authorisePlan, publicLimit, settingsFor, DispatchError, type Fixture, type Permit, type ResolveBasic} from "./transport.js";
 import {checkShape,decode, evaluate, fieldAt, safeResponse, suggestions, valueType} from "./assertions.js";
 import {protect,privateField} from "./redaction.js";
+import {protectedFields} from "./contracts.js";
 
 type Store = ReturnType<typeof createApiStore>;
 type Options = {signal?:AbortSignal; basic?:ResolveBasic; stopOnFailure?:boolean};
@@ -22,10 +23,8 @@ export interface Progress {
 
 // Applies to manual observations and saved plans as well as generated tests.
 export function restrictedOperation(workspace:ApiWorkspace,request:ApiRequest) {
-  if (!request.operation) return false;
-  const {specificationId,key}=request.operation;
-  const gate=workspace.specifications.find(s=>s.id===specificationId)?.catalogue?.operations.find(o=>o.key===key)?.review;
-  return gate?.access==="required" || !!gate?.protectedInput;
+  const {gate,supplied}=protectedFields(workspace,request);
+  return supplied || gate?.access==="required" || !!gate?.protectedInput;
 }
 
 function requestFor(workspace:ApiWorkspace,id:string) {
@@ -99,7 +98,8 @@ async function prepare(store:Store,fixture:Fixture,workspace:ApiWorkspace,revisi
       bodyBytes:Buffer.byteLength(r.malformedJson ?? JSON.stringify(r.body) ?? ""),
     }));
     const send = authorisePlan(fixture,workspace.baseUrl,requests,plan ? {...permit,count:requests.length} : permit,note);
-    return {audit,requests,send,finish,errorOutcome,extra:settings.sensitive};
+    const extra=[...new Set([...settings.sensitive,...requests.flatMap(r=>protectedFields(workspace,r).fields)])];
+    return {audit,requests,send,finish,errorOutcome,extra};
   } catch (error) {
     note("denied",{code:error instanceof DispatchError ? error.code : "scope"});
     await finish("safety-blocked");

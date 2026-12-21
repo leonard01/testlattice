@@ -91,16 +91,17 @@ export function describe(op:Operation,specificationId:string) {
     base.parameters.push({in:p.in,name:p.name,value});
     add({label:p.in+"/"+p.name,location:p.in,name:p.name,trail:[],required:p.required,schema:p.schema,base:value});
   }
-  if (op.body && op.method === "POST") {
+  if (op.body && op.method === "POST" && !op.review?.omissions?.some(o=>!o.path.length)) {
     let schema=op.body.schema;
     if(op.review?.protectedInput && op.review.omissions?.length){
       // A blocked design still needs a representative. Keep the imported
       // required lists intact and never supply a protected value.
       schema=structuredClone(schema);
-      function skeleton(s:Shape){
-        if(s.required) s.required=s.required.filter(k=>!sensitiveKey(k));
-        if(s.items) skeleton(s.items);
-        Object.values(s.properties??{}).forEach(skeleton);
+      const removed=new Set(op.review.omissions.filter(o=>!o.location).map(o=>JSON.stringify(o.path)));
+      function skeleton(s:Shape,path:(string|null)[]=[]){
+        if(s.required) s.required=s.required.filter(k=>!sensitiveKey(k)&&!removed.has(JSON.stringify([...path,k])));
+        if(s.items) skeleton(s.items,[...path,null]);
+        for(const [key,child] of Object.entries(s.properties??{})) skeleton(child,[...path,key]);
       }
       skeleton(schema);
     }

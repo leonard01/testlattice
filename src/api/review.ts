@@ -1,5 +1,6 @@
 import type {ApiWorkspace, ApiTest, ApiRequest, ApiRun} from "./contracts.js";
-import {policyVersion} from "./generation/expectations.js";
+import {policyVersion,mediaVersion} from "./generation/expectations.js";
+import {ambiguous} from "./representation.js";
 import {generatorVersion,int32Version,scopedVersion} from "./generation/config.js";
 import {describe} from "./generation/values.js";
 import type {Operation} from "./spec-model.js";
@@ -62,7 +63,7 @@ export function severity(codes:string[],scenario:Scenario,method:string,value:nu
 // where the first rationale masked an additional reason. Never rewrite stored snapshots.
 export function reviewer(w:ApiWorkspace) {
   const requests=new Map(w.requests.map(r=>[r.id,r]));
-  const models=new Map<string,{problems:(r:ApiRequest,policy:boolean)=>string[];gate:Operation["review"];responses:Map<string,string[]>;codes:string[];revision:number}>();
+  const models=new Map<string,{op:Operation;problems:(r:ApiRequest,policy:boolean)=>string[];gate:Operation["review"];responses:Map<string,string[]>;codes:string[];revision:number}>();
   function contract(r:ApiRequest) {
     if(!r.operation) return;
     const {specificationId,key}=r.operation;
@@ -82,7 +83,7 @@ export function reviewer(w:ApiWorkspace) {
         if(response.limitation) issues.push("HTTP "+code+" · "+response.limitation);
         if(issues.length) responses.set(code,issues);
       }
-      models.set(k,{codes,problems,gate:op.review,responses,revision:spec.revision});
+      models.set(k,{op,codes,problems,gate:op.review,responses,revision:spec.revision});
     }
     return models.get(k);
   }
@@ -102,7 +103,7 @@ export function reviewer(w:ApiWorkspace) {
     const applicable=rule && selectors.length?selectors.map(s=>[s,s[0]+"XX","default"].find(k=>codes.includes(k))):[...success,chosen];
     const responseIssues=[...new Set(applicable.flatMap(code=>code ? m?.responses.get(code)??[] : []))];
     const reasons:Reason[]=[];
-    const knownVersion=g && [generatorVersion,int32Version,scopedVersion,policyVersion].includes(g.generatorVersion);
+    const knownVersion=g && [generatorVersion,int32Version,scopedVersion,policyVersion,mediaVersion].includes(g.generatorVersion);
     const resource=!invalid && !!m?.gate?.resourceFields.length;
     if(g && (g.oracle || knownVersion || t.reviewRequired || step.assertions.some(a=>a.origin!=="documented"))) {
       if(!m || !g.rationale || !g.oracle || !knownVersion) reasons.push("unknown");
@@ -110,7 +111,8 @@ export function reviewer(w:ApiWorkspace) {
       if(m?.gate?.protectedInput) reasons.push("protected");
       if(resource && step.resourceConfirmation?.requestId!==req.id) reasons.push("resource");
       if(rule?.uncertain || inputs.length || g.rationale?.startsWith("Input constraints")) reasons.push("uncertain");
-      if(!rule?.partial && responseIssues.length || g.rationale?.startsWith("Documented response has unsupported")) reasons.push("schema");
+      if(!rule?.partial && responseIssues.length || g.rationale?.startsWith("Documented response has unsupported") ||
+          applicable.some(code=>code && m && ambiguous(m.op.responses[code],req))) reasons.push("schema");
       if(!selectors.length && invalid) reasons.push("invalid");
       if(!selectors.length && success.length!==1 && !invalid) reasons.push("ambiguous");
       if(!rule && !reasons.length && g.oracle==="review" && !resource && !invalid && success.length===1 &&
@@ -128,7 +130,8 @@ export function reviewer(w:ApiWorkspace) {
     for(const omitted of m?.gate?.omissions??[]) {
       const path=omitted.path.map(k=>k===null?"[]":"/"+k.replaceAll("~","~0").replaceAll("/","~1")).join("");
       notices.push({source:"Coverage",value:"omitted",level:"Medium",
-        reason:"Protected "+(omitted.required?"required":"optional")+" field body"+path+" omitted · field and constraints untested"});
+        reason:"Protected "+(omitted.required?"required":"optional")+" field "+(omitted.location??"body")+path+
+          " omitted · field and constraints untested"+(omitted.source?" · "+omitted.source:"")});
     }
     if(rule?.partial && responseIssues.length) notices.push({source:"Coverage",value:"partial",level:"Medium",
       reason:"Unsupported constraints skipped · "+responseIssues.join(", ")});

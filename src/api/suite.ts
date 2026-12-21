@@ -259,7 +259,7 @@ export async function openSuite(store:Store,apiId:string,suiteId:string) {
       if (!options.checks.length) throw new Error("Supply an explicit expectation.");
       const documented = step.assertions.filter(a => a.origin === "documented");
       const checks = structuredClone(options.checks);
-      if(checks.some(c=>c.kind==="status-set" || (c.kind==="schema" && c.byStatus)))
+      if(checks.some(c=>c.kind==="status-set" || ((c.kind==="schema"||c.kind==="representation") && c.byStatus)))
         throw new Error("Policy checks are available through generation only.");
       if (documented.length && checks.some(c => ["status","status-range","documented-status"].includes(c.kind)))
         throw new Error("Preserve the documented status.");

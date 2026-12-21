@@ -1,6 +1,7 @@
-import {resolveExpectation,policyVersion,incomplete} from "./expectations.js";
+import {resolveExpectation,policyVersion,mediaVersion,incomplete} from "./expectations.js";
+import {bodyCheck} from "../representation.js";
 export {incomplete} from "./expectations.js";
-import {policySnapshot,type PolicySnapshot,requestSchema,type ApiRequest,type ApiSuite,type ApiTest,type ApiAssertion,
+import {generatedLabel,policySnapshot,type PolicySnapshot,requestSchema,type ApiRequest,type ApiSuite,type ApiTest,type ApiAssertion,
   type GenerationConfiguration,type GenerationProvenance,type SpecificationRevision} from "../contracts.js";
 import type {Operation,Shape} from "../spec-model.js";
 import type {createApiStore} from "../store.js";
@@ -47,7 +48,7 @@ export function inputIssues(op:Operation,spec:SpecificationRevision,uncertain:bo
 
 // A list of possible error responses is not a mapping from a mutation to
 // one specific response. Leave those expectations for explicit review.
-export function oracle(op:Operation,specificationId:string,invalid:boolean,uncertain:boolean) {
+export function oracle(op:Operation,specificationId:string,invalid:boolean,uncertain:boolean,request?:ApiRequest) {
   const checks:Check[] = [];
   const success = Object.keys(op.responses).filter(code => code.startsWith("2"));
   if (invalid) return {checks,review:true,rationale:"Violates a request constraint. No documented mapping to a specific error response."};
@@ -58,7 +59,9 @@ export function oracle(op:Operation,specificationId:string,invalid:boolean,uncer
   checks.push(responseCode.endsWith("XX") ? {kind:"documented-status",...reference} :
     {kind:"status",op:"eq",expected:Number(responseCode)});
   const schema = op.responses[responseCode].schema;
-  if (schema) checks.push({kind:"schema",pointer:"",...reference});
+  const kind=bodyCheck(op.responses[responseCode],request);
+  if(kind==="schema") checks.push({kind,pointer:"",...reference});
+  if(kind==="representation") checks.push({kind,...reference});
   const gate=op.review;
   if (gate?.protectedInput || gate?.access==="required" || gate?.resourceFields.length)
     return {checks,review:true,rationale:"Documented success candidate. "+[
@@ -128,7 +131,9 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
   // A request that omits an optional unsupported field can now have a different oracle.
   const scoped=operations.some(op=>op.parameters.some(p=>!p.required && incomplete(p.schema)) ||
     (op.body && incomplete(op.body.schema)) || Object.values(op.responses).some(r=>r.limitation));
-  const generatorVersion = expectations?policyVersion:scoped ? scopedVersion : operations.some(op => int32Input(op.body?.schema) ||
+  const mediaAware=operations.some(op=>op.review?.omissions?.some(x=>x.source) ||
+    Object.values(op.responses).some(r=>r.media && (expectations || r.media.length!==1 || r.media[0]!=="application/json")));
+  const generatorVersion = mediaAware?mediaVersion:expectations?policyVersion:scoped ? scopedVersion : operations.some(op => int32Input(op.body?.schema) ||
     op.parameters.some(p=>int32Input(p.schema))) ? int32Version : originalVersion;
   const inputDigest = digest([generatorVersion,spec.id,spec.revision,spec.digest,operations,config,spec.catalogue.warnings,...(expectations?[expectations]:[])]);
   const issues = new Set<string>();
@@ -163,8 +168,8 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
     const {op} = turn;
     const {request,edits,strategy,uncertain} = next.value;
     const invalid = edits.some(e => e.change.invalid);
-    const decision=expectations ? resolveExpectation(op,spec.id,invalid,uncertain,expectations) : undefined;
-    const {checks,review,rationale}=decision??oracle(op,spec.id,invalid,uncertain);
+    const decision=expectations ? resolveExpectation(op,spec.id,invalid,uncertain,expectations,request) : undefined;
+    const {checks,review,rationale}=decision??oracle(op,spec.id,invalid,uncertain,request);
     const rule=decision?.rule;
     const key = semanticKey(request,checks);
     const prior = seen.get(key);
@@ -189,9 +194,11 @@ export function generate(spec:SpecificationRevision,config:GenerationConfigurati
     request.id = stableId(id,"request");
     const assertions:ApiAssertion[] = checks.map(check => ({id:stableId(id,check),check,
       origin:rule && rule.source!=="documented"?"policy":"documented"}));
-    const test:ApiTest = {id,name:(op.key+" · "+strategy+" · "+id.slice(0,8)).slice(0,160),
+    const inputClass=invalid?"negative":uncertain||op.review?.protectedInput?"unverified":"valid";
+    const label=inputClass==="unverified"&&strategy.startsWith("happy")?"unverified input":strategy;
+    const test:ApiTest = {id,name:generatedLabel(op.key," · "+label+" · "+id.slice(0,8),id),
       reviewRequired:review,chain:[{id:stableId(id,"step"),requestId:request.id,assertions,captures:[]}],
-      generated:{specificationId:spec.id,configurationId:config.id,generatorVersion,
+      generated:{specificationId:spec.id,configurationId:config.id,generatorVersion,inputClass,
         operation:{method:request.method,path:op.path},variations,rationale,...(rule?{rule}:{}),oracle:review ? "review" : rule && rule.source!=="documented"?"policy":"documented"}};
     bytes += Buffer.byteLength(JSON.stringify([request,test]));
     if (bytes > 26*1024*1024) {

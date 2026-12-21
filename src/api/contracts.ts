@@ -7,6 +7,14 @@ export const apiId = z.string().uuid().regex(/^[a-f0-9-]{36}$/);
 export const revision = z.number().int().positive().safe();
 const unsafeText = /\b(?:basic|bearer)\s+\S+|-----BEGIN .*PRIVATE KEY-----|https?:\/\/[^\s/]*@|(?:password|token|api[-_]?key|secret)\s*["']?\s*[:=]/i;
 const name = z.string().min(1).max(160).regex(/^[^\x00-\x1f]+$/).refine(s => !unsafeText.test(s));
+
+// Only generated display text is delimited. Operation keys, wire paths and user text are unchanged.
+export function generatedLabel(key:string,suffix:string,id:string) {
+  const label=key+suffix;
+  if(name.safeParse(label).success) return label;
+  const delimited=JSON.stringify(key)+suffix;
+  return name.safeParse(delimited).success ? delimited : "API test "+id;
+}
 export const savedSuite = z.object({apiId,sequence:revision,name,revision,deleted:z.boolean()}).strict();
 const count = z.number().int().nonnegative().safe();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -74,6 +82,8 @@ export const check = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("length"), pointer, op:comparison, expected:count}).strict(),
   z.object({kind:z.literal("header"), name:field, op:z.enum(["eq","contains"]).optional(), expected:literal}).strict(),
   z.object({kind:z.literal("header-exists"), name:field, expected:z.boolean()}).strict(),
+  z.object({kind:z.literal("representation"),specificationId:apiId,operationKey:z.string().max(2048),
+    responseCode:statusSelector.optional(),byStatus:z.enum(["strict","partial"]).optional()}).strict(),
   z.object({kind:z.literal("schema"), specificationId:apiId, pointer,
     byStatus:z.enum(["strict","partial"]).optional(),
     operationKey:z.string().max(2048).optional(), responseCode:statusSelector.optional()}).strict(),
@@ -140,6 +150,7 @@ const provenance = z.object({
   operation: z.object({method, path}).strict(),
   rationale:name.optional(),
   oracle:z.enum(["documented","review","policy"]).optional(),rule:appliedRule.optional(),
+  inputClass:z.enum(["unverified","negative","valid"]).optional(),
   variations:z.array(z.object({technique, field:field.optional(), constraint:name.optional()}).strict()).min(1).max(256),
 }).strict();
 export type GenerationProvenance = z.infer<typeof provenance>;
@@ -189,6 +200,26 @@ const workspace = z.object({
 }).strict();
 export type ApiWorkspace = z.infer<typeof workspace>;
 
+// Match array wildcards structurally without globally banning ordinary business keys.
+function supplies(value:unknown,path:(string|null)[]):boolean {
+  if (!path.length) return true;
+  if (!value || typeof value!=="object") return false;
+  const [k,...tail]=path;
+  return k===null ? Array.isArray(value)&&value.some(v=>supplies(v,tail))
+    : Object.hasOwn(value,k)&&supplies((value as Record<string,unknown>)[k],tail);
+}
+export function protectedFields(w:ApiWorkspace,r:ApiRequest) {
+  const key=r.method+" "+r.path;
+  const spec=r.operation?w.specifications.find(s=>s.id===r.operation?.specificationId):w.specifications.at(-1);
+  const gate=spec?.catalogue?.operations.find(o=>o.key===key)?.review;
+  const omissions=gate?.omissions??[];
+  const supplied=omissions.some(o=>o.location
+    ? r.parameters.some(p=>p.in===o.location&&p.name.toLowerCase()===o.path[0]?.toLowerCase())
+    : r.malformedJson!==undefined||r.body!==undefined&&supplies(r.body,o.path));
+  const fields=omissions.flatMap(o=>o.path.at(-1)??[]);
+  return {supplied,fields:[...fields,...gate?.privateResponse??[]],gate};
+}
+
 function validReferences(w: ApiWorkspace) {
   const specs = new Set(w.specifications.map(s => s.id));
   const configs = new Set(w.configurations.map(c => c.id));
@@ -197,6 +228,7 @@ function validReferences(w: ApiWorkspace) {
       requests.size !== w.requests.length || !unique(w.suites.map(s => s.id))) return false;
   if (w.requests.some(r => r.body !== undefined && r.malformedJson !== undefined)) return false;
   for (const r of w.requests) {
+    if (protectedFields(w,r).supplied) return false;
     if (!r.operation) continue;
     const spec = w.specifications.find(s => s.id === r.operation!.specificationId);
     if (r.operation.key !== r.method+" "+r.path ||
@@ -228,17 +260,17 @@ function validReferences(w: ApiWorkspace) {
         captures.add(c.id);
       }
       for (const {check,decision,origin} of s.assertions) {
-        if ((origin==="policy" || check.kind==="status-set" || (check.kind==="schema" && check.byStatus)) && !source?.rule) return false;
+        if ((origin==="policy" || check.kind==="status-set" || ((check.kind==="schema"||check.kind==="representation") && check.byStatus)) && !source?.rule) return false;
         if(origin==="policy" && (source?.rule?.source==="manual" || source?.rule?.source==="documented" || source?.rule?.uncertain)) return false;
         if(check.kind==="status-set" && (origin==="human-confirmed" ||
           JSON.stringify(check.selectors)!==JSON.stringify(source?.rule?.selectors))) return false;
-        if(check.kind==="schema" && check.byStatus && (check.byStatus==="partial")!==source?.rule?.partial) return false;
+        if((check.kind==="schema"||check.kind==="representation") && check.byStatus && (check.byStatus==="partial")!==source?.rule?.partial) return false;
         if (decision && origin !== "human-confirmed") return false;
         if (decision?.kind === "bulk" && (!decision.rules?.length || !decision.rules.every(id =>
             suite.rules?.some(r=>r.id===id && r.revision===decision.revision &&
               (check.kind==="status" ? check.op==="eq" && check.expected===r.status :
                 r.extra?.some(c=>JSON.stringify(c)===JSON.stringify(check))))))) return false;
-        if ((check.kind === "schema" || check.kind === "documented-status") && !specs.has(check.specificationId)) return false;
+        if ((check.kind === "schema" || check.kind === "representation" || check.kind === "documented-status") && !specs.has(check.specificationId)) return false;
         if ((check.kind === "status-range" || check.kind === "number-range") && check.min > check.max) return false;
       }
     }

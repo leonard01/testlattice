@@ -5,6 +5,7 @@ import {validNumber} from "./numbers.js";
 import {RE2JS} from "re2js";
 import type {ApiAssertion, ApiExecutionEvidence, ApiRequest, ApiResponse, SpecificationRevision} from "./contracts.js";
 import {sensitiveKey, type Shape} from "./spec-model.js";
+import {bodyCheck,jsonMedia,representation} from "./representation.js";
 
 export const missing = Symbol("missing");
 export function fieldAt(body:unknown, pointer:string):unknown {
@@ -128,6 +129,7 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
       header ?? missing,c);
     case "header-exists": return result((header !== undefined) === c.expected,header ?? missing,c.expected);
     case "response-time": return result(response.durationMs <= c.maximumMs,response.durationMs,c);
+    case "representation":
     case "documented-status":
     case "schema": {
       const key = request.method+" "+request.path;
@@ -141,7 +143,25 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
         return report("unverified","Specification or operation unavailable");
       if (c.responseCode && c.responseCode !== match) return report("failed","Different documented status selector");
       if (c.kind === "documented-status") return report("passed","Documented status matched");
-      const schema = match && op.responses[match]?.schema;
+      const branch=match?op.responses[match]:undefined;
+      const schema=branch?.schema;
+      if(branch?.media?.length){
+        const types=response.headers.filter(([k])=>k.toLowerCase()==="content-type");
+        const actual=types.length===1?types[0][1].split(";")[0].trim().toLowerCase():"";
+        const expected=representation(branch,request);
+        if(!actual || !branch.media.some(m=>m===actual || m.endsWith("/*") && actual.startsWith(m.slice(0,-1))) ||
+            expected && !expected.includes("*") && actual!==expected)
+          return report("failed","Missing or unexpected response content type");
+        if(!jsonMedia(actual)){
+          if(!expected || c.kind==="schema") return report("unverified","Documented alternative has no applicable JSON check");
+          return report("passed","Documented media type matched. Body semantics not verified.");
+        }
+        if(!schema){
+          try { JSON.parse(new TextDecoder("utf8",{fatal:true}).decode(response.body)); }
+          catch { return report("failed","Invalid JSON"); }
+          return report("passed","Documented JSON media and syntax matched. No schema constraints checked.");
+        }
+      }
       if (!schema && c.byStatus && (!match || !op.responses[match]?.limitation || c.byStatus==="partial"))
         return report("passed","Status only for this response. No applicable schema assertion.");
       if (!schema) return report("unverified","No documented schema for this status");
@@ -149,7 +169,7 @@ export function evaluate(assertion:ApiAssertion, response:ApiResponse, body:unkn
       try { json = JSON.parse(new TextDecoder("utf8",{fatal:true}).decode(response.body)); }
       catch { return report("failed","Invalid JSON"); }
       const budget = {left:20000,unknown:new Set<string>()};
-      const valid = matches(fieldAt(json,c.pointer),schema,budget);
+      const valid = matches(fieldAt(json,c.kind==="schema"?c.pointer:""),schema,budget);
       const detail = budget.unknown.size ? "Unsupported rules include "+[...budget.unknown].join(", ") : "";
       if (!valid) return report("failed",["Schema violation",detail].filter(Boolean).join(". "));
       if(detail && c.byStatus==="partial" && !budget.unknown.has("validation budget"))
@@ -170,7 +190,9 @@ export function suggestions(request:ApiRequest, spec:SpecificationRevision | und
       const source = {specificationId:spec.id,operationKey:key,responseCode:code};
       proposals.push({origin:"documented",check:/^\d{3}$/.test(code)
         ? {kind:"status",op:"eq",expected:Number(code)} : {kind:"documented-status",...source}});
-      if (definition.schema) proposals.push({origin:"documented",check:{kind:"schema",...source,pointer:""}});
+      const kind=bodyCheck(definition,request);
+      if(kind==="schema") proposals.push({origin:"documented",check:{kind,...source,pointer:""}});
+      if(kind==="representation") proposals.push({origin:"documented",check:{kind,...source}});
     }
   }
   proposals.push({origin:"observed",check:{kind:"status",op:"eq",expected:response.status}});

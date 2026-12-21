@@ -1,7 +1,10 @@
 import type {ApiAssertion,GenerationProvenance,PolicySnapshot} from "../contracts.js";
 import type {Operation,Shape} from "../spec-model.js";
 
+import {ambiguous,bodyCheck} from "../representation.js";
+import type {ApiRequest} from "../contracts.js";
 export const policyVersion="1.1.0";
+export const mediaVersion="1.2.0";
 type Rule=NonNullable<GenerationProvenance["rule"]>;
 
 export function incomplete(s:Shape):boolean {
@@ -9,7 +12,7 @@ export function incomplete(s:Shape):boolean {
     !!(s.items && incomplete(s.items)) || Object.values(s.properties ?? {}).some(incomplete);
 }
 
-export function resolveExpectation(op:Operation,specificationId:string,invalid:boolean,uncertain:boolean,snapshot:PolicySnapshot) {
+export function resolveExpectation(op:Operation,specificationId:string,invalid:boolean,uncertain:boolean,snapshot:PolicySnapshot,request?:ApiRequest) {
   const {policy}=snapshot;
   const local=snapshot.operations.find(x=>x.key===op.key);
   const settings={...policy,...local};
@@ -53,9 +56,12 @@ export function resolveExpectation(op:Operation,specificationId:string,invalid:b
   if(selectors.length){
     if(selectors.length===1 && !selectors[0].endsWith("XX")) checks.push({kind:"status",op:"eq",expected:Number(selectors[0])});
     else checks.push({kind:"status-set",selectors});
-    if(responses.some(r=>r.schema)) checks.push({kind:"schema",pointer:"",specificationId,operationKey:op.key,byStatus:settings.schema});
+    const kinds=responses.map(r=>bodyCheck(r,request));
+    if(kinds.includes("representation")) checks.push({kind:"representation",specificationId,operationKey:op.key,byStatus:settings.schema});
+    else if(kinds.includes("schema")) checks.push({kind:"schema",pointer:"",specificationId,operationKey:op.key,byStatus:settings.schema});
   }
   if(limited && rule.partial) rule.severity="Medium";
-  const review=!checks.length || !!gate?.protectedInput || (!invalid && !!gate?.resourceFields.length) || (limited && !rule.partial);
+  const review=!checks.length || !!gate?.protectedInput || (!invalid && !!gate?.resourceFields.length) ||
+    responses.some(r=>ambiguous(r,request)) || (limited && !rule.partial);
   return {checks,review,rationale,rule};
 }
