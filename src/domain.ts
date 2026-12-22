@@ -59,6 +59,7 @@ export interface FlowWindowEvent {
   closedByRunner: boolean;
 }
 export interface RunReport {
+  iterationGroup?: import("./iteration-run.js").IterationGroup;
   decisions?:import("./conditional-evaluation.js").Decision[];
   windowEvents?: FlowWindowEvent[];
   schemaVersion: 1;

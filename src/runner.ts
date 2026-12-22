@@ -20,11 +20,13 @@ import { installBrowserRequestPolicy, safeTransitionAddress } from "./browser-re
 import { AmbiguousIntentError, discoverTarget, findLocatorAlternatives, findAssertionAlternatives, captureAssertionSearchIndex, captureElementSearchIndex, type ElementSearchEntry, type AssertionSearchEntry } from "./discovery.js";
 import type { RunReport, TestAction, StepResult } from "./domain.js";
 import { makeControlObservation, resolvedIntentLocator, type ControlObservation } from "./control-memory.js";
-import { captureExecutionDiscovery, type ApplicationDiscovery } from "./application-discovery.js";
+import { captureExecutionDiscovery, readPinnedDiscoveryIdentity, type ApplicationDiscovery } from "./application-discovery.js";
 import { makeExecutionTransition, type ExecutionTransition } from "./execution-transition-memory.js";
 import { attachFlowDemoFile, clickReviewedButtonPosition, DiscoveryRunFailure, discoveryStepTimeout, fillNativeFlowValue, flowRunMessage, pinFlowTarget, reviewedDiscoveredLink, reviewedTransitionEntry, restrictFlowPage, selectFlowOption, setFlowCheckbox, setFlowDisclosure, validateFlowNumber, type FlowTarget } from "./discovery-flow-run-policy.js";
 import { isFlowNativeValueType } from "./discovery-flow-control-policy.js";
 import type { PreviewCapture } from "./discovery-element-previews.js";
+import type { FillEvidence } from "./iteration-run.js";
+import type { TextFieldFacts } from "./text-field-facts.js";
 import { captureVisibleFlowText, observeFlowText, type DiscoveryTextObservation } from "./discovery-visible-text.js";
 import type { TextRegionLocator } from "./discovery-text-region.js";
 
@@ -97,6 +99,7 @@ type FlowTargets = ReadonlyMap<string, FlowTarget>;
 export type ReviewedFlowTransition = { stepId: string; source: string; destination: string };
 
 type FlowTextCapture = RunEvents & {
+  iterationInput?: { stepId:string; field:TextFieldFacts; observe:(evidence:FillEvidence)=>void; unsafe:()=>void };
   approved?:{program?:Program;newText:Set<string>; paths:Map<string,string[]>};
   readinessWaits?: ReadonlyMap<string, number>;
   transitions?: readonly ReviewedFlowTransition[];
@@ -402,6 +405,7 @@ async function executeTest(
           if (!independent && !before) throw new DiscoveryRunFailure("action");
           await flowPage.check();
           const readiness = (authoring || action.expected.trim()) && readinessWaitMs !== undefined ? { timeoutMs: readinessWaitMs, signal } : undefined;
+          if (textCapture?.iterationInput && independent && !authoring) result.expected = action.expected;
           const locate=verifying && independent && !region && !headingsOnly && options.locateText?.id===step.id ? options.locateText : undefined;
           const { observation, matched, areaError } = await observeFlowText(page, before, timeout, action.expected || undefined,
             independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!locate || !!(independent && textCapture?.onResult && !region && !headingsOnly) }, readiness,
@@ -617,11 +621,56 @@ async function executeTest(
           else if (action.kind === "hover") await target.hover();
           else if (action.kind === "fill") {
             const type = flowTarget?.type;
+            const iteration = textCapture?.iterationInput?.stepId === step.id ? textCapture.iterationInput : undefined;
+            const readField = (includeValue:boolean) => pinned?.evaluate((node,{reviewed,includeValue}) => {
+              if (!(node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement && ["text","search"].includes(node.type)) ||
+                  !node.isConnected || !node.getClientRects().length || getComputedStyle(node).visibility !== "visible" ||
+                  node.matches(':disabled,[readonly],[aria-readonly="true"]') || node.closest('[aria-disabled="true"],[inert]') ||
+                  node.form?.querySelector('input[type="password"]') ||
+                  /password|passcode|user.?name|secret|token|one.time|credit.card|cc-|login|email|otp/i.test(
+                    ["id","name","autocomplete","aria-label","placeholder"].map(key => node.getAttribute(key)).join(" ") +
+                    Array.from(node.labels ?? [],label => label.textContent ?? "").join(" "))) return;
+              const kind = node instanceof HTMLTextAreaElement ? "textarea" : node.type;
+              const pattern = node instanceof HTMLInputElement ? node.getAttribute("pattern") ?? undefined : undefined;
+              if (reviewed.patternUnavailable || kind !== reviewed.kind || node.required !== reviewed.required ||
+                  (node.minLength < 0 ? undefined : node.minLength) !== reviewed.min ||
+                  (node.maxLength < 0 ? undefined : node.maxLength) !== reviewed.max || pattern !== reviewed.pattern) return;
+              if (!includeValue) return { eligible:true as const };
+              const { value } = node;
+              if (value.length > 10000 || /\bbearer\s|password|passcode|secret|token|api.?key|authorization|\d{12}/i.test(value)) {
+                return { eligible:true as const };
+              }
+              const { valid,valueMissing,tooShort,tooLong,patternMismatch,customError } = node.validity;
+              return { eligible:true as const, value, validity:{valid,valueMissing,tooShort,tooLong,patternMismatch,customError} };
+            }, { reviewed:iteration!.field,includeValue });
+            if (iteration && !await readField(false)) {
+              iteration.observe({method:"fill",difference:"drift"});
+              throw new DiscoveryRunFailure("action","The reviewed field or native constraints changed.");
+            }
             if (pinned && type && isFlowNativeValueType(type)) await fillNativeFlowValue(pinned, type, action.value, remainingTimeout);
             else {
               if (pinned && type === "number") await validateFlowNumber(pinned, action.value);
               if (pinned && type === "textbox") await flowPage?.rememberTextFill(pinned, action.value);
-              await (pinned ?? target).fill(action.value, { timeout: remainingTimeout?.() });
+              try {
+                await (pinned ?? target).fill(action.value, { timeout: remainingTimeout?.() });
+              } catch (error) {
+                iteration?.observe({method:"fill",requested:action.value,difference:"rejected"});
+                throw error;
+              }
+              if (iteration) {
+                await flowPage?.check();
+                const identity = flowTarget?.identityFingerprint;
+                const sameTarget = pinned && flowPage && identity && await readPinnedDiscoveryIdentity(page,pinned,
+                  flowPage.url(),identity,flowTarget?.targetSourceUrl ?? flowPage.scope()).catch(() => undefined) === identity;
+                const actual = sameTarget ? await readField(true)?.catch(() => undefined) : undefined;
+                const observed = actual && "value" in actual ? actual.value : undefined;
+                const validity = actual && "validity" in actual ? actual.validity : undefined;
+                iteration.observe({
+                  method:"fill",requested:action.value,observed,validity,
+                  difference:!actual ? "drift" : observed === undefined ? "unavailable" : observed === action.value ? "exact" :
+                    observed.length < action.value.length && action.value.startsWith(observed) ? "shorter-prefix" : "changed",
+                });
+              }
             }
           }
           else if (pinned && flowTarget?.type === "disclosure" && (action.kind === "check" || action.kind === "uncheck"))
@@ -752,6 +801,10 @@ async function executeTest(
           if (flowPage?.attemptedUrl()) result.transition.attemptedUrl = flowPage.attemptedUrl();
         }
         if (discovery) {
+          if (textCapture?.iterationInput && (flowPage?.blocked() || error instanceof DiscoveryRunFailure &&
+            /^(?:identity|position|navigation|transition|credential|sensitive|setup)/i.test(error.reason))) {
+            textCapture.iterationInput.unsafe();
+          }
           const failedTextCheck = error instanceof DiscoveryRunFailure &&
             (error.reason === "newTextMissing" || error.reason === "visibleTextMissing" || error.reason === "textCaptureLimit" ||
              error.reason === "visibleHeadingMissing" || error.reason === "textRegionMissing" || error.reason === "textRegionAmbiguous");

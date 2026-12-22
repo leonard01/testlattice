@@ -9,6 +9,7 @@ import { ensureAllowedNavigation } from "./inspect.js";
 import { browserRequestDecision } from "./browser-request-policy.js";
 import { observeWithPreview, type PreviewCapture, type PreviewGeometry, type PreviewStatus } from "./discovery-element-previews.js";
 import { discoveryDemoAttachment, flowNativeValueInputs, flowTextInputTypes, isDiscoveryDemoAttachmentPage, sameDocumentFragmentPattern, sensitiveFlowAutocomplete } from "./discovery-flow-control-policy.js";
+import type { TextFieldFacts } from "./text-field-facts.js";
 import { buttonPositionGroup, buttonPositionGroupId, buttonPositionLabel, buttonPositionLimit, type SavedButtonPosition } from "./discovery-button-position.js";
 
 import { maxDiscoveryPageOptions, maxDiscoverySelectOptions, type DiscoverySelectOptions } from "./discovery-select-options.js";
@@ -37,6 +38,7 @@ type ElementObservation = {
   disabled: boolean;
   readOnly: boolean;
   flowTextEntry?: true;
+  textFieldFacts?: TextFieldFacts;
   flowNativeFormControl?: boolean;
   selectOptions?: Omit<DiscoverySelectOptions, "observedAt">;
   /** Scan evidence for Click authoring. Never grants execution permission. */
@@ -804,6 +806,24 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
                         disabled: node.matches(":disabled") || !!node.closest('[aria-disabled="true"],[inert]'),
                         readOnly: node.matches('[aria-readonly="true"],input[readonly],textarea[readonly]'),
                       };
+                      const textField = node instanceof HTMLTextAreaElement ||
+                        node instanceof HTMLInputElement && ["text","search"].includes(node.type) ? node : undefined;
+                      if (purpose === "text" && observation.visible && !observation.disabled && !observation.readOnly &&
+                          textField && !textField.form?.querySelector('input[type="password"]') &&
+                          !/password|passcode|user.?name|secret|token|one.time|credit.card|cc-|login|email|otp/i.test(
+                            ["id","name","autocomplete","aria-label","placeholder"].map(key => textField.getAttribute(key)).join(" ") +
+                            Array.from(textField.labels ?? [], label => label.textContent ?? "").join(" "))) {
+                        const pattern = textField instanceof HTMLInputElement ? textField.getAttribute("pattern") : null;
+                        const portable = pattern !== null && pattern.length <= 1024 &&
+                          Array.from(pattern).every(point => point.length === 2 || !/[\ud800-\udfff]/.test(point));
+                        observation.textFieldFacts = {
+                          version: 1, source: "dom", kind: textField instanceof HTMLTextAreaElement ? "textarea" : textField.type as "text" | "search",
+                          unit: "utf16", required: textField.required,
+                          ...(textField.minLength >= 0 && { min: textField.minLength }),
+                          ...(textField.maxLength >= 0 && { max: textField.maxLength }),
+                          ...(pattern !== null && (portable ? { pattern } : { patternUnavailable: true })),
+                        };
+                      }
                       if (type === "link" || type === "button") {
                         observation.flowClickEligibility = "supported";
                         if (node.matches("a[href],area[href]")) {

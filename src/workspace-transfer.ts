@@ -240,6 +240,10 @@ export function createWorkspaceTransfer(root: string, signed: ReturnType<typeof 
     const memberships = suites ? validateCatalogue(suites.data) : undefined;
     for (const f of await listSavedFiles(root)) {
       const raw = await jsonFile(f.path);
+      if (raw && typeof raw === "object" && "kind" in raw && raw.kind === "visual-approved" &&
+          "schemaVersion" in raw && raw.schemaVersion === 3) {
+        throw fail("Approved dataset iterations stay in their original workspace. Export values from Generators.");
+      }
       if (isSavedFlowTest(raw)) {
         put("flowTest", f.id, await signed.read(raw, f.id));
         continue;

@@ -23,6 +23,8 @@ const interactionIdentity = stepIdentity.extend({
   waitForNextMs: flowTiming,
   targetSourceUrl: z.string().refine(url => canonicalDiscoveryPageURL(url) === url).optional(),
 });
+// A graphical dataset template receives its input from sealed rows at execution.
+export const datasetFillTemplateSchema = interactionIdentity.extend({action: z.literal("fill"), value: z.literal("")}).strict();
 const interactionValue = z.string().max(500).refine(value => !!value.trim());
 const numberValue = z.string().max(500).regex(/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/)
   .refine(value => Number.isFinite(Number(value)));
@@ -335,6 +337,7 @@ export function createManualDiscoveryFlowStore(root: string, elements: ReturnTyp
         canTriggerTransition: !!item.canReuseAcrossPages && !item.crossOriginLink &&
           ["button", "link"].includes(item.type) && item.actions.some(action => action.id === "click"),
         selectOptions: item.selectOptions, selector: ordinary[index].locator.selector,
+        textFieldFacts: ordinary[index].identityFingerprint ? ordinary[index].textFieldFacts : undefined,
       }));
       return { url, elementRevision: saved.revision, elements: targets };
     },

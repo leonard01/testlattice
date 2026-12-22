@@ -27,7 +27,8 @@ function localProblem(block) {
   if (block.kind==="IF") return conditionProblem(block,catalogues.get(block.page));
   if (block.kind==="Join") return "";
   return block.kind === "Page transition" ? transitionProblem(block, predecessor(block.key)) :
-    draftProblem(block, catalogues.get(block.page), predecessor(block.key), hasFollowingStep(block.key));
+    draftProblem(block, catalogues.get(block.page), predecessor(block.key), hasFollowingStep(block.key),
+      draft?.iterations?.fill === block.key);
 }
 
 function visibleDraft() {

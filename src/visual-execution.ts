@@ -22,6 +22,7 @@ const invalid = "Incomplete approved target or flow snapshot. Review a new revis
 // including zero-step boundaries. Never ask the live catalogue for a replacement.
 export function prepareExecution(item:VisualApproved) {
   check(item.signature,"This legacy revision is inspection only. Review and approve a new revision.");
+  check(!item.iterations,"Run dataset iterations individually from the approved test.");
   return resolveInstructions(item);
 }
 

@@ -57,15 +57,18 @@ function runRevision(item) {
       const terminal=job.state!=="running";
       const progress=job.progress;
       const completed=(job.report?.steps ?? progress?.results ?? []).filter(r=>r.status!=="skipped" && r.status!=="cancelled").length;
-      status.textContent=[job.report?.cancelled?"Cancelled":job.report?.status ?? job.state,
-        completed+" / "+(progress?.total ?? job.report?.steps.length ?? "…")+" completed",
+      const group=job.report?.iterationGroup;
+      status.textContent=[!terminal?"Running":job.report?.cancelled?"Cancelled":job.report?.status ?? job.state,
+        group ? `${group.rows.filter(row=>row.verdict!=="incomplete" && row.verdict!=="skipped").length} / ${group.rows.length} iterations attempted` :
+          completed+" / "+(progress?.total ?? job.report?.steps.length ?? "…")+" completed",
         (job.report?.durationMs ?? Math.max(0,Date.now()-Date.parse(job.startedAt)))+" ms",job.error,job.report?.error].filter(Boolean).join(" · ");
       if(terminal) {
         cancel.hidden=true;
         if (model?.tree) model=await fetchGraph(id).catch(()=>null);
       }
       else if(cancel.disabled) status.textContent+=" · Cancellation pending";
-      if(model && model.id===id && model.fileId===item.fileId) drawResults(body,model,job,follow.checked);
+      if(group) renderIterationGroup(body,group);
+      else if(model && model.id===id && model.fileId===item.fileId) drawResults(body,model,job,follow.checked);
       else body.textContent="Exact revision unavailable. No nodes mapped.";
       if(terminal) body.prepend(button("Inspect history",()=>inspectRun(id)));
       if(!model && progress?.active) {
@@ -127,7 +130,7 @@ function evidenceText(row) {
 }
 
 function compareEvidence(a,b,container) {
-  if (a.tree || b.tree) {
+  if (a.tree || b.tree || a.job.report?.iterationGroup || b.job.report?.iterationGroup) {
     container.replaceChildren(make("h3","Selected run → comparison run"));
     for (const model of [a,b]) {
       container.append(make("h4",model.title+" · v"+model.version+" · "+model.id));
@@ -186,6 +189,10 @@ function resultMap(rows,model,container) {
 }
 
 function drawResults(container,model,job,follow) {
+  if (job.report?.iterationGroup) {
+    renderIterationGroup(container,job.report.iterationGroup);
+    return;
+  }
   if (model.tree) {
     const previous=new Map([...container.querySelectorAll("details")].map(d=>[d.dataset.group,d.open]));
     container.replaceChildren(conditionalOutline(model.tree,model,job,previous));

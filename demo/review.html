@@ -396,6 +396,7 @@
     .workflow-connector { width:10px; height:1px; background:var(--ui-border); }
     .workspace main { display:block; max-width:var(--workspace-width); padding:0; margin:0 auto 40px; }
     [hidden] { display:none !important; }
+    main[data-workspace="generators"] > :not(#generators-panel),
     main[data-workspace="discovery"] > :not(#discovery-flow-panel),
     main[data-workspace="instructions"] > :not(#instructions-screen),
     main[data-workspace="draft"] > :not(#review-workspace),
@@ -961,6 +962,16 @@
       #element-review-layout[data-group-mode] { grid-template-columns:minmax(0,1fr); }
     }
     .workspace-help > p { max-width:72ch; margin:.5rem 0; }
+    .generator-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr)); gap:.8rem; margin:.8rem 0; }
+    .generator-fields label { display:grid; align-content:start; gap:.3rem; }
+    .generator-fields :is(input,select,textarea) { width:100%; min-width:0; }
+    .generator-table { width:100%; table-layout:fixed; }
+    .generator-table :is(th,td) { text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+    .generator-table td textarea { width:100%; min-width:0; min-height:3.5rem; font-family:monospace; }
+    .generator-table code { white-space:pre-wrap; }
+    .generator-table .generator-row-actions { display:flex; gap:.25rem; flex-wrap:wrap; }
+    .generator-export { position:fixed; inset:auto; margin:0; padding:6px; max-width:calc(100vw - 16px); background:var(--ui-surface); color:var(--ui-text); border:1px solid var(--ui-border); border-radius:var(--ui-radius); }
+    .generator-export:popover-open { display:grid; gap:4px; }
     .workspace-section, #gf-library { padding:10px 14px; border:1px solid var(--ui-border); border-radius:var(--ui-radius); background:var(--ui-raised); min-width:0; }
     :is(.workspace-section,#gf-library) > summary { font-weight:650; cursor:pointer; color:var(--ui-link); }
     #gf-controls > h4 { grid-column:1/-1; margin:6px 0 0; }
@@ -1161,6 +1172,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       <button type="button" id="nav-new" data-view="instructions" aria-current="page">New Test</button>
       <button type="button" id="nav-run" data-view="run">Run Tests</button>
       <button type="button" id="nav-existing" data-view="existing">Test Management</button>
+      <button type="button" id="nav-generators" data-view="generators">Generators</button>
       <button type="button" id="nav-api" onclick="location.assign('/api-testing')">API Testing</button>
       <div class="report-nav-label" id="reports-nav-heading">Reports</div>
       <div role="group" aria-labelledby="reports-nav-heading" class="report-nav">
@@ -1191,6 +1203,10 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       </div>
 
       <main id="workspace-main" data-workspace="instructions">
+    <section id="generators-panel" aria-labelledby="generators-heading">
+      <h2 id="generators-heading">Generators</h2>
+      <div id="text-generators"></div>
+    </section>
     <section id="discovery-flow-panel" aria-labelledby="discovery-flow-heading">
       <h2 id="discovery-flow-heading">Application discovery</h2>
       <nav id="discovery-sections" class="actions" aria-label="Discovery sections">
@@ -2261,6 +2277,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
         <p id="run-totals" class="muted"></p>
         <button type="button" id="graph-result" class="secondary">Graphical results and comparison</button>
         <div id="run-metrics" class="result-metrics" aria-label="Execution totals"></div>
+        <div id="iteration-results" hidden></div>
         <div id="run-progress-bar" class="execution-progress" aria-hidden="true"></div>
         <section id="run-failure" class="run-report-failure" aria-labelledby="run-failure-heading" hidden></section>
         <div id="run-artifacts" class="artifact-links"></div>
@@ -2528,6 +2545,7 @@ GROQ_MODEL=openai/gpt-oss-20b</code></pre>
       }
       if (editorFromNewTest && (view === "instructions" || view === "draft")) lastNewTestEditorView = view;
       $("workspace-main").dataset.workspace = view;
+      if (view === "generators") document.dispatchEvent(new Event("open-generators"));
       if (view === "instructions") $("instructions-screen").hidden = false;
       if (view === "discovery") {
         $("discovery-flow-panel").hidden = false;
@@ -5966,8 +5984,48 @@ const elementImageDialog = $("element-image-preview");
       allButton.addEventListener("click",()=>void approve(selectable.map(c=>c.stepId)));
       const actions=make("div",null,"result-actions");actions.append(selectedButton,allButton);panel.append(actions,feedback);
     }
+    function renderIterationGroup(host, group) {
+      host.replaceChildren();
+      const {rows} = group;
+      const attempts = rows.filter(row => row.attemptId).length;
+      const counts = new Map();
+      for (const row of rows) counts.set(row.verdict,(counts.get(row.verdict) ?? 0) + 1);
+      const label = status => status === "assertion-failed" ? "assertion failed" : status === "execution-error" ? "execution error" : status;
+      const exact = value => value === undefined ? "Unavailable" : JSON.stringify(value);
+      host.append(
+        make("h3","Dataset iterations"),
+        make("p",[`1 test · ${rows.length} selected · ${attempts} attempts`,group.completion,
+          ...[...counts].map(([status,count]) => count+" "+label(status))].join(" · ")),
+        make("p",`Dataset v${group.datasetRevision} · Seed ${group.seed} · ${group.field.kind} · Native UTF-16 lengths`,"muted"),
+      );
+      for (const [index,row] of rows.entries()) {
+        const details = make("details",null,"workspace-section");
+        details.append(make("summary",`Row ${index+1} · ${label(row.verdict)}`));
+        if (row.reason) details.append(make("p",row.reason));
+        if (row.fill) {
+          details.append(make("p",`Input · ${row.fill.method} · ${row.fill.difference}`),
+            make("pre",`Requested ${exact(row.fill.requested)}\nObserved  ${exact(row.fill.observed)}`));
+          if (row.fill.validity) details.append(make("p",`Native validity · ${row.fill.validity.valid ? "valid" : "invalid"} · ${Object.keys(row.fill.validity).filter(key => key !== "valid" && row.fill.validity[key]).join(", ") || "no failing flags"}`));
+        }
+        if (row.tags.length) details.append(make("p",row.tags.join(" · "),"muted"));
+        const application = row.steps.find(step => step.id === row.assertionId);
+        if (application) details.append(make("p",`Application assertion · ${label(application.status)}`),
+          make("pre",`Expected ${exact(application.expected)}\nObserved ${application.flowText ? recordedFlowText(application.flowText.evidence) : exact(application.observed)}`));
+        if (row.steps.length) {
+          const list = make("ol");
+          for (const step of row.steps) list.append(make("li",`${step.description} · ${label(step.status)} · ${step.durationMs} ms`));
+          details.append(list);
+        }
+        host.append(details);
+      }
+    }
+
     function renderResult(result, fromSuite = false, fromNewTest = false) {
       const report = result.report;
+      const iterationHost = $("iteration-results");
+      iterationHost.hidden = !report?.iterationGroup;
+      iterationHost.replaceChildren();
+      if (report?.iterationGroup) renderIterationGroup(iterationHost,report.iterationGroup);
       if (!report && result.state !== "error") return;
       const reportedSteps = (report?.steps ?? []).map(step=>report.cancelled && step.status==="execution-error"
         ? {...step,status:"cancelled",error:"Cancelled during this step."} : step);
@@ -5996,7 +6054,7 @@ const elementImageDialog = $("element-image-preview");
       renderRunReportMeta(result, startedAt);
       renderRunFailure(result, reportedSteps, startedAt);
       prepareRunReportExport(result);
-      $("run-totals").textContent = report ? passed + " passed, " + skipped + (savedFlow ? " not executed; " : " skipped; ") +
+      $("run-totals").textContent = report?.iterationGroup ? "" : report ? passed + " passed, " + skipped + (savedFlow ? " not executed; " : " skipped; ") +
         reportedSteps.length + " steps reported; " + (report.durationMs / 1000).toFixed(1) + " seconds" : "No steps recorded.";
       if (report?.windowEvents?.length) $("run-totals").append(" " + describeFlowWindows(report));
       const metrics = $("run-metrics");
@@ -6004,6 +6062,7 @@ const elementImageDialog = $("element-image-preview");
       const interrupted=reportedSteps.filter(s=>s.status==="cancelled").length;
       const failed = reportedSteps.filter(s=>s.status==="execution-error" || s.status==="assertion-failed").length;
       for (const [label,value] of [["Total",reportedSteps.length],["Passed",passed],["Failed",failed],...(interrupted?[["Cancelled",interrupted]]:[]),[savedFlow ? "Not executed" : "Skipped",skipped]]) {
+        if (report?.iterationGroup) break;
         const metric = make("div",null,"result-metric");
         metric.dataset.kind = label.toLowerCase();
         metric.append(make("span",label,"muted"),make("strong",String(value)));

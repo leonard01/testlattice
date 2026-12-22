@@ -240,7 +240,8 @@ test.describe("@e2e-smoke application smoke", () => {
     const navigation = page.getByRole("navigation", { name: "Main navigation" });
     const visit = (name: string) => navigation.getByRole("button", { name, exact: true }).click();
     await expect(navigation.getByRole("button")).toHaveText([
-      "Discovery", "New Test", "Run Tests", "Test Management", "Test Execution History", "AI Usage Analytics",
+      "Discovery", "New Test", "Run Tests", "Test Management", "Generators", "API Testing",
+      "Test Execution History", "AI Usage Analytics",
     ]);
     await navigation.getByRole("button", { name: "New Test", exact: true }).focus();
     await page.keyboard.press("Tab");
@@ -253,10 +254,11 @@ test.describe("@e2e-smoke application smoke", () => {
     for (const theme of ["light", "dark"]) {
       await page.getByLabel("Appearance", { exact: true }).selectOption(theme);
       if (theme === "dark") await page.setViewportSize({ width: 390, height: 850 });
-      for (const view of ["Discovery", "Test Management", "Run Tests", "Test Execution History", "AI Usage Analytics"]) {
+      for (const view of ["Discovery", "Test Management", "Run Tests", "Generators", "API Testing",
+        "Test Execution History", "AI Usage Analytics"]) {
         await visit(view);
         await expect(workflow).toHaveCount(0);
-        await expect(page.locator(".workflow-nav")).toHaveCSS("display", "none");
+        await expect(page.locator("#test-workflow")).toBeHidden();
         if (view === "Discovery") {
           await page.getByRole("button", { name: "Flows", exact: true }).click();
           await expect(workflow).toHaveCount(0);

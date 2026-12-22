@@ -13,16 +13,21 @@ import type { createSavedFlowTests } from "./saved-flow-tests.js";
 import { compileVisual, reviewPayload, type Sources } from "./visual-compiler.js";
 import { reviewVisual } from "./visual-review.js";
 import { projectSteps } from "./editor-projection.js";
+import type { DatasetStore } from "./dataset-store.js";
+import { sealedIterationSchema } from "./iteration-contract.js";
+import { resolveIterations, sealIterationData } from "./iteration-plan.js";
 
 const id = z.string().uuid(), file = z.string().regex(SAVED_NAME);
 const header = z.object({schemaVersion:z.literal(1), testId:id, base:file.optional(), graph:visualGraph,
   updated:z.number().int().positive()});
 const draft = header.extend({kind:z.literal("visual-draft"),stamp:id,incomplete:z.boolean()}).strict();
 const approved = header.extend({kind:z.literal("visual-approved"),fileId:file,definition:testDefinitionSchema,
-  bindings:z.array(z.unknown()),signature:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
+  bindings:z.array(z.unknown()),iterations:sealedIterationSchema.optional(),
+  signature:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 // Persist a distinct version tag even on the nested instruction pool. A
 // standalone CLI parser must reject it without its signed control graph.
 function visibleDefinition(graph:Graph,definition:VisualApproved["definition"]) {
+  if (graph.iterations) return {schemaVersion:3,stepCount:definition.steps.length};
   return graph.schemaVersion===2 ? {schemaVersion:2,stepCount:definition.steps.length} : definition;
 }
 const address = z.object({suiteId:id,testId:id, fileId:file.optional(), stamp:id.optional()}).strict();
@@ -43,7 +48,8 @@ function summary(item:RecordEntry) {
 export function createVisualStorage(root:string, getSources:(suiteId:string)=>Promise<Sources>,
     checkName:(name:string,url:string,logicalId:string)=>Promise<void>,
     security?:Pick<ReturnType<typeof createSavedFlowTests>,"sealVisual"|"verifyVisual">,
-    observe?:(item:Awaited<ReturnType<typeof compileVisual>>,ms:number)=>Promise<boolean>) {
+    observe?:(item:Awaited<ReturnType<typeof compileVisual>>,ms:number)=>Promise<boolean>,
+    datasets?:DatasetStore) {
   const directory = join(root,"drafts","visual");
   const pending = new Map<string,{hash:string; expires:number; id:string}>();
   const path = (testId:string) => join(directory,id.parse(testId)+".json");
@@ -51,20 +57,24 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
   // Called under the review server persistence lock. No second mutable index:
   // publishing the reviewed file advances the head and consumes its draft.
   async function readApproved(input:unknown,fileId:string,location:string) {
-    const raw=input as {schemaVersion?:unknown;graph?:{schemaVersion?:unknown};definition?:{schemaVersion?:unknown};signature?:unknown};
+    const raw=input as {schemaVersion?:unknown;graph?:{schemaVersion?:unknown;iterations?:unknown};definition?:{schemaVersion?:unknown};signature?:unknown};
     const conditional=raw?.graph?.schemaVersion===2;
-    if (conditional) {
+    const iteration = raw?.schemaVersion === 3;
+    if (conditional || iteration) {
       const {signature,...payload}=raw;
-      check(raw.schemaVersion===2 && raw.definition?.schemaVersion===2 &&
+      const version = iteration ? 3 : 2;
+      check(raw.schemaVersion===version && raw.definition?.schemaVersion===version &&
         typeof signature==="string" && await security?.verifyVisual("approval",payload,signature),
-        "Cannot verify the conditional program.");
+        "Cannot verify the approved program. Restore the original file and workspace key.");
     }
-    const item = approved.parse(conditional ? {...raw,schemaVersion:1,definition:{...raw.definition,schemaVersion:1}} : raw);
+    const item = approved.parse(conditional || iteration ? {...raw,schemaVersion:1,definition:{...raw.definition,schemaVersion:1}} : raw);
     const {signature,...payload} = item;
     check(item.fileId === fileId && item.testId === item.definition.id && item.graph.page &&
       item.graph.page === item.definition.sourceUrl && dirname(location) === websiteDirectory(root,item.graph.page),
       "Check the stored graphical revision.");
-    check(conditional || !signature || await security?.verifyVisual("approval",payload,signature),
+    check(iteration === !!item.graph.iterations && iteration === !!item.iterations &&
+      (!iteration || !conditional), "Restore the complete approved iteration snapshot.");
+    check(conditional || iteration || !signature || await security?.verifyVisual("approval",payload,signature),
       "Cannot verify the approved snapshot. Restore the original file and workspace key.");
     return item;
   }
@@ -112,6 +122,7 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       const parsed = z.object({suiteId:id,graph:visualGraph,key:z.string()}).strict().safeParse(input);
       check(parsed.success && parsed.data.graph.suiteId===parsed.data.suiteId && security && observe,invalid);
       const {graph,key,suiteId} = parsed.data;
+      check(!graph.iterations, "Detach the dataset before verifying a destination.");
       const path = orderedBlocks(graph);
       const i = path?.findIndex(b=>b.key===key) ?? -1;
       check(path && i>0,"Connect the preceding click and destination first.");
@@ -138,6 +149,7 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       const item = entries.find(r=>r.kind==="visual-draft" && r.testId===testId && r.graph.suiteId===suiteId);
       check(item?.kind==="visual-draft" && item.stamp===stamp,conflict);
       check(!item.base && !heads.has(testId),"Approved revisions and their working copies stay in their original suite.");
+      check(!item.graph.iterations, "Detach the dataset before transferring a graphical draft.");
       check(suiteId!==destination,"Choose another suite.");
       const graph = {...item.graph,suiteId:destination};
       const sources = await getSources(destination);
@@ -207,7 +219,9 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       check(!entries.some(r => r.testId !== logicalId && r.graph.suiteId === suiteId &&
         (r.kind === "visual-draft" || heads.get(r.testId) === r) && r.graph.name.trim().toLowerCase() === graph.name.toLowerCase()),
         "Choose a unique test name in this suite.");
-      return result;
+      check(!graph.iterations || datasets, "Dataset storage is unavailable.");
+      const iterations = graph.iterations && datasets ? await sealIterationData(graph,result.result,sources,datasets) : undefined;
+      return {...result, iterations};
     }
     if (operation === "save") {
       const incomplete = !await validate().catch(() => null);
@@ -215,23 +229,37 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       await replaceDiscoveryJSON(path(logicalId),JSON.stringify(item),true);
       return {record:summary(item)};
     }
-    const {result,issues} = await validate();
-    const hash = digest({suiteId,testId,stamp,base,graph,result,issues});
+    const {result,issues,iterations} = await validate();
+    const hash = digest({suiteId,testId,stamp,base,graph,result,issues,iterations:iterations?.data});
     const warnings = issues.some(i=>i.severity === "warning");
     if (!approval) {
       const next = randomUUID();
       if (pending.size >= 100) pending.delete(pending.keys().next().value!);
       pending.set(next,{id:logicalId,hash,expires:Date.now()+600000});
-      return {ticket:next,definition:visibleDefinition(graph,result.definition),issues,...(warnings && {review:digest([next,hash])})};
+      const rowTextKeys = new Set(graph.blocks.filter(block => block.rowTextFrom).map(block => block.key));
+      const rowTextStepIds = new Set((result.bindings as {key?:string;step?:{id:string}}[])
+        .filter(binding => binding.key && rowTextKeys.has(binding.key)).map(binding => binding.step?.id));
+      const sourceName = graph.blocks.find(block => block.key === graph.iterations?.fill)?.target?.name;
+      const iterationPreview = iterations?.resolved.map(({row,definition}) => ({
+        rowId:row.id, steps:definition.steps.map(({id,description,action}) => ({
+          description, kind:action.kind,
+          ...(rowTextStepIds.has(id) && {expectedSource:`Current row from Enter text on ${sourceName}`}),
+          ...(action.kind === "fill" && {value:action.value}),
+          ...(action.kind.startsWith("assert-") && "expected" in action && {expected:action.expected}),
+        })),
+      }));
+      return {ticket:next,definition:visibleDefinition(graph,result.definition),issues,iterationPreview,...(warnings && {review:digest([next,hash])})};
     }
     check(prior?.hash === hash,"Graph or sources changed. Validate again.");
     check(!warnings || ("review" in parsed.data && parsed.data.review === digest([ticket,hash])),
       "Validate and acknowledge the current warnings before approval.");
     const fileId = "reviewed-"+Date.now()+"-"+randomUUID().slice(0,8)+".json";
-    const item = approved.parse({...metadata,...result,kind:"visual-approved",fileId});
-    const output=graph.schemaVersion===2 ?
+    const item = approved.parse({...metadata,...result,iterations:iterations?.data,kind:"visual-approved",fileId});
+    if (item.iterations) resolveIterations(graph,item,item.iterations);
+    const output=item.iterations ?
+      {...item,schemaVersion:3,definition:{...item.definition,schemaVersion:3}} : graph.schemaVersion===2 ?
       {...item,schemaVersion:2,definition:{...item.definition,schemaVersion:2}} : item;
-    check(security || graph.schemaVersion===1,"Signing is required for conditional tests.");
+    check(security || graph.schemaVersion===1 && !graph.iterations,"Signing is required for this test.");
     if (security) item.signature = output.signature = await security.sealVisual("approval",output);
     await replaceDiscoveryJSON(join(websiteDirectory(root,graph.page!),fileId),JSON.stringify(output),true);
     return {record:summary(item),definition:visibleDefinition(graph,item.definition)};

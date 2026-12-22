@@ -20,6 +20,7 @@ function updateTools() {
   vb("redo").disabled = !history.canRedo;
   vb("paste").disabled = !clipboard || hasBranches();
   vb("add").title = placement() ? "Add at end" : "Add unconnected";
+  vb("row-verification").hidden = !rowVerificationEdge();
 }
 
 function remember(before = snapshot()) {
@@ -159,19 +160,39 @@ function insertBlock(block, before = placement(), edge) {
   draw(true);
 }
 
-function addNode(kind,edge) {
+function addNode(kind,edge,rowTextFrom) {
   const before = edge?.to ?? placement();
   const page = pagesOf(items.get(edge?.from ?? graph.prior.get(before))).exit;
   const block = kind === "IF" ? {key:newKey(),kind,join:newKey(),
     condition:{op:"AND",children:[{type:"exists"}]},timeoutMs:0} :
     draftSlot(kind,newKey(),kind === "Reusable flow" ? undefined : page);
-  if (kind === "Verification") Object.assign(block,{assertion:"find-text",scope:"page"});
+  if (kind === "Verification") Object.assign(block,{assertion:"find-text",scope:"page",...(rowTextFrom && {rowTextFrom})});
   insertBlock(block,before,edge);
 }
 
 const nodeTypes = [...palette,"IF"];
 const addLabel = kind => "Add " + (kind === "IF" ? kind : kind.toLowerCase());
 vb("add").onclick = () => showInsertion(vb("add"));
+
+function rowVerificationEdge() {
+  if (!draft?.iterations || !graph.complete || grouping || hasBranches()) return;
+  const edge = links.find(link => currentBlock(selected)?.kind === "Action" && link.from === selected) ??
+    links.find(link => link.to === placement());
+  return rowVerificationSource(edge) ? edge : undefined;
+}
+
+function rowVerificationSource(edge) {
+  const fill = currentBlock(draft?.iterations?.fill);
+  if (!edge || fill?.action !== "fill" || fill.kind !== "Action" || !graph.complete || hasBranches()) return;
+  for (let key = edge.from; key; key = graph.prior.get(key)) {
+    if (key === fill.key) return fill;
+  }
+}
+
+vb("row-verification").onclick = () => {
+  const edge = rowVerificationEdge();
+  if (edge) showInsertion(vb("row-verification"),edge,true);
+};
 
 // Native popovers provide light dismissal, focus return and Escape.
 for (const trigger of [vb("more"),vb("view")]) {
@@ -220,13 +241,13 @@ insertionMenu.onkeydown = event => {
   choices[(next+choices.length)%choices.length].focus();
 };
 
-function showInsertion(trigger,connection) {
+function showInsertion(trigger,connection,verificationOnly=false) {
   const edge = connection && links.find(e=>e.from===connection.from && e.to===connection.to && e.arm===connection.arm);
   if (!draft || (connection && (!edge || grouping))) return status("Choose a current connection in the ungrouped graph.",true);
   const scope = [...(graph.ancestors?.get(edge?.from) ?? [])];
   if (edge?.arm) scope.push({id:edge.from,arm:edge.arm});
   const branch = scope.map(s=>s.id+" "+s.arm).join(" / ");
-  vb("insert-label").textContent = branch ? "Insert on "+branch : edge ? "Insert node" : "Add Step";
+  vb("insert-label").textContent = verificationOnly ? "Add verification" : branch ? "Insert on "+branch : edge ? "Insert node" : "Add Step";
   vb("insert-position").textContent = edge ? edgeName(edge) : placement() ? "At the end of this test" : "Add unconnected";
   const options = vb("insert-options");
   options.replaceChildren();
@@ -240,14 +261,17 @@ function showInsertion(trigger,connection) {
       cards.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
     }
   }
-  for (const kind of nodeTypes) {
+  const rowSource = rowVerificationSource(edge ?? links.find(link => link.to === placement()));
+  if (rowSource && !grouping && blocks.length < 500)
+    options.append(button(rowTextLabel,()=>choose(()=>addNode("Verification",edge,rowSource.key))));
+  for (const kind of verificationOnly ? ["Verification"] : nodeTypes) {
     if (kind === "IF" && (grouping || !graph.complete || (!edge && !placement()) || scope.length>=3 || blocks.length>=499)) continue;
     const option = button(kind==="IF" ? "IF condition" : kind,()=>choose(()=>addNode(kind,edge)));
     option.setAttribute("aria-label",addLabel(kind));
     option.disabled = blocks.length>=500;
     options.append(option);
   }
-  if (edge && clipboard && !hasBranches() && blocks.length<500)
+  if (!verificationOnly && edge && clipboard && !hasBranches() && blocks.length<500)
     options.append(button("Paste node",()=>choose(()=>insertBlock({...clipboard,key:newKey()},edge.to))));
   trigger.setAttribute("aria-expanded","true");
   insertionMenu.onclose = () => trigger.setAttribute("aria-expanded","false");
@@ -675,6 +699,7 @@ function select(id) {
   const node = nodes.find(node => node.id === id);
   if (draft && node?.block) node.block = blocks.find(b => b.key === node.block.key);
   properties(node);
+  if (draft) updateTools();
   paintMap();
 }
 
@@ -767,6 +792,7 @@ function draw(layout = false) {
   updateIdentity();
   vb("title").textContent = draft?.name ?? (blocks.length === 1 ? blocks[0].title ?? blocks[0].view.definition.title : "Test canvas");
   vb("details").hidden = vb("author").hidden = vb("summary").hidden = !draft;
+  vb("row-verification").hidden = !draft;
   if (draft) {
     vb("summary").replaceChildren(make("strong", draft.suiteName), make("p", draft.description, "muted"));
     updateTools();

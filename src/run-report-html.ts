@@ -37,8 +37,9 @@ function field(label: string, value: string) {
 }
 
 export function renderRunReportHtml(report: RunReport, runId: string, startedAt: string, {
-  title, stepNames = [], failure,
-}: { title?: string; stepNames?: (string | undefined)[]; failure?: FailureDetails } = {}): string {
+  title, stepNames = [], failure, includeIterationValues = false, includeIterationNames = false,
+}: { title?: string; stepNames?: (string | undefined)[]; failure?: FailureDetails;
+  includeIterationValues?: boolean; includeIterationNames?: boolean } = {}): string {
   const safeTitle = html(title || "Test run");
   const start = [report.startedAt, startedAt].find(date => typeof date === "string" && Number.isFinite(Date.parse(date)));
   const details = failure ? ([
@@ -54,6 +55,24 @@ export function renderRunReportHtml(report: RunReport, runId: string, startedAt:
     return '<tr><th scope="row">Step ' + (index + 1) + (name ? " · " + html(name) : "") + "</th><td>" +
       verdict(report.cancelled && step?.status==="execution-error" ? "cancelled" : step?.status) + "</td><td>" + (step?.status === "skipped" ? "—" : duration(step?.durationMs)) + "</td></tr>";
   }).join("");
+  const group = report.iterationGroup;
+  const exact = (value: string | undefined) => value === undefined ? "Unavailable" : JSON.stringify(value);
+  const iterations = group && `<section aria-labelledby="iterations">
+    <h2 id="iterations">Dataset iterations</h2>
+    <p>1 test · ${group.rows.length} selected · ${group.rows.filter(row => row.attemptId).length} attempts · ${html(group.completion)}</p>
+    <p>Dataset v${group.datasetRevision} · Seed ${html(group.seed)}</p>
+    ${group.rows.map((row,index) => {
+      const assertion = row.steps.find(step => step.id === row.assertionId);
+      return `<details><summary>Row ${index+1} · ${html(row.verdict.replaceAll("-"," "))} · ${duration(row.durationMs)}</summary>
+        ${row.reason ? "<p>"+html(row.reason)+"</p>" : ""}
+        ${row.fill ? `<dl>${field("Input",row.fill.method+" · "+row.fill.difference)}
+          ${includeIterationValues ? field("Requested",exact(row.fill.requested))+field("Observed",exact(row.fill.observed)) : ""}
+          ${row.fill.validity ? field("Native validity",JSON.stringify(row.fill.validity)) : ""}</dl>` : ""}
+        ${assertion ? `<dl>${field("Application assertion",verdict(assertion.status))}
+          ${includeIterationValues ? field("Expected rendered text",exact(assertion.expected))+field("Observed rendered text",exact(assertion.observed)) : ""}</dl>` : ""}
+        <ol>${row.steps.map((step,index) => `<li>${includeIterationNames ? html(step.description) : "Step "+(index+1)} · ${verdict(step.status)}</li>`).join("")}</ol>
+      </details>`;
+    }).join("")}</section>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -82,10 +101,10 @@ export function renderRunReportHtml(report: RunReport, runId: string, startedAt:
     <header><h1>${safeTitle}</h1><strong>${verdict(report.cancelled ? "cancelled" : report.status)}</strong></header>
     <dl class="metadata">${field("Run ID", runId)}${field("Started (UTC)", start ? new Date(start).toISOString() : "Unavailable")}${field("Duration", duration(report.durationMs))}</dl>
     ${failure && details ? '<section class="failure"><h2>' + (failure.index >= 0 ? "First failure · Step " + (failure.index + 1) : "Run diagnostic") + "</h2><dl>" + details + "</dl></section>" : ""}
-    <section aria-labelledby="execution-steps">
+    ${iterations || `<section aria-labelledby="execution-steps">
       <h2 id="execution-steps">Execution steps</h2>
       ${rows ? '<table aria-labelledby="execution-steps"><thead><tr><th scope="col">Step</th><th scope="col">Outcome</th><th scope="col">Duration</th></tr></thead><tbody>' + rows + "</tbody></table>" : "<p>No steps recorded.</p>"}
-    </section>
+    </section>`}
   </main>
 </body>
 </html>

@@ -7,7 +7,7 @@ const fingerprint = data => JSON.stringify(data, (_, value) => value && typeof v
 
 function authoredGraph() {
   const {name, description, suiteId, page} = draft;
-  return {schemaVersion:hasBranches()?2:1,name,description,suiteId,page,links,grouping,expanded:[...expanded],
+  return {schemaVersion:hasBranches()?2:1,name,description,suiteId,page,iterations:draft.iterations,links,grouping,expanded:[...expanded],
     closedVisits:[...closedVisits],moved:[...moved],blocks:blocks.map(({view, approved, target, ...item}) => {
       if (!target) return item;
       const {id,page,name,type,revision,targetIdentity} = target;
@@ -51,10 +51,23 @@ function syncWorking() {
   dirty = baseline !== text;
   vb("dirty").textContent = (dirty ? "Unsaved draft" : binding?.fileId ? "Approved v" + binding.version + " · working copy" :
     binding?.status || "Saved draft") + (binding?.base ? " · based on " + binding.base : "");
+  const detach = vb("detach-iterations");
+  detach.hidden = !data.iterations || data.blocks.some(block => block.key === data.iterations.fill && block.action === "fill");
+  detach.onclick = () => {
+    if (!confirm("Detach the dataset from this working copy?")) return;
+    remember();
+    draft = {...draft,iterations:undefined};
+    draw(true);
+  };
   vb("discard").disabled = !dirty;
   updateIdentity();
   recoveryError();
   if (!dirty) return removeRecovery(recoveryKey);
+  if (data.iterations) {
+    removeRecovery(recoveryKey);
+    recoveryError("Save the draft to retain the dataset selection and reviewed expectations.");
+    return;
+  }
   try {
     if (sensitiveDraft(data)) {
       removeRecovery(recoveryKey);
@@ -239,7 +252,7 @@ async function restoreGraph(data, record, saved) {
   binding = record;
   baseline = saved && fingerprint(saved);
   const {name,description,suiteId,page} = data;
-  draft = {name,description,suiteId,page:initialPage(suiteId,page),suiteName:suiteCatalogue.suites.find(s => s.id === suite)?.name};
+  draft = {name,description,suiteId,iterations:data.iterations,page:initialPage(suiteId,page),suiteName:suiteCatalogue.suites.find(s => s.id === suite)?.name};
   blocks = restored;
   serial = Math.max(serial,...blocks.map(b => Number(b.key.slice(5))));
   links = data.links;

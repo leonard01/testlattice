@@ -92,6 +92,7 @@ function semanticGraph(graph:Graph) {
 }
 
 async function graphical(graph:Graph,scope:Selection,sources:VerifySources):Promise<Prepared> {
+  check(!graph.iterations, "Validate and approve the selected rows, then run the test individually.");
   const {selected,outside}=selectRegion(graph,scope);
   const catalogue=await sources.graphical(graph.suiteId);
   const compiled=await compileVisual(graph,catalogue,"verification",1,false,selected);

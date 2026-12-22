@@ -1,12 +1,21 @@
 import { estimateModelTokens } from "./token-estimation.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { DatasetError, DatasetStore, datasetIdSchema, datasetRevisionSchema } from "./dataset-store.js";
+import { generateText } from "./generators/text.js";
+import { MAX_DATASET_BYTES } from "./generators/contracts.js";
+import { textExport } from "./generators/exports.js";
+import { createQuickTextGenerator } from "./quick-text-generator.js";
+import { TextMetadataError, type TextFieldMetadataProvider } from "./text-field-metadata.js";
 import { existsSync, type Dirent } from "node:fs";
 import { mkdir, readFile, readdir, rm, unlink, writeFile, rmdir } from "node:fs/promises";
 import { loadEnvFile } from "node:process";
 import { join, resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID, createHash } from "node:crypto";
-import { executionNodes, prepareExecution } from "./visual-execution.js";
+import { executionNodes, prepareExecution, resolveInstructions } from "./visual-execution.js";
+import { resolveIterations } from "./iteration-plan.js";
+import { iterationReport, runIterations } from "./iteration-run.js";
+import { replaceDiscoveryJSON } from "./discovery-local-json.js";
 import { createVerificationSessions } from "./verification-session.js";
 import type { Sources } from "./visual-compiler.js";
 import { createVisualStorage } from "./visual-storage.js";
@@ -293,7 +302,11 @@ function failureShareDetails(report: RunReport, diagnosis: ReturnType<typeof dia
  * there is deliberately no public-network listener or user authentication.
  */
 export async function createReviewServer(outputDir = "generated", suppliedBrowser?: Browser, groqOverride?: ModelProvider, discoveryVaultKey?: string,
-  authenticationDiscovery = false, { experimentalMemory = false, advancedDiscovery: guidedDiscoveryOptIn = false, manualCredentialDiscovery = false, elementTargetReview = false } = {}) {
+  authenticationDiscovery = false, { experimentalMemory = false, advancedDiscovery: guidedDiscoveryOptIn = false,
+    manualCredentialDiscovery = false, elementTargetReview = false, textFieldMetadata }: {
+      experimentalMemory?:boolean; advancedDiscovery?:boolean; manualCredentialDiscovery?:boolean;
+      elementTargetReview?:boolean; textFieldMetadata?:TextFieldMetadataProvider;
+    } = {}) {
   // Only an isolated server created for tests or benchmarks can opt in.
   const advancedDiscovery = experimentalMemory && guidedDiscoveryOptIn;
   const authenticationDiscoveryEnabled = experimentalMemory && authenticationDiscovery;
@@ -310,7 +323,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("const elementTargetReviewEnabled = false;", "const elementTargetReviewEnabled = " + elementTargetReview + ";");
   const [builder, ...modules] = await Promise.all(["visual-builder.html", "visual-model.js", "visual-graph.js",
     "conditional-graph.js", "condition-editor.js", "visual-conditional.js", "conditional-outline.js", "visual-connections.js", "visual-properties.js", "visual-persistence.js", "visual-diagnostics.js",
-    "visual-review.js", "visual-tools.js", "editor-adapter.js", "editor-switch.js", "visual-execution.js", "verification.js", "visual-builder.js"]
+    "visual-review.js", "visual-tools.js", "editor-adapter.js", "editor-switch.js", "visual-execution.js", "verification.js", "visual-builder.js", "generators.js"]
     .map(file => readFile(new URL("../demo/" + file, import.meta.url), "utf8")));
   const renderedHtml = html.replace("<!-- group-flow-editor -->", () => groupEditor)
     .replace("/* group-flow-script */", () => transitionScript + "\n" + groupScript)
@@ -318,6 +331,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     .replace("/* visual-module */", () => "const visualWorkspace = " +
       JSON.stringify(createHash("sha256").update(resolve(outputDir)).digest("hex")) + ";\n" + modules.join("\n"));
   const savedDir = resolve(outputDir);
+  const datasets = new DatasetStore(join(savedDir, "datasets"));
   const testSuites = createTestSuiteStore(savedDir, () => listApproved(true));
   const discoveryElements = createDiscoveryElementStore(savedDir);
   const previews = createElementPreviewStore();
@@ -608,15 +622,15 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
   async function persistRun(job: RunJob, state: "finished" | "error"): Promise<void> {
     await mkdir(job.outputDir, { recursive: true });
     if (state === "finished" && job.report?.executionKind) {
-      if (job.report.decisions) job.evidenceProof=await savedFlowTests.sealVisual("run",
+      if (job.report.decisions || job.report.iterationGroup) job.evidenceProof=await savedFlowTests.sealVisual("run",
         [job.id,job.fileId,job.revisionDigest,job.report]);
-      await writeFile(join(job.outputDir, "report.json"), JSON.stringify(job.report, null, 2) + "\n");
+      await replaceDiscoveryJSON(join(job.outputDir, "report.json"), JSON.stringify(job.report, null, 2) + "\n", true);
     }
-    await writeFile(join(job.outputDir, "run-metadata.json"), JSON.stringify({
+    await replaceDiscoveryJSON(join(job.outputDir, "run-metadata.json"), JSON.stringify({
       schemaVersion: 1, fileId: job.fileId, suiteId: job.suiteId,
       startedAt: job.startedAt, state, error: job.error, baseURL: job.baseURL, testSuite: job.testSuite, version: job.version,
       revisionDigest:job.revisionDigest,evidenceProof:job.evidenceProof,
-    }, null, 2) + "\n");
+    }, null, 2) + "\n",true);
   }
 
   function suiteIdentity(value: unknown): SuiteIdentity | undefined {
@@ -664,6 +678,25 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       try {
         metadata = JSON.parse(await readFile(join(folder, "run-metadata.json"), "utf8")) as unknown;
       } catch { /* Pre-history runs have report.json but no metadata */ }
+      if (!metadata || !report) {
+        try {
+          const checkpoint = JSON.parse(await readFile(join(folder,"iteration-journal.json"),"utf8"));
+          const { proof, details, report: partial } = checkpoint;
+          if (validRunReport(partial) && partial.iterationGroup &&
+              await savedFlowTests.verifyVisual("run",[id,details.fileId,details.revisionDigest,partial],proof)) {
+            const group = partial.iterationGroup;
+            if (group.completion === "running") {
+              group.completion = "incomplete";
+              for (const row of group.rows) if (row.verdict === "incomplete") {
+                row.verdict = row.attemptId ? "incomplete" : "skipped";
+                row.reason = row.attemptId ? "Interrupted during execution." : "Interrupted before dispatch.";
+              }
+            }
+            report = iterationReport(partial,group);
+            metadata = {...details,evidenceProof:await savedFlowTests.sealVisual("run",[id,details.fileId,details.revisionDigest,report])};
+          }
+        } catch { /* A missing or unverifiable journal cannot attest a result. */ }
+      }
       const details = metadata && typeof metadata === "object"
         ? metadata as Record<string, unknown> : {};
       const state = details.state === "error" ? "error" : "finished";
@@ -671,7 +704,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const startedAt = validISO(details.startedAt) ? details.startedAt :
         report && validISO(report.startedAt) ? report.startedAt : undefined;
       if (!startedAt) continue;
-      if (report?.decisions && !(typeof details.evidenceProof==="string" &&
+      if ((report?.decisions || report?.iterationGroup) && !(typeof details.evidenceProof==="string" &&
         await savedFlowTests.verifyVisual("run",[id,details.fileId,details.revisionDigest,report],details.evidenceProof))) continue;
       restored.push({
         evidenceProof:typeof details.evidenceProof==="string" ? details.evidenceProof : undefined,
@@ -1025,6 +1058,21 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       return {pages:[flow,...continuation]};
     },
   });
+  async function suiteTargets(suiteId:string,url:string) {
+    const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(),suiteId);
+    if (!membership.pages.some(page => page.url === url))
+      throw new DiscoveryElementStoreError(400,"Choose a page in this suite.");
+    return manualFlows.draftTargets(url);
+  }
+  const quickText = createQuickTextGenerator({
+    workspace:savedDir,datasets,provider:textFieldMetadata,
+    loadTarget:async ({suiteId,field}) => {
+      const targets = await suiteTargets(suiteId,field.pageUrl);
+      if (String(targets.elementRevision) !== field.revision) return;
+      return targets.elements.find(target => target.id === field.elementId &&
+        target.targetIdentity === field.fingerprint && target.actions.some(action => action.id === "fill"))?.textFieldFacts;
+    },
+  });
   const visual = createVisualStorage(savedDir,visualSources, (name,url,id)=>assertUniqueName(name,url,undefined,undefined,id),savedFlowTests,async ({definition,bindings},ms)=>{
     const [click,boundary]=bindings as [{target:import("./discovery-flow-run-policy.js").FlowTarget},
       {transition:import("./runner.js").ReviewedFlowTransition}];
@@ -1032,7 +1080,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     const report=await runDiscoveryFlow(definition,transition.source,new Map([[transition.stepId,{...click.target,timeoutMs:ms}]]),
       suppliedBrowser,ms,{transitions:[transition]});
     return report.status==="passed" && report.steps.at(-1)?.transition?.actualUrl===transition.destination;
-  });
+  },datasets);
 
   const verification=createVerificationSessions({graphical:visualSources,flow:savedFlowTests.forVerification},
     suppliedBrowser,id=>{
@@ -1126,6 +1174,30 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
     const controller=job.controller=new AbortController();
     const events={signal:controller.signal,progress:(event:RunProgress)=>{job.progress=event;}};
     if (saved.graphical) {
+      const item = saved.graphical;
+      if (item.iterations) {
+        const plan = item.iterations;
+        const resolved = resolveIterations(item.graph,item,plan);
+        return runIterations({
+          startedAt:job.startedAt,approvalDigest:job.revisionDigest,plan,resolved,signal:controller.signal,
+          onTerminal:() => { job.controller = undefined; },
+          execute:async (row,observe,unsafe) => {
+            const {targets,capture} = resolveInstructions(row);
+            return runDiscoveryFlow(row.definition,base.href,targets,suppliedBrowser,timeoutMs,{
+              ...capture,signal:controller.signal,iterationInput:{stepId:plan.fillStep,field:plan.field,observe,unsafe},
+            });
+          },
+          checkpoint:async report => {
+            const details = {
+              fileId:job.fileId,startedAt:job.startedAt,baseURL:job.baseURL,testSuite:job.testSuite,
+              version:job.version,revisionDigest:job.revisionDigest,state:"finished",
+            };
+            const proof = await savedFlowTests.sealVisual("run",[job.id,job.fileId,job.revisionDigest,report]);
+            await replaceDiscoveryJSON(join(job.outputDir,"iteration-journal.json"),JSON.stringify({details,report,proof}),true);
+            job.report = report;
+          },
+        });
+      }
       const {targets,capture}=prepareExecution(saved.graphical);
       return runDiscoveryFlow(saved.definition,base.href,targets,suppliedBrowser,timeoutMs,{...capture,...events})
         .then((report):RunReport=>({...report,executionKind:"graphical"}));
@@ -1162,7 +1234,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       lineage=new Set((await visual.list(graphical.graph.suiteId)).flatMap(r=>
         r.testId===graphical.testId && "fileId" in r && r.runnable ? [r.fileId] : []));
     }
-    const steps=graphical ? executionNodes(graphical) : definition.steps.slice(flowSource ? 1 : 0);
+    const steps=graphical?.iterations ? [] : graphical ? executionNodes(graphical) : definition.steps.slice(flowSource ? 1 : 0);
     const ids=new Set(steps.map(step=>step.id));
     if(job.report && (job.report.testId!==definition.id || job.report.steps.some(s=>!ids.has(s.id)) ||
       new Set(job.report.steps.map(s=>s.id)).size!==job.report.steps.length)) throw Error();
@@ -1221,6 +1293,95 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
       if (path.startsWith("/api/") && !localOrigin(req)) {
         json(res, 403, { error: "Requests must come from this loopback review interface" });
+        return;
+      }
+      if (path === "/api/generators") {
+        if (req.method !== "POST" || req.headers.origin !== "http://" + req.headers.host ||
+            req.headers["x-testlattice"] !== "workspace") {
+          json(res, 403, { error: "Use the local Generators workspace." });
+          return;
+        }
+        try {
+          const input = await readJSON(req, MAX_DATASET_BYTES) as Record<string, unknown>;
+          if (!input || typeof input !== "object" || Array.isArray(input)) throw new DatasetError("Check the generator fields.", 400);
+          const offset = typeof input.offset === "number" && Number.isSafeInteger(input.offset) && input.offset >= 0 ? input.offset : 0;
+          const limit = 100;
+          switch (input.operation) {
+            case "quick-context":
+              json(res,200,await serializePersistence(() => quickText.prefill(input.quick)));
+              return;
+            case "preview": {
+              if (input.quick !== undefined) {
+                const { generated,provenance,digest } = await serializePersistence(() => quickText.materialize(input.quick,input.config));
+                json(res,200,{...generated,resolution:provenance.resolution,digest});
+                return;
+              }
+              const result = generateText(input.config);
+              if (Buffer.byteLength(JSON.stringify(result)) > MAX_DATASET_BYTES) {
+                throw new DatasetError("The preview exceeds 8 MiB. Reduce the case count or value limits.", 413);
+              }
+              json(res, 200, result);
+              return;
+            }
+            case "save":
+              json(res, 200, await datasets.save(input.dataset));
+              return;
+            case "quick-save":
+              json(res,200,await serializePersistence(() => quickText.save(input.quick,input.config,input.selection)));
+              return;
+            case "validate": {
+              const revision = await datasets.save(input.dataset,true);
+              json(res, 200, { count:revision.rows.length, duplicates:revision.rows.filter(row => row.duplicate).length });
+              return;
+            }
+            case "list":
+              json(res, 200, await datasets.list(typeof input.query === "string" ? input.query.slice(0, 120) : "", offset, limit));
+              return;
+            case "revisions":
+              json(res, 200, await datasets.listRevisions(datasetIdSchema.parse(input.id), offset, limit));
+              return;
+            case "open": {
+              const { rows, generated, ...revision } = await datasets.read(datasetIdSchema.parse(input.id), datasetRevisionSchema.parse(input.revision));
+              const { config, omitted, hash } = generated;
+              const pageSize = 500;
+              // The standalone editor needs the original value when reopening an edited row.
+              const originals = input.includeOriginals === true
+                ? new Map(generated.cases.map(({caseId,value,tags}) => [caseId,{value,tags}]))
+                : undefined;
+              const pageRows = rows.slice(offset,offset+pageSize).map(row => {
+                const original = row.origin === "edited" && row.caseId ? originals?.get(row.caseId) : undefined;
+                return original ? {...row,original} : row;
+              });
+              json(res, 200, {
+                ...(!offset && { ...revision, generated:{config,omitted,hash} }),
+                rows:pageRows, nextOffset:rows.length > offset+pageSize ? offset+pageSize : null,
+              });
+              return;
+            }
+            case "export":
+              if (!Array.isArray(input.values) || input.values.length > 5_000 ||
+                  (input.format !== "json" && input.format !== "csv" && input.format !== "txt")) {
+                throw new DatasetError("Choose a supported format and at most 5,000 values.", 400);
+              }
+              try { json(res, 200, textExport(input.values, input.format)); }
+              catch (error) {
+                throw new DatasetError(error instanceof Error && error.constructor === Error ?
+                  error.message : "Check the dataset values.", 400);
+              }
+              return;
+            default:
+              throw new DatasetError("Choose a generator operation.", 400);
+          }
+        } catch (error) {
+          const errors = error && typeof error === "object" && "issues" in error && Array.isArray(error.issues) ? error.issues : [];
+          const problem = errors[0];
+          const known = error instanceof DatasetError || error instanceof DiscoveryElementStoreError || error instanceof TestSuiteStoreError;
+          json(res, known ? error.status : error instanceof TextMetadataError || problem ? 400 : 500, {
+            error: known || error instanceof TextMetadataError ? error.message :
+              problem ? [problem.path.join("."), problem.message].filter(Boolean).join(" · ") :
+              "The generator could not complete this operation. Check workspace storage and the data size.",
+          });
+        }
         return;
       }
       if (["/api-testing","/api-testing.js","/api-testing.css","/api/workbench"].includes(path)) {
@@ -1403,12 +1564,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           return;
         }
         try {
-          const result = await serializePersistence(async () => {
-            const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(), suiteId);
-            if (!membership.pages.some(page => page.url === url))
-              throw new DiscoveryElementStoreError(400, "Choose a page in this suite.");
-            return manualFlows.draftTargets(url);
-          });
+          const result = await serializePersistence(() => suiteTargets(suiteId,url));
           json(res, 200, result);
         } catch (error) {
           const known = error instanceof TestSuiteStoreError || error instanceof DiscoveryElementStoreError;
@@ -1580,6 +1736,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           const details = (names || includeFailure) && !report.cancelled && report.status !== "cancelled" && report.status !== "passed"
             ? failureShareDetails(report, diagnoseRun(report)) : undefined;
           const document = renderRunReportHtml(report, id, job.startedAt, {
+            includeIterationValues: includeFailure,includeIterationNames: names,
             title: names ? (details ? details.testName : shareReportText(report.title)) : undefined,
             stepNames: names ? report.steps.map(step => step && portableStepNameKinds.has(step.actionKind ?? "")
               ? (step === failed ? details?.stepDescription : shareReportText(step.description)) : undefined) : undefined,
@@ -3041,6 +3198,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             const saved = await readApproved(fileId);
             if (saved.graphical) {
               if(!group || group.id!==saved.graphical.graph.suiteId) throw Error("Select the approved suite.");
+              if(saved.graphical.iterations) throw Error("Run dataset iterations individually from the approved test.");
               prepareExecution(saved.graphical);
             }
             if (!group && saved.flowTest) throw new Error("Choose the current suite to batch-run saved-flow tests.");
@@ -3135,7 +3293,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       if (path === "/api/run/cancel") {
         const id=(body as {id?:string})?.id;
         const job=id && jobs.get(id);
-        if (!job || id!==activeRun || !job.controller || job.report || job.state!=="running") {
+        if (!job || id!==activeRun || !job.controller || job.controller.signal.aborted ||
+            job.report && job.report.iterationGroup?.completion !== "running" || job.state!=="running") {
           json(res,409,{error:"This individual run is no longer active."}); return;
         }
         job.controller.abort();
@@ -3173,7 +3332,10 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           if(saved.graphical) {
             if (!group || group.id!==input.testSuiteId || group.id!==saved.graphical.graph.suiteId ||
                 base.href!==saved.graphical.definition.sourceUrl) throw Error("Select the exact approved suite and page.");
-            prepareExecution(saved.graphical);
+            if (saved.graphical.iterations) {
+              for (const row of resolveIterations(saved.graphical.graph,saved.graphical,saved.graphical.iterations))
+                resolveInstructions(row);
+            } else prepareExecution(saved.graphical);
           }
           if (input.testSuiteId !== undefined && group?.id !== input.testSuiteId)
             throw new TestSuiteStoreError(409, "Suite membership changed. Refresh Run Tests and select the test again.");
