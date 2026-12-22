@@ -1582,8 +1582,8 @@ test("an approved legacy linked check still requires a new occurrence on replay"
       await closed;
       await expect.poll(async () => {
         const result = await request.get(f.reviewURL + "/api/runs/" + job.id).then(response => response.json());
-        return result.report && [result.report.status, result.report.steps[2].id, result.report.steps[2].expected];
-      }).toEqual([verdict, check.id, value]);
+        return [result.state, result.report?.status, result.report?.steps[2]?.id, result.report?.steps[2]?.expected];
+      }).toEqual(["finished", verdict, check.id, value]);
       expect(f.events).toEqual([`input:${value}`, variant === "original" ? `added:${value}` : "enabled"]);
     }
     expect(f.counts().providerCalls).toBe(0);
@@ -2239,8 +2239,10 @@ test("a reviewed native button can enable and change caption without accepting a
     if (run.ok()) await closed;
     expect(run.ok()).toBe(true);
     const { id } = await run.json();
-    await expect.poll(async () => (await request.get(f.reviewURL + "/api/runs/" + id).then(response => response.json())).report?.status)
-      .toBe("passed");
+    await expect.poll(async () => {
+      const result = await request.get(f.reviewURL + "/api/runs/" + id).then(response => response.json());
+      return [result.state, result.report?.status];
+    }).toEqual(["finished", "passed"]);
     expect(f.events).toEqual(["scheduled", "ready", "activated:true"]);
     expect(f.counts().providerCalls).toBe(0);
   } finally { await f.close(); }
