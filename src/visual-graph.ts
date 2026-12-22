@@ -54,7 +54,7 @@ const block = z.object({
     "set-date","set-time","set-color","check","uncheck","turn-on","turn-off","expand","collapse","attach-demo-file"]).optional(),
   value:field.optional(), timeoutMs:revision.optional(), waitForNextMs:revision.optional(),
   assertion:z.enum(["assert-text","assert-visible","assert-count","assert-url","find-text","assert-new-text"]).optional(),
-  afterKey:key.optional(), expected:field.optional(), by:label.optional(), role:label.optional(), locator:field.optional(),
+  afterKey:key.optional(), rowTextFrom:key.optional(), expected:field.optional(), by:label.optional(), role:label.optional(), locator:field.optional(),
   region:savedTextRegion.optional(), scope:label.optional(), match:label.optional(), empty:z.boolean().optional(),
   destination:page.optional(), mode:z.enum(["navigate","interaction"]).optional(), trigger:field.optional(), windowMs:revision.optional(), reviewProof:z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).strict();

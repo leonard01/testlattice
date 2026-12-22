@@ -236,9 +236,14 @@ export function createVisualStorage(root:string, getSources:(suiteId:string)=>Pr
       const next = randomUUID();
       if (pending.size >= 100) pending.delete(pending.keys().next().value!);
       pending.set(next,{id:logicalId,hash,expires:Date.now()+600000});
+      const rowTextKeys = new Set(graph.blocks.filter(block => block.rowTextFrom).map(block => block.key));
+      const rowTextStepIds = new Set((result.bindings as {key?:string;step?:{id:string}}[])
+        .filter(binding => binding.key && rowTextKeys.has(binding.key)).map(binding => binding.step?.id));
+      const sourceName = graph.blocks.find(block => block.key === graph.iterations?.fill)?.target?.name;
       const iterationPreview = iterations?.resolved.map(({row,definition}) => ({
-        rowId:row.id, steps:definition.steps.map(({description,action}) => ({
+        rowId:row.id, steps:definition.steps.map(({id,description,action}) => ({
           description, kind:action.kind,
+          ...(rowTextStepIds.has(id) && {expectedSource:`Current row from Enter text on ${sourceName}`}),
           ...(action.kind === "fill" && {value:action.value}),
           ...(action.kind.startsWith("assert-") && "expected" in action && {expected:action.expected}),
         })),

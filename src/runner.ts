@@ -405,6 +405,7 @@ async function executeTest(
           if (!independent && !before) throw new DiscoveryRunFailure("action");
           await flowPage.check();
           const readiness = (authoring || action.expected.trim()) && readinessWaitMs !== undefined ? { timeoutMs: readinessWaitMs, signal } : undefined;
+          if (textCapture?.iterationInput && independent && !authoring) result.expected = action.expected;
           const locate=verifying && independent && !region && !headingsOnly && options.locateText?.id===step.id ? options.locateText : undefined;
           const { observation, matched, areaError } = await observeFlowText(page, before, timeout, action.expected || undefined,
             independent ? "visible" : "new", { region, headingsOnly, authoring, includeLocations: !!locate || !!(independent && textCapture?.onResult && !region && !headingsOnly) }, readiness,

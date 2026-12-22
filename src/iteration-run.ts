@@ -46,6 +46,9 @@ function safeStep(step:StepResult): StepResult {
     actionKind:step.actionKind,textMatch:step.textMatch,reach:step.reach,
     expected:safeValue(step.expected),observed:safeValue(step.observed),
     observedIsDiagnostic:step.observedIsDiagnostic,
+    flowText:step.flowText?.evidence?.count === undefined ? undefined : { evidence:{
+      count:step.flowText.evidence.count, partial:step.flowText.evidence.partial,
+    } },
     error:step.status === "assertion-failed" ? "The approved expectation was not met." :
       step.status === "execution-error" ? "The reviewed action could not be completed." : undefined,
   };
@@ -111,7 +114,8 @@ export async function runIterations(options:{
           (!result.steps.length || result.steps[0].status !== "passed" || attempt.fill.difference === "unavailable"));
         const observedDifference = ["shorter-prefix","changed","drift"].includes(attempt.fill.difference);
         const missingApplicationEvidence = application?.status !== "passed" ||
-          application.actionKind === "assert-text" && application.observed === undefined;
+          application.actionKind === "assert-text" && application.observed === undefined &&
+          !(application.flowText?.evidence?.count && application.flowText.evidence.count > 0);
         attempt.verdict = result.status === "cancelled" ? "cancelled" :
           observedDifference || result.status === "passed" && (attempt.fill.difference !== "exact" ||
             attempt.fill.observed === undefined || missingApplicationEvidence) ? "blocked" : result.status;

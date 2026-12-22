@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import {branchPlan,conditionProblem} from "../demo/conditional-graph.js";
 import type {Probe} from "./conditional-evaluation.js";
 import type {Group} from "./visual-graph.js";
-import { draftProblem } from "../demo/visual-model.js";
+import { normalizeIterationText } from "./iteration-contract.js";
+import { draftProblem, rowTextLabel } from "../demo/visual-model.js";
 import { transitionProblem } from "../demo/visual-graph.js";
 import { authoredStepSchema, resolveOrdinarySteps, type createManualDiscoveryFlowStore, type ResolvedManualFlow } from "./manual-discovery-flow-store.js";
 import type { createDiscoveryElementStore } from "./discovery-element-store.js";
@@ -86,6 +87,14 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
     if (plan) enter(b.key,index);
     const previous = plan ? byKey.get(plan.prior.get(b.key)!) : order[index-1];
     const next = plan ? byKey.get(plan.next.get(b.key)!) : order[index+1], prefix = b.key + " · ";
+    const rowSource = b.rowTextFrom ? byKey.get(b.rowTextFrom) : undefined;
+    if (b.rowTextFrom) {
+      check(!verification && graph.schemaVersion === 1 && rowSource?.key === graph.iterations?.fill &&
+        rowSource?.kind === "Action" && rowSource.action === "fill" && order.indexOf(rowSource) < index &&
+        b.kind === "Verification" && b.assertion === "find-text" && b.scope === "page" &&
+        b.expected === undefined && !b.region,
+        prefix + "Bind the whole-page check to a preceding Enter text step that uses dataset rows.");
+    }
     if (b.kind==="Join") {
       fields(b,[]);
       check(!b.page && !b.description,prefix+"Join inherits the page of both arms.");
@@ -157,7 +166,7 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
       continue;
     }
     check(b.page === page, prefix + "Match the preceding page or add an explicit transition.");
-    const description = b.description?.trim() || b.assertion || b.action || b.kind;
+    const description = b.description?.trim() || (b.rowTextFrom ? rowTextLabel : b.assertion) || b.action || b.kind;
     if (b.kind === "Page transition") {
       fields(b,["mode","destination","windowMs","trigger","reviewProof"]);
       if (b.mode === "interaction") {
@@ -191,10 +200,10 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
     const action = b.kind === "Action";
     if (action || b.assertion === "find-text" || b.assertion === "assert-new-text") {
       fields(b,action ? ["target","action","value","timeoutMs","waitForNextMs"] :
-        ["assertion","expected",...(b.assertion === "find-text" ? ["scope","region"] : ["afterKey"])]);
+        ["assertion","expected",...(b.assertion === "find-text" ? ["scope","region","rowTextFrom"] : ["afterKey"])]);
       const parsed = authoredStepSchema.safeParse({id:stepId(b.key), ...(action ?
         {elementId:target?.id,action:b.action,...(b.value!==undefined && {value:b.value}),timeoutMs:b.timeoutMs,waitForNextMs:b.waitForNextMs} :
-        {action:b.assertion,value:b.expected,...(b.region && {region:b.region}),...(b.scope === "heading" && {target:"heading"}),
+        {action:b.assertion,value:rowSource ? normalizeIterationText(rowSource.value ?? "") : b.expected,...(b.region && {region:b.region}),...(b.scope === "heading" && {target:"heading"}),
           ...(b.afterKey && {afterStepId:stepId(b.afterKey)})})});
       check(parsed.success, prefix + "Check the interaction, timing and expected value.");
       const saved = target ? await sources.recall({url:page}) : undefined;

@@ -155,11 +155,16 @@ function configuration(node, panel) {
   }
   if (node.kind==="Verification") {
     if (block.assertion==="find-text") {
-      input("Expected text","expected",true);
+      if (block.rowTextFrom) {
+        const source = currentBlock(block.rowTextFrom);
+        note(draft.iterations?.fill === source?.key && source?.target ?
+          `Current row from Enter text on ${source.target.name} · Dataset v${draft.iterations.dataset.revision}` :
+          "Attach dataset rows to the preceding Enter text step or replace this verification.");
+      } else input("Expected text","expected",true);
       note("Text · Exact · "+(block.region ? "Area "+block.region.alias :
         block.scope==="heading" ? "Visible heading" : block.scope==="page" ? "Visible page text" : "Choose scope")+
         " · "+(block.page || "Choose a page"));
-      if (block.scope==="page") panel.append(button("Find text location",()=>openVerification(true,id)));
+      if (block.scope==="page" && !block.rowTextFrom) panel.append(button("Find text location",()=>openVerification(true,id)));
     } else {
       note([checks[block.assertion] || "Choose an assertion",block.match,block.scope,
         block.empty && "Expect empty string",block.target?.name || block.locator].filter(Boolean).join(" · "));
@@ -265,7 +270,7 @@ function configuration(node, panel) {
   } else if (node.kind === "Verification") {
     const clearLocator = { role: undefined, locator: undefined, target: undefined };
     choose("Assertion", "assertion", { "": "Choose assertion", ...checks, "find-text":"Text", "assert-text":"Text on target" }, {
-      ...clearLocator, by: undefined, match: undefined, scope: undefined, region: undefined, expected: undefined, empty: undefined, afterKey: undefined,
+      ...clearLocator, by: undefined, match: undefined, scope: undefined, region: undefined, expected: undefined, empty: undefined, afterKey: undefined, rowTextFrom: undefined,
     });
     const kind = block.assertion;
     if (["assert-text", "assert-count", "assert-visible"].includes(kind)) {
@@ -307,7 +312,7 @@ function configuration(node, panel) {
     }
     if (kind === "find-text") {
       note("Exact visible text normalises whitespace. For Contains or an empty string, choose Text on target.");
-      choose("Scope","scope",{"":"Choose scope",page:"Whole page",heading:"Visible heading",
+      if (!block.rowTextFrom) choose("Scope","scope",{"":"Choose scope",page:"Whole page",heading:"Visible heading",
         ...(block.region && {region:"Area · "+block.region.alias})},{region:undefined});
     }
     if (kind === "assert-new-text") {

@@ -4,7 +4,7 @@ import type { DatasetStore } from "./dataset-store.js";
 import type { TestDefinition } from "./domain.js";
 import { sensitiveDraft } from "../demo/visual-model.js";
 import { canonicalJSON } from "./generators/contracts.js";
-import { maxIterationBytes, maxIterationSteps, sealedIterationSchema, type SealedIterations } from "./iteration-contract.js";
+import { maxIterationBytes, maxIterationSteps, normalizeIterationText, sealedIterationSchema, type SealedIterations } from "./iteration-contract.js";
 import { testDefinitionSchema } from "./schema.js";
 import { assertInstructionCoverageReviewed } from "./requirement-preservation.js";
 import { isLocalIterationPage } from "./text-field-facts.js";
@@ -13,7 +13,7 @@ import { check, orderedBlocks, type Graph } from "./visual-graph.js";
 
 type Compiled = { definition: TestDefinition; bindings: unknown[] };
 const invalid = "Restore the approved iteration data or review and approve a new revision.";
-const normalizeExpected = (value:string) => value.replace(/\s+/g, " ").trim();
+type TextBinding = { key?:string; step?:{id:string;action:string;value?:string} };
 
 export function resolveIterations(graph: Graph, compiled: Compiled, plan: SealedIterations) {
   const { rows, selection, fillStep } = plan;
@@ -52,6 +52,16 @@ export function resolveIterations(graph: Graph, compiled: Compiled, plan: Sealed
     (!selection.assertion || step.id === selection.assertion) && step.action.kind.startsWith("assert-"));
   check(appCheck > canonicalFill, "Add an explicit application assertion after entering the dataset value.");
 
+  const pageChecks = sequence.flatMap((block,index) => {
+    if (!block.rowTextFrom) return [];
+    const binding = (compiled.bindings as TextBinding[]).find(entry => entry.key === block.key);
+    const stepIndex = compiled.definition.steps.findIndex(step => step.id === binding?.step?.id);
+    check(block.rowTextFrom === fill.key && index > fillIndex && block.scope === "page" &&
+      binding?.step?.action === "find-text" && stepIndex > canonicalFill &&
+      compiled.definition.steps[stepIndex].action.kind === "assert-text", invalid);
+    return [{ key:block.key, stepIndex }];
+  });
+
   return rows.map(row => {
     const definition = structuredClone(compiled.definition);
     const graphCopy = structuredClone(graph);
@@ -64,7 +74,7 @@ export function resolveIterations(graph: Graph, compiled: Compiled, plan: Sealed
     graphCopy.blocks.find(block => block.key === fill.key)!.value = row.value;
     if (assertion) {
       const expected = row.expected;
-      check(expected !== undefined && expected === normalizeExpected(expected),
+      check(expected !== undefined && expected === normalizeIterationText(expected),
         "Review each expected rendered text value. The exact matcher collapses and trims whitespace.");
       const action = definition.steps[appCheck].action;
       check(action.kind === "assert-text" && action.match !== "contains" && action.scope !== "search-results", invalid);
@@ -73,12 +83,21 @@ export function resolveIterations(graph: Graph, compiled: Compiled, plan: Sealed
       block.expected = expected;
       block.empty = expected === "";
     } else check(row.expected === undefined, "Remove the unused row expectations.");
+    check(pageChecks.length ? row.pageExpected && row.pageExpected === normalizeIterationText(row.value) :
+      row.pageExpected === undefined, invalid);
+    for (const {key,stepIndex} of pageChecks) {
+      const action = definition.steps[stepIndex].action;
+      const binding = (bindings as TextBinding[]).find(entry => entry.key === key);
+      check(action.kind === "assert-text" && binding?.step && row.pageExpected, invalid);
+      action.expected = row.pageExpected;
+      binding.step.value = row.pageExpected;
+    }
     check(testDefinitionSchema.safeParse(definition).success, "A selected row exceeds the supported action or assertion limits.");
     check(!sensitiveDraft(graphCopy) && !requireHumanCredentialValues(structuredClone(definition)),
       "Remove possible credential data before reviewing these rows.");
     assertCredentialsReviewed(definition);
     assertInstructionCoverageReviewed(definition);
-    return { row, definition, bindings, graph: graphCopy, assertionId: definition.steps[appCheck].id };
+    return { row, definition, bindings, graph: graphCopy, assertionId: definition.steps[pageChecks[0]?.stepIndex ?? appCheck].id };
   });
 }
 
@@ -96,12 +115,16 @@ export async function sealIterationData(graph:Graph, compiled:Compiled, sources:
   check(dataset.contentHash === selection.dataset.hash, "Reopen the exact saved dataset revision.");
   const binding = compiled.bindings.find(entry => (entry as {key?:string}).key === fill.key) as {step?:{id:string}} | undefined;
   check(binding?.step, invalid);
+  const usesRowText = graph.blocks.some(block => block.rowTextFrom);
   const data = sealedIterationSchema.parse({
     kind: "ui-iterations/v1", selection, fillStep:binding.step.id, seed:dataset.generated.config.seed,
-    field:element.textFieldFacts, rows:selection.rows.map(({id,expected}) => {
+    field:element.textFieldFacts, rows:selection.rows.map(({id,expected},index) => {
       const row = dataset.rows.find(value => value.rowId === id);
       check(row, "A selected row is missing from the pinned dataset revision.");
-      return { id, expected, value:row.value, tags:row.tags };
+      const pageExpected = usesRowText ? normalizeIterationText(row.value) : undefined;
+      check(!usesRowText || pageExpected && pageExpected.length <= 500,
+        `Row ${index + 1} needs visible text of 1 to 500 characters after whitespace is collapsed. Edit the dataset or deselect this row.`);
+      return { id, expected, value:row.value, tags:row.tags, ...(usesRowText && {pageExpected}) };
     }),
   });
   return { data, resolved: resolveIterations(graph, compiled, data) };

@@ -305,7 +305,183 @@ test("R-01 and IA-01/02/05 · both editors, explicit edited selection, pinned re
   }
 });
 
-test("R-02 and IA-03/04 · restored and edited rows retain consistent provenance",async ({page,browser},info) => {
+
+test("#444 · current row whole-page assertion is reviewed, pinned and observed per row",async ({page,browser,request},info) => {
+  test.setTimeout(150_000);
+  const root = await mkdtemp(join(tmpdir(),"row-page-check-"));
+  const submitted:string[] = [];
+  const fixture = createServer((req,res) => {
+    const url = new URL(req.url!,"http://127.0.0.1");
+    if (url.pathname === "/result") {
+      const value = url.searchParams.get("text") ?? "";
+      submitted.push(value);
+      res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(value === "Beta" ? "" : value));
+      return;
+    }
+    res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"}).end(`<!doctype html>
+      <title>Project search</title><main><h1>Project search</h1>
+      <label>Project query <input id="query"></label><button id="search">Search projects</button><p id="result"></p>
+      <script>document.querySelector("#search").onclick = async () => {
+        const value = document.querySelector("#query").value;
+        const response = await fetch("/result?text=" + encodeURIComponent(value));
+        document.querySelector("#result").textContent = await response.json();
+      };</script></main>`);
+  });
+  const home = await listen(fixture)+"/";
+  const server = await createReviewServer(root,browser);
+  const app = await listen(server);
+  const api = (name:string,data:unknown) => request.post(app+"/api/"+name,{data,headers:{Origin:app,"X-TestLattice":"workspace"}});
+  const builder = page.locator("#visual-builder");
+  const command = (name:string) => builderCommand(builder,name);
+  const field = (name:string) => builder.getByLabel(name,{exact:true});
+  const work = ["  Alpha ","Beta","Gamma"];
+  const checkTitle = "Current row text appears on page";
+  const selectNode = (id:number) => builder.locator(`.vb-node[data-id="item-${id}"]`).click();
+  const validate = async () => {
+    const response = page.waitForResponse(r => r.url().endsWith("/visual-drafts/validate"));
+    await command("Validate");
+    return response;
+  };
+  try {
+    await page.setViewportSize({width:1600,height:1100});
+    await page.goto(app);
+    await button(page,"Discovery").click();
+    await button(page,"New suite").click();
+    await page.getByRole("dialog").getByRole("textbox",{name:"Suite name"}).fill("Row text search");
+    await page.getByLabel("Page 1 URL",{exact:true}).fill(home);
+    await button(page,"Create suite").click();
+    await button(page,"Scan a single page").click();
+    await page.getByLabel("Page URL",{exact:true}).fill(home);
+    await button(page,"Scan page").click();
+    for (const name of ["Project query","Search projects"]) {
+      const row = page.getByRole("row").filter({hasText:name}).first();
+      await buttonIn(row,"Use suggested name").click();
+      await row.getByRole("checkbox").check();
+    }
+    const saveElements = page.waitForResponse(r => r.url().endsWith("/discovery-elements/save"));
+    await button(page,"Save selected elements").click();
+    expect((await saveElements).ok()).toBeTruthy();
+    const suiteId = await page.locator("#workspace-suite").inputValue();
+    await button(page,"Visual Test Builder (Experimental)").click();
+    await command("New Test");
+    await field("Test name").fill("Search with generated rows");
+    await command("Create test");
+    await command("Add action");
+    await field("Saved element").selectOption({label:"Project query (Text field)"});
+    await field("Interaction").selectOption("fill");
+    await field("Input value").fill("Manual");
+    await command("Add action");
+    await field("Saved element").selectOption({label:"Search projects (Button)"});
+    await field("Interaction").selectOption("click");
+
+    await selectNode(1);
+    const quick = page.getByRole("dialog",{name:"Generate test values"});
+    await buttonIn(builder,"Generate test values").click();
+    await quick.getByText("Advanced",{exact:true}).click();
+    await quick.getByLabel("Seed",{exact:true}).fill(seed);
+    await quick.getByLabel("Custom literals (JSON array of strings)",{exact:true}).fill(JSON.stringify(work));
+    const quickOperation = async (label:string,operation:string) => {
+      const response = page.waitForResponse(r => r.url().endsWith("/api/generators") &&
+        r.request().method() === "POST" && r.request().postDataJSON().operation === operation);
+      await buttonIn(quick,label).click();
+      const result = await response;
+      expect(result.ok(),await result.text()).toBeTruthy();
+      return result.json();
+    };
+    await quickOperation("Preview","preview");
+    await quick.getByLabel("Dataset name",{exact:true}).fill("Search values");
+    const dataset = await quickOperation("Save to Generators","quick-save");
+    for (const value of work) await quick.getByRole("row").filter({hasText:JSON.stringify(value)}).getByRole("checkbox").check();
+    await quickOperation("Use values","quick-save");
+    await selectNode(2);
+    await buttonIn(builder,"Add verification").click();
+    await page.getByRole("dialog",{name:"Add verification"}).getByRole("button",{name:checkTitle,exact:true}).click();
+    await expect(builder.locator("#vb-properties")).toContainText("Current row from Enter text on Project query");
+    await command("Add verification");
+    await field("Expected text").fill("Project search");
+
+    const quickValidation = await validate();
+    expect(quickValidation.ok(),await quickValidation.text()).toBeTruthy();
+    const {iterationPreview:preview} = await quickValidation.json();
+    const resolved = (rows:typeof preview) => rows.map((row:{steps:{expected?:string;expectedSource?:string}[]}) =>
+      row.steps.find(step => step.expectedSource)?.expected);
+    expect(resolved(preview)).toEqual(["Alpha","Beta","Gamma"]);
+
+    const edited = async (baseRevision:number, replacements:Record<string,string>) => {
+      const response = await api("generators",{operation:"save",dataset:{
+        datasetId:dataset.datasetId,baseRevision,rows:dataset.rows.map(({rowId,caseId,value}:{rowId:string;caseId?:string;value:string}) =>
+          ({rowId,caseId,value:replacements[value] ?? value})),
+      }});
+      expect(response.ok(),await response.text()).toBeTruthy();
+      return response.json();
+    };
+    const blankRows = await edited(dataset.revision,{"  Alpha ":"",Beta:"  "});
+    const pick = async (revision:number, selectedValues:string[]) => {
+      await selectNode(1);
+      await buttonIn(builder,"Saved dataset").click();
+      const dialog = page.getByRole("dialog",{name:"Select saved dataset values"});
+      const datasetPicker = dialog.getByLabel("Saved dataset",{exact:true});
+      await expect(datasetPicker).toBeVisible();
+      await expect(dialog).not.toHaveAttribute("aria-busy","true");
+      await datasetPicker.selectOption(dataset.datasetId);
+      await expect(dialog.getByLabel("Dataset revision",{exact:true}).getByRole("option",{name:`Revision ${revision}`,exact:true})).toBeAttached();
+      await expect(dialog).not.toHaveAttribute("aria-busy","true");
+      await dialog.getByLabel("Dataset revision",{exact:true}).selectOption(String(revision));
+      await expect(dialog).not.toHaveAttribute("aria-busy","true");
+      for (const box of await dialog.getByRole("checkbox").all()) if (await box.isChecked()) await box.uncheck();
+      for (const originalValue of selectedValues) {
+        const index = dataset.rows.findIndex((row:{value:string}) => row.value === originalValue);
+        expect(index).toBeGreaterThanOrEqual(0);
+        const row = dialog.locator("tbody tr").nth(index);
+        const revisionData = revision === blankRows.revision ? blankRows : dataset;
+        expect(await row.locator("code").textContent()).toBe(JSON.stringify(revisionData.rows[index].value));
+        await row.getByRole("checkbox").check();
+      }
+      await buttonIn(dialog,"Use values").click();
+    };
+    for (const value of work.slice(0,2)) {
+      await pick(blankRows.revision,[value]);
+      const invalid = await validate();
+      expect(invalid.status()).toBe(409);
+      expect((await invalid.json()).error).toMatch(/Row 1 needs visible text.*collapse/i);
+    }
+    await pick(dataset.revision,work);
+    const accepted = await validate();
+    expect(accepted.ok(),await accepted.text()).toBeTruthy();
+    expect(resolved((await accepted.json()).iterationPreview)).toEqual(["Alpha","Beta","Gamma"]);
+    page.once("dialog",dialog => dialog.accept());
+    const approval = page.waitForResponse(r => r.url().endsWith("/visual-drafts/approve"));
+    await command("Approve");
+    const response = await approval;
+    expect(response.ok(),await response.text()).toBeTruthy();
+    const {record} = await response.json();
+    await edited(blankRows.revision,{"  Alpha ":"Different",Beta:"Changed",Gamma:"Latest"});
+    await command("Run approved v1");
+    const dialog = page.getByRole("dialog",{name:"Run approved revision"});
+    const started = page.waitForResponse(r => r.url().endsWith("/api/run") && r.request().method() === "POST");
+    await buttonIn(dialog,"Run this revision").click();
+    const run = await started;
+    expect(run.status(),await run.text()).toBe(202);
+    const {id} = await run.json();
+    const result = async () => (await request.get(app+"/api/runs/"+id)).json();
+    await expect.poll(async () => (await result()).state,{timeout:45000}).toBe("finished");
+    const {report} = await result();
+    expect(report.iterationGroup.datasetRevision).toBe(dataset.revision);
+    const rows = report.iterationGroup.rows;
+    expect(rows.map((row:{verdict:string}) => row.verdict)).toEqual(["passed","assertion-failed","passed"]);
+    expect(rows.map((row:{assertionId:string;steps:{id:string;expected?:string}[]}) =>
+      row.steps.find(step => step.id === row.assertionId)?.expected)).toEqual(["Alpha","Beta","Gamma"]);
+    expect(rows[2].steps).toContainEqual(expect.objectContaining({expected:"Project search",status:"passed"}));
+    expect(submitted).toEqual(work);
+    await info.attach("444-approval-and-run",{contentType:"application/json",body:JSON.stringify({record,preview,submitted,report},null,2)});
+  } finally {
+    await close(server);
+    await close(fixture);
+    await rm(root,{recursive:true,force:true});
+  }
+});
+
+test("#442, R-02 and IA-03/04 · Generators toolbar and consistent row provenance",async ({page,browser},info) => {
   test.setTimeout(90_000);
   const root = await mkdtemp(join(tmpdir(),"ia-generator-"));
   const server = await createReviewServer(root,browser);
@@ -320,6 +496,7 @@ test("R-02 and IA-03/04 · restored and edited rows retain consistent provenance
       await input.press("Tab");
     };
     const response = async (label:string,operation:string) => {
+      if (operation === "export") await buttonIn(workspace,"Export").click();
       const wait = page.waitForResponse(r => r.url().endsWith("/api/generators") &&
         r.request().postDataJSON().operation === operation);
       await buttonIn(workspace,label).click();
@@ -401,6 +578,40 @@ test("R-02 and IA-03/04 · restored and edited rows retain consistent provenance
     await expect(workspace.getByRole("status")).toContainText("Opened revision 3");
     await expect(details(1)).toHaveText(beforeSave);
     await expect(details(2)).toHaveText(editedDetails);
+    const duplicate = await response("Save as new","save");
+    const duplicateData = await duplicate.json();
+    expect(duplicate.ok(),duplicateData.error).toBeTruthy();
+    expect(duplicateData.datasetId).not.toBe(restored.datasetId);
+    expect(duplicateData.revision).toBe(1);
+    expect(duplicateData.rows.map((row:{value:string}) => row.value)).toEqual(restored.rows.map((row:{value:string}) => row.value));
+    const allDownload = page.waitForEvent("download");
+    expect((await response("Export JSON","export")).ok()).toBeTruthy();
+    expect(JSON.parse(await readFile(await (await allDownload).path(),"utf8"))).toEqual(duplicateData.rows.map((row:{value:string}) => row.value));
+    const csvDownload = page.waitForEvent("download",{timeout:10000});
+    page.once("dialog",dialog => dialog.message().includes("interpreted as formulas") ? dialog.accept() : dialog.dismiss());
+    expect((await response("Export CSV","export")).ok()).toBeTruthy();
+    expect(await readFile(await (await csvDownload).path(),"utf8")).toContain("Beta");
+    const exportButton = buttonIn(workspace,"Export");
+    const menu = workspace.getByRole("group",{name:"Export formats"});
+    const manifestDownload = page.waitForEvent("download");
+    await exportButton.click();
+    await buttonIn(menu,"Export manifest").click();
+    const manifest = JSON.parse(await readFile(await (await manifestDownload).path(),"utf8"));
+    expect(manifest).toMatchObject({revision:1,contentHash:duplicateData.contentHash});
+    for (const width of [1440, 850]) {
+      await page.setViewportSize({width,height:1000});
+      await exportButton.focus();
+      await exportButton.press("Enter");
+      await expect(buttonIn(menu,"Export JSON")).toBeFocused();
+      const bounds = await menu.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+      await info.attach(`442-toolbar-${width}`,{contentType:"image/png",body:await page.screenshot()});
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(exportButton).toBeFocused();
+    }
     await info.attach("r-02-provenance-evidence",{contentType:"application/json",body:JSON.stringify({
       approvedSelection:downloadedValues,original:originalData.rows[0],edited:revised.rows[0],
       restored:restored.rows[0],remainedEdited:restored.rows[1],beforeSave,editedDetails,

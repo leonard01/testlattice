@@ -124,7 +124,7 @@ async function validateTest() {
         const list = make("ol");
         for (const step of row.steps) {
           const value = step.value ?? step.expected;
-          list.append(make("li",step.description + (value === undefined ? "" : " · " + JSON.stringify(value))));
+          list.append(make("li",[step.description, step.expectedSource, value === undefined ? undefined : JSON.stringify(value)].filter(Boolean).join(" · ")));
         }
         item.append(list);
         details.append(item);

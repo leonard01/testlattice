@@ -27,8 +27,8 @@ async function openGeneratorRevision(id, revision, {includeOriginals = false} = 
   return first;
 }
 
-function generatorButton(text, action) {
-  const control = make("button", text, "secondary");
+function generatorButton(text, action, style = "secondary") {
+  const control = make("button", text, style);
   control.type = "button";
   control.onclick = action;
   return control;
@@ -495,9 +495,14 @@ document.addEventListener("open-generators", () => {
   const label = make("label","Dataset name");
   label.append(name);
   const configHost = make("div");
-  const controls = make("div",null,"actions");
+  const configurationActions = make("div",null,"actions");
+  configurationActions.setAttribute("role","group");
+  configurationActions.setAttribute("aria-label","Generator configuration actions");
+  const rowActions = make("div",null,"actions");
+  rowActions.setAttribute("role","group");
+  rowActions.setAttribute("aria-label","Dataset results actions");
   const results = make("div");
-  editor.append(make("h3","Text"),label,configHost,controls,results);
+  editor.append(make("h3","Text"),label,configHost,configurationActions,rowActions,results);
 
   async function act(callback) {
     if (pending) return;
@@ -724,9 +729,33 @@ document.addEventListener("open-generators", () => {
   }
 
   actions.append(generatorButton("New dataset",() => { if (!pending && allowDiscard()) fresh(); }));
-  controls.append(
-    generatorButton("Generate",() => act(generate)),
+  configurationActions.append(
+    generatorButton("Generate",() => act(generate),""),
     generatorButton("Reset configuration",() => { if (!pending && confirm("Reset generator settings?")) { loadFields(); dirty = true; } }),
+  );
+  const exportPanel = make("div",null,"generator-export");
+  exportPanel.id = "generator-export-options";
+  exportPanel.setAttribute("popover","auto");
+  exportPanel.setAttribute("role","group");
+  exportPanel.setAttribute("aria-label","Export formats");
+  const exportTrigger = make("button","Export ▾","secondary");
+  exportTrigger.type = "button";
+  exportTrigger.setAttribute("aria-label","Export");
+  exportTrigger.setAttribute("popovertarget",exportPanel.id);
+  exportPanel.addEventListener("toggle",() => {
+    if (!exportPanel.matches(":popover-open")) return;
+    placeMenu(exportTrigger,exportPanel,true);
+    exportPanel.querySelector("button")?.focus({preventScroll:true});
+  });
+  function exportChoice(label, callback) {
+    return generatorButton(label,() => {
+      exportPanel.hidePopover();
+      exportTrigger.focus({preventScroll:true});
+      return act(callback);
+    });
+  }
+  rowActions.append(
+    generatorButton("Save dataset",() => act(() => save()),""),
     generatorButton("Add row",() => act(() => {
       if (rows.length >= 5000) throw Error("Datasets support up to 5,000 rows.");
       rows.push({rowId:crypto.randomUUID(),value:"",origin:"manual"});
@@ -747,15 +776,17 @@ document.addEventListener("open-generators", () => {
       const result = await generatorRequest("validate",{dataset:draftDataset(false,false)});
       feedback.textContent = `${result.count} rows valid for storage · ${result.duplicates} rows with duplicate values.`;
     })),
-    generatorButton("Save dataset",() => act(() => save())),
     generatorButton("Save as new",() => act(() => save(true))),
-    ...["json","csv","txt"].map(format => generatorButton("Export " + format.toUpperCase(),() => act(() => exportValues(format)))),
-    generatorButton("Export manifest",() => act(() => {
+    exportTrigger,exportPanel,
+  );
+  exportPanel.append(
+    ...["json","csv","txt"].map(format => exportChoice("Export " + format.toUpperCase(),() => exportValues(format))),
+    exportChoice("Export manifest",() => {
       if (!saved || dirty) throw Error("Save the revision before exporting its manifest.");
       const {kind,revision,generated:{config,hash,omitted},edits,contentHash} = saved;
       generatorDownload(JSON.stringify({kind,revision,config,generatedHash:hash,omitted,edits,contentHash},null,2),
         "application/json","text-generator-manifest.json");
-    })),
+    }),
   );
   fresh();
   void act(() => list());

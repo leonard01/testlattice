@@ -252,7 +252,9 @@ function showLinearSteps(rows) {
       const info = make("details");
       const datasetBound = draft.iterations?.fill === key && step.action.kind === "fill";
       if (datasetBound) card.querySelector(".action").textContent = "Enter text · selected dataset values";
-      const displayed = datasetBound ? {...step,action:{...step.action,value:"Selected after dataset approval"}} : step;
+      let displayed = step;
+      if (datasetBound) displayed = {...step,action:{...step.action,value:"Selected after dataset approval"}};
+      if (block?.rowTextFrom) displayed = {...step,action:{...step.action,expected:"Resolved per selected dataset row"}};
       info.append(make("summary","Technical details"),make("pre",JSON.stringify(displayed,null,2)));
       card.append(info);
       if (block?.reference) {
@@ -269,7 +271,9 @@ function showLinearSteps(rows) {
       } else if (block) {
         if (["find-text","assert-new-text"].includes(block.assertion)) {
           card.querySelector(".pill.warn")?.remove();
-          card.querySelector(".action").textContent = checks[block.assertion]+" · "+(block.region?.alias || block.scope || "page")+" · "+JSON.stringify(block.expected);
+          const source = block.rowTextFrom && currentBlock(block.rowTextFrom);
+          card.querySelector(".action").textContent = block.rowTextFrom ?
+            [rowTextLabel, source?.target?.name && "Enter text on " + source.target.name].filter(Boolean).join(" · ") : checks[block.assertion]+" · "+(block.region?.alias || block.scope || "page")+" · "+JSON.stringify(block.expected);
         }
         card.append(make("p",[block.page,block.afterKey && "After "+block.afterKey,
           block.timeoutMs && flowTimeoutLabel(block.timeoutMs),block.waitForNextMs && nextStepWaitLabel(block.waitForNextMs)]
