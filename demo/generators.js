@@ -15,11 +15,12 @@ async function generatorRequest(operation, data = {}) {
   return result;
 }
 
-async function openGeneratorRevision(id, revision) {
-  const first = await generatorRequest("open",{id,revision});
+async function openGeneratorRevision(id, revision, {includeOriginals = false} = {}) {
+  const request = {id,revision,...(includeOriginals && {includeOriginals})};
+  const first = await generatorRequest("open",request);
   const rows = first.rows;
   for (let offset = first.nextOffset; offset !== null;) {
-    const page = await generatorRequest("open",{id,revision,offset});
+    const page = await generatorRequest("open",{...request,offset});
     rows.push(...page.rows);
     offset = page.nextOffset;
   }
@@ -553,7 +554,7 @@ document.addEventListener("open-generators", () => {
       const revisionBox = make("div",null,"actions");
       const row = make("div",null,"actions");
       const open = revision => act(async () => {
-        if (allowDiscard()) reopen(await openGeneratorRevision(item.id,revision));
+        if (allowDiscard()) reopen(await openGeneratorRevision(item.id,revision,{includeOriginals:true}));
       });
       const revisions = async (start = 0) => {
         const data = await generatorRequest("revisions",{id:item.id,offset:start});
@@ -674,13 +675,16 @@ document.addEventListener("open-generators", () => {
           invalidEdits.delete(row.rowId);
           input.setCustomValidity("");
           if (value === row.value) return;
-          const original = active?.cases?.find(item => item.caseId === row.caseId);
-          if (row.origin === "generated") row.lineageTags = row.tags;
+          const original = row.original ?? (row.origin === "generated" ? {value:row.value,tags:row.tags} :
+            active?.cases?.find(item => item.caseId === row.caseId));
+          if (original) row.original = {value:original.value,tags:original.tags};
           row.value = value;
           row.origin = !row.caseId ? "manual" : original?.value === value ? "generated" : "edited";
-          row.tags = row.origin === "generated" ? row.lineageTags ?? [] : [];
+          row.tags = row.origin === "generated" ? original.tags : [];
+          if (row.origin === "edited") {
+            if (original) row.lineageTags = original.tags;
+          } else delete row.lineageTags;
           dirty = true;
-          input.setCustomValidity("");
           render();
         } catch (error) {
           invalidEdits.set(row.rowId,input.value);

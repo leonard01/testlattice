@@ -1344,9 +1344,17 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
               const { rows, generated, ...revision } = await datasets.read(datasetIdSchema.parse(input.id), datasetRevisionSchema.parse(input.revision));
               const { config, omitted, hash } = generated;
               const pageSize = 500;
+              // The standalone editor needs the original value when reopening an edited row.
+              const originals = input.includeOriginals === true
+                ? new Map(generated.cases.map(({caseId,value,tags}) => [caseId,{value,tags}]))
+                : undefined;
+              const pageRows = rows.slice(offset,offset+pageSize).map(row => {
+                const original = row.origin === "edited" && row.caseId ? originals?.get(row.caseId) : undefined;
+                return original ? {...row,original} : row;
+              });
               json(res, 200, {
                 ...(!offset && { ...revision, generated:{config,omitted,hash} }),
-                rows:rows.slice(offset,offset+pageSize), nextOffset:rows.length > offset+pageSize ? offset+pageSize : null,
+                rows:pageRows, nextOffset:rows.length > offset+pageSize ? offset+pageSize : null,
               });
               return;
             }

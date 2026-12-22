@@ -16,7 +16,7 @@ async function close(server:Server) {
   await new Promise<void>(done => server.close(() => done()));
 }
 
-test("IA-01/02/05 · real Discovery, both editors, approved replay and persisted cancellation", async ({page,browser,request},info) => {
+test("R-01 and IA-01/02/05 · both editors, explicit edited selection, pinned replay and cancellation", async ({page,browser,request},info) => {
   test.setTimeout(240_000);
   const root = await mkdtemp(join(tmpdir(),"ia-field-"));
   const hits:string[] = [];
@@ -199,14 +199,30 @@ test("IA-01/02/05 · real Discovery, both editors, approved replay and persisted
     const context = {suiteId,field:{
       pageUrl:home,elementId:target.id,fingerprint:target.targetIdentity,revision:String(catalogue.elementRevision),kind:"text",
     },overrides:{preset:"Custom"}};
-    const config = {seed,count:5,literals:values};
+    const config = {seed,count:5,literals:[...values.slice(0,-1),"Sigma"]};
     const prepared = await generator("preview",{quick:context,config});
     const dataset = await generator("quick-save",{quick:context,config,selection:{name:"Five inputs",digest:prepared.digest}});
     expect(dataset.provenance.resolution.selected.max).toBe("reusable");
+    const reuse = await generator("quick-save",{quick:context,config,selection:{digest:prepared.digest,saved:{
+      id:dataset.datasetId,revision:dataset.revision,hash:dataset.contentHash,
+    }}});
+    expect(reuse.contentHash).toBe(dataset.contentHash);
+    const datasetRows = (revision:{rows:Array<{rowId:string;caseId?:string;value:string}>}) =>
+      revision.rows.map(({rowId,caseId,value}) => ({rowId,caseId,value}));
+    const edit = await generator("save",{dataset:{
+      datasetId:dataset.datasetId,baseRevision:dataset.revision,
+      rows:datasetRows(dataset).map(row => row.value === "Sigma" ? {...row,value:"Omega"} : row),
+    }});
+    const refused = await api("generators",{operation:"quick-save",quick:context,config,selection:{
+      digest:prepared.digest,saved:{id:edit.datasetId,revision:edit.revision,hash:edit.contentHash},
+    }});
+    expect(refused.status()).toBe(409);
+    expect((await refused.json()).error).toMatch(/fresh preview.*Saved dataset/i);
     await builder.locator('.vb-node[data-id="item-1"]').click();
     await buttonIn(builder,"Saved dataset").click();
     const picker = page.getByRole("dialog",{name:"Select saved dataset values"});
     await picker.getByLabel("Saved dataset",{exact:true}).selectOption(dataset.datasetId);
+    await expect(picker.getByLabel("Dataset revision",{exact:true})).toHaveValue(String(edit.revision));
     for (const value of values) await picker.getByRole("row").filter({hasText:JSON.stringify(value)}).getByRole("checkbox").check();
     await buttonIn(picker,"Use values").click();
     const validate = page.waitForResponse(r => r.url().endsWith("/visual-drafts/validate"));
@@ -219,6 +235,11 @@ test("IA-01/02/05 · real Discovery, both editors, approved replay and persisted
     const approved = await approve;
     expect(approved.ok(),await approved.text()).toBeTruthy();
     const {record} = await approved.json();
+    const newer = await generator("save",{dataset:{
+      datasetId:edit.datasetId,baseRevision:edit.revision,
+      rows:datasetRows(edit).map(row => row.value === "Alpha" ? {...row,value:"Other"} : row),
+    }});
+    expect(newer.revision).toBe(3);
 
     await command("Run approved v1");
     const runDialog = page.getByRole("dialog",{name:"Run approved revision"});
@@ -263,16 +284,19 @@ test("IA-01/02/05 · real Discovery, both editors, approved replay and persisted
     hits.length = 0;
     const control = await runApproved();
     expect(control.status).toBe("passed");
+    expect(control.iterationGroup.datasetRevision).toBe(edit.revision);
     expect(hits).toEqual(values);
     nativeMax = 5;
     hits.length = 0;
     const drift = await runApproved();
     expect(drift.iterationGroup.rows.map((row:{verdict:string}) => row.verdict)).toEqual(["blocked","skipped","skipped","skipped","skipped"]);
     expect(hits).toEqual([]);
-    await info.attach("ia-01-02-05-evidence",{contentType:"application/json",body:JSON.stringify({
+    await info.attach("r-01-pinned-replay-evidence",{contentType:"application/json",body:JSON.stringify({
       dom:facts,visual:visualPreview.resolution,standard:standardPreview.resolution,override:equalDom.resolution,
       cleared:cleared.resolution,previewHash:restored.hash,named:named.provenance.resolution,
-      private:privateData.provenance.resolution,interrupted:interrupted.iterationGroup,control:control.iterationGroup,drift:drift.iterationGroup,
+      private:privateData.provenance.resolution,unchangedReuse:reuse.contentHash,editedRevision:edit.revision,
+      rejectedReuse:refused.status(),newerRevision:newer.revision,
+      interrupted:interrupted.iterationGroup,control:control.iterationGroup,drift:drift.iterationGroup,
     },null,2)});
   } finally {
     await close(server);
@@ -281,7 +305,7 @@ test("IA-01/02/05 · real Discovery, both editors, approved replay and persisted
   }
 });
 
-test("IA-03/04 · standalone downloads validate selected rows and reopened edits retain lineage",async ({page,browser},info) => {
+test("R-02 and IA-03/04 · restored and edited rows retain consistent provenance",async ({page,browser},info) => {
   test.setTimeout(90_000);
   const root = await mkdtemp(join(tmpdir(),"ia-generator-"));
   const server = await createReviewServer(root,browser);
@@ -334,7 +358,8 @@ test("IA-03/04 · standalone downloads validate selected rows and reopened edits
     page.once("dialog",dialog => dialog.accept());
     await buttonIn(workspace,"New dataset").click();
     await workspace.getByLabel("Dataset name",{exact:true}).fill("Edited cases");
-    await workspace.getByLabel("Preset",{exact:true}).selectOption("Boundary");
+    await workspace.getByLabel("Minimum UTF-16 units",{exact:true}).fill("2");
+    await workspace.getByLabel("Maximum UTF-16 units",{exact:true}).fill("4");
     const original = await response("Generate","preview");
     expect(original.ok()).toBeTruthy();
     await expect(workspace.getByLabel("Value for row 1",{exact:true})).toHaveValue('""');
@@ -342,20 +367,43 @@ test("IA-03/04 · standalone downloads validate selected rows and reopened edits
     const originalData = await first.json();
     expect(first.ok(),originalData.error).toBeTruthy();
     await edit(1,"Alpha");
+    await edit(2,"Beta");
     const editedRow = workspace.getByRole("row").nth(1);
     await expect(editedRow).toContainText("5 UTF-16");
     await expect(editedRow).toContainText("Original generation tags: empty");
+    await expect(editedRow).toContainText("Above configured maximum");
     const update = await response("Save dataset","save");
     const revised = await update.json();
     expect(update.ok(),revised.error).toBeTruthy();
     expect(revised.rows[0]).toMatchObject({rowId:originalData.rows[0].rowId,value:"Alpha",tags:[],lineageTags:["empty"]});
-    expect(revised.rows[1]).toEqual(originalData.rows[1]);
+    expect(revised.rows[1]).toMatchObject({
+      rowId:originalData.rows[1].rowId,caseId:originalData.rows[1].caseId,origin:"edited",
+      value:"Beta",tags:[],lineageTags:originalData.rows[1].tags,facts:{units:4,points:4,bytes:4},
+    });
     await workspace.getByRole("button",{name:/^Edited cases · v2/}).click();
-    await expect(editedRow).toContainText("Original generation tags: empty");
+    await expect(workspace.getByRole("status")).toContainText("Opened revision 2");
     await expect(workspace.getByLabel("Value for row 1",{exact:true})).toHaveValue('"Alpha"');
-    await info.attach("ia-03-04-evidence",{contentType:"application/json",body:JSON.stringify({
+    const details = (index:number) => workspace.getByRole("row").nth(index).getByRole("cell").nth(2);
+    const editedDetails = await details(2).innerText();
+    expect(editedDetails).toContain("4 UTF-16 · 4 points · 4 bytes · edited · Original generation tags:");
+    await edit(1,"");
+    await expect(details(1)).toHaveText("0 UTF-16 · 0 points · 0 bytes · generated · empty");
+    await expect(details(2)).toHaveText(editedDetails);
+    const beforeSave = await details(1).innerText();
+    const restoredResponse = await response("Save dataset","save");
+    const restored = await restoredResponse.json();
+    expect(restoredResponse.ok(),restored.error).toBeTruthy();
+    expect(restored.rows[0]).toEqual(originalData.rows[0]);
+    expect(restored.rows[1]).toEqual(revised.rows[1]);
+    await expect(details(1)).toHaveText(beforeSave);
+    await expect(details(2)).toHaveText(editedDetails);
+    await workspace.getByRole("button",{name:/^Edited cases · v3/}).click();
+    await expect(workspace.getByRole("status")).toContainText("Opened revision 3");
+    await expect(details(1)).toHaveText(beforeSave);
+    await expect(details(2)).toHaveText(editedDetails);
+    await info.attach("r-02-provenance-evidence",{contentType:"application/json",body:JSON.stringify({
       approvedSelection:downloadedValues,original:originalData.rows[0],edited:revised.rows[0],
-      unchanged:revised.rows[1],
+      restored:restored.rows[0],remainedEdited:restored.rows[1],beforeSave,editedDetails,
     },null,2)});
   } finally {
     await close(server);

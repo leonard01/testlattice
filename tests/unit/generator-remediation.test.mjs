@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -24,6 +25,43 @@ async function store(t) {
   t.after(() => rm(root,{recursive:true,force:true}));
   return { root,datasets:new DatasetStore(root) };
 }
+
+test("R-01 quick-save reuse requires the exact ordered preview rows", async t => {
+  const { datasets } = await store(t);
+  const quick = createQuickTextGenerator({workspace:"fixture-workspace",datasets,loadTarget:async () => dom});
+  const context = {...scope,overrides:{preset:"Custom"}};
+  const config = {seed,count:3,literals:["Alpha","Beta","Gamma"]};
+  const {generated,digest} = await quick.materialize(context,config);
+  const named = await quick.save(context,config,{name:"Exact preview",digest});
+  const privateRevision = await quick.save(context,config,{digest});
+  const revisionRef = ({datasetId,revision,contentHash}) => ({id:datasetId,revision,hash:contentHash});
+  const rows = named.rows.map(({rowId,caseId,value}) => ({rowId,caseId,value}));
+  for (const original of [named,privateRevision]) {
+    assert.deepEqual(original.rows.map(({rowId,value}) => [rowId,value]),generated.cases.map(({caseId,value}) => [caseId,value]));
+    const reused = await quick.save(context,config,{digest,saved:revisionRef(original)});
+    assert.equal(reused.contentHash,original.contentHash);
+    assert.equal(reused.revision,1);
+  }
+  assert.equal(named.name,"Exact preview");
+  assert.equal(privateRevision.name,undefined);
+  const variants = {
+    changed:[{...rows[0],value:"Delta"},...rows.slice(1)],
+    reordered:[rows[1],rows[0],rows[2]],
+    added:[...rows,{rowId:randomUUID(),value:"Delta"}],
+    removed:rows.slice(1),
+    replaced:[{rowId:randomUUID(),value:rows[0].value},...rows.slice(1)],
+  };
+  let head = named;
+  for (const [difference, editedRows] of Object.entries(variants)) {
+    head = await datasets.save({datasetId:named.datasetId,baseRevision:head.revision,rows:editedRows});
+    assert.equal(head.generated.hash,generated.hash,difference);
+    await assert.rejects(quick.save(context,config,{digest,saved:revisionRef(head)}),
+      error => error.status === 409 && /fresh preview.*Saved dataset/i.test(error.message),difference);
+  }
+  const pinned = await quick.save(context,config,{digest,saved:revisionRef(named)});
+  assert.equal(pinned.contentHash,named.contentHash);
+  assert.equal((await datasets.read(named.datasetId,head.revision)).contentHash,head.contentHash);
+});
 
 // Parse one CSV column by consuming quoted records, including embedded CRLF.
 function parseValueColumn(csv) {

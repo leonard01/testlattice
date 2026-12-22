@@ -75,6 +75,10 @@ export function createQuickTextGenerator({
       const saved = await datasets.read(choice.saved.id,choice.saved.revision);
       if (saved.contentHash !== choice.saved.hash || saved.generated.hash !== generated.hash ||
           contentHash(saved.provenance ?? null) !== contentHash(provenance)) throw new DatasetError(stale,409);
+      if (saved.rows.length !== generated.cases.length || saved.rows.some((row,index) =>
+        row.rowId !== generated.cases[index].caseId || row.value !== generated.cases[index].value)) {
+        throw new DatasetError("The saved rows differ from the quick preview. Generate a fresh preview or select the edited revision through Saved dataset.",409);
+      }
       return saved;
     }
     return datasets.save({name:choice.name,config:generated.config},false,provenance);
