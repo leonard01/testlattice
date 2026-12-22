@@ -67,6 +67,7 @@ export async function runIterations(options:{
   resolved:ReturnType<typeof resolveIterations>; signal:AbortSignal;
   execute:(row:ReturnType<typeof resolveIterations>[number], observe:(evidence:FillEvidence)=>void, unsafe:()=>void)=>Promise<RunReport>;
   checkpoint:(report:RunReport)=>Promise<void>;
+  onTerminal:()=>void;
 }) {
   const { resolved, plan, signal, execute, checkpoint } = options;
   const started = performance.now();
@@ -81,14 +82,18 @@ export async function runIterations(options:{
     rows:resolved.map(({row}) => ({rowId:row.id,tags:row.tags,verdict:"incomplete",steps:[]})),
   };
   const report = () => iterationReport({...base,durationMs:Math.round(performance.now()-started)},group);
-  await checkpoint(report());
   let unsafe = false;
   try {
+    await checkpoint(report());
     for (const [index,row] of resolved.entries()) {
       if (signal.aborted || unsafe) break;
       const attempt = group.rows[index];
       attempt.attemptId = randomUUID();
       await checkpoint(report());
+      if (signal.aborted) {
+        delete attempt.attemptId;
+        break;
+      }
       const now = performance.now();
       let fill:FillEvidence|undefined;
       let policyBlocked = false;
@@ -123,6 +128,7 @@ export async function runIterations(options:{
         attempt.reason = "The browser could not complete this iteration.";
       }
       attempt.durationMs = Math.round(performance.now()-now);
+      if (index + 1 === resolved.length || signal.aborted || unsafe) break;
       await checkpoint(report());
     }
   } catch {
@@ -135,6 +141,7 @@ export async function runIterations(options:{
     attempt.reason = signal.aborted ? "Cancelled before dispatch." : "Execution stopped after an unsafe or unavailable result.";
   }
   group.completion = signal.aborted ? "cancelled" : unsafe ? "incomplete" : "complete";
+  options.onTerminal();
   const final = report();
   await checkpoint(final).catch(() => {
     final.evidenceErrors.push("The final iteration journal could not be saved.");

@@ -1,7 +1,11 @@
 import { exactString } from "./contracts.js";
+import { containsSensitiveDatasetValue } from "./value-eligibility.js";
 
 export function textExport(values: readonly string[], format: "json" | "csv" | "txt") {
   values.forEach(value => exactString.parse(value));
+  if (containsSensitiveDatasetValue(values)) {
+    throw new Error("Remove possible credential data from the selected rows before exporting.");
+  }
   switch (format) {
     case "json":
       return { contents: JSON.stringify(values, null, 2), type: "application/json", formulaWarning: false };

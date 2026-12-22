@@ -806,20 +806,21 @@ async function inspectDiscoveryDocument(page: Page, elementScan: boolean, pinned
                         disabled: node.matches(":disabled") || !!node.closest('[aria-disabled="true"],[inert]'),
                         readOnly: node.matches('[aria-readonly="true"],input[readonly],textarea[readonly]'),
                       };
+                      const textField = node instanceof HTMLTextAreaElement ||
+                        node instanceof HTMLInputElement && ["text","search"].includes(node.type) ? node : undefined;
                       if (purpose === "text" && observation.visible && !observation.disabled && !observation.readOnly &&
-                          (node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement && ["text","search"].includes(node.type)) &&
-                          !node.form?.querySelector('input[type="password"]') &&
+                          textField && !textField.form?.querySelector('input[type="password"]') &&
                           !/password|passcode|user.?name|secret|token|one.time|credit.card|cc-|login|email|otp/i.test(
-                            ["id","name","autocomplete","aria-label","placeholder"].map(key => node.getAttribute(key)).join(" ") +
-                            Array.from(node.labels ?? [], label => label.textContent ?? "").join(" "))) {
-                        const pattern = node instanceof HTMLInputElement ? node.getAttribute("pattern") : null;
+                            ["id","name","autocomplete","aria-label","placeholder"].map(key => textField.getAttribute(key)).join(" ") +
+                            Array.from(textField.labels ?? [], label => label.textContent ?? "").join(" "))) {
+                        const pattern = textField instanceof HTMLInputElement ? textField.getAttribute("pattern") : null;
                         const portable = pattern !== null && pattern.length <= 1024 &&
                           Array.from(pattern).every(point => point.length === 2 || !/[\ud800-\udfff]/.test(point));
                         observation.textFieldFacts = {
-                          version: 1, source: "dom", kind: node instanceof HTMLTextAreaElement ? "textarea" : node.type as "text" | "search",
-                          unit: "utf16", required: node.required,
-                          ...(node.minLength >= 0 && { min: node.minLength }),
-                          ...(node.maxLength >= 0 && { max: node.maxLength }),
+                          version: 1, source: "dom", kind: textField instanceof HTMLTextAreaElement ? "textarea" : textField.type as "text" | "search",
+                          unit: "utf16", required: textField.required,
+                          ...(textField.minLength >= 0 && { min: textField.minLength }),
+                          ...(textField.maxLength >= 0 && { max: textField.maxLength }),
                           ...(pattern !== null && (portable ? { pattern } : { patternUnavailable: true })),
                         };
                       }

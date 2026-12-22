@@ -7,6 +7,8 @@ import {
 } from "./generators/contracts.js";
 import { generateText } from "./generators/text.js";
 import { sensitiveDraft } from "../demo/visual-model.js";
+import { containsSensitiveDatasetValue } from "./generators/value-eligibility.js";
+import { resolutionV1Schema, textSettingOverridesSchema } from "./text-field-metadata.js";
 
 export const datasetIdSchema = z.string().uuid();
 export const datasetRevisionSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
@@ -33,8 +35,10 @@ export const datasetProvenanceSchema = z.object({
     kind: z.enum(["text", "search", "textarea"]),
   }).strict().optional(),
   observed: fieldConstraintsSchema.optional(),
-  overrides: fieldConstraintsSchema.optional(),
+  overrides: textSettingOverridesSchema.omit({preset:true}).optional(),
+  resolution: resolutionV1Schema.optional(),
 }).strict();
+export type DatasetProvenance = z.infer<typeof datasetProvenanceSchema>;
 
 const saveSchema = z.object({
   datasetId: datasetIdSchema.optional(),
@@ -43,7 +47,6 @@ const saveSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   config: z.unknown().optional(),
   regenerate: z.boolean().default(false),
-  provenance: datasetProvenanceSchema.optional(),
   rows: z.array(inputRowSchema).min(1).max(MAX_DATASET_ROWS).optional(),
 }).strict();
 
@@ -54,6 +57,7 @@ type Row = InputRow & {
   facts: ReturnType<typeof textFacts>;
   relations: ReturnType<typeof textRelations>;
   tags: string[];
+  lineageTags?: string[];
   duplicate: boolean;
 };
 export type DatasetRevision = {
@@ -103,6 +107,9 @@ export class DatasetStore {
       if (value.kind !== "text-dataset/v1" || id !== value.datasetId || revision !== value.revision || hash !== contentHash(payload)) {
         throw new DatasetError("The saved dataset revision could not be verified.", 409);
       }
+      if (value.provenance?.resolution !== undefined && !datasetProvenanceSchema.safeParse(value.provenance).success) {
+        throw new DatasetError("The saved dataset source evidence is invalid.", 409);
+      }
       return value;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new DatasetError("Dataset revision not found.", 404);
@@ -142,7 +149,7 @@ export class DatasetStore {
     };
   }
 
-  async save(input: unknown, validateOnly = false): Promise<DatasetRevision> {
+  async save(input: unknown, validateOnly = false, trustedProvenance?:DatasetProvenance): Promise<DatasetRevision> {
     const request = saveSchema.parse(input);
     const { baseRevision, copy, name } = request;
     if (Boolean(request.datasetId) !== Boolean(baseRevision) || (copy && baseRevision)) {
@@ -162,7 +169,7 @@ export class DatasetStore {
     const inputRows = request.rows ?? (previous && !request.regenerate ? previous.rows
       : generated.cases.map(row => ({ rowId: row.caseId, caseId: row.caseId, value: row.value })));
     if (!inputRows.length) throw new DatasetError("Add at least one dataset row.", 400);
-    if (inputRows.some(row => sensitiveDraft({blocks:[],value:row.value})) ||
+    if (containsSensitiveDatasetValue(inputRows.map(row => row.value)) ||
         sensitiveDraft({blocks:[],name,config:generated.config})) {
       throw new DatasetError("Remove possible credential data before saving these synthetic values.", 400);
     }
@@ -180,14 +187,18 @@ export class DatasetStore {
       return {
         rowId, caseId, value, origin,
         facts: textFacts(value), relations: textRelations(generated.config, value),
-        tags: original?.tags ?? [], duplicate: (frequencies.get(value) ?? 0) > 1,
+        tags: origin === "generated" ? original?.tags ?? [] : [],
+        ...(origin === "edited" && { lineageTags:original?.tags }),
+        duplicate: (frequencies.get(value) ?? 0) > 1,
       };
     });
     const priorOrder = [...before.keys()].filter(rowId => seen.has(rowId));
     const currentOrder = rows.filter(row => before.has(row.rowId)).map(row => row.rowId);
     const payload = {
       kind: "text-dataset/v1" as const, datasetId, revision: (baseRevision ?? 0) + 1, parent: baseRevision,
-      generated, name: name ?? previous?.name, provenance: request.provenance ?? previous?.provenance, rows,
+      generated, name: name ?? previous?.name,
+      provenance: trustedProvenance === undefined ? (request.regenerate ? undefined : previous?.provenance) :
+        datasetProvenanceSchema.parse(trustedProvenance), rows,
       edits: {
         added: rows.filter(row => !before.has(row.rowId)).map(row => row.rowId),
         removed: [...before.keys()].filter(rowId => !seen.has(rowId)),

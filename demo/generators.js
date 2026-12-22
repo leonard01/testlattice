@@ -1,6 +1,8 @@
 const generatorPresets = ["Standard", "Boundary", "Character diversity", "Whitespace", "Pattern", "Custom", "Comprehensive"];
 const generatorCategories = ["boundary", "whitespace", "characters", "long", "pattern", "custom", "seeded"];
 const generatorPageSize = 50;
+const generatorSourceLabels = {override:"Your override",current:"Confirmed current fact",reusable:"Confirmed reusable fact",
+  dom:"DOM observation",default:"Generator default",unknown:"Unknown"};
 const generatorSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,"0")).join("");
 
 async function generatorRequest(operation, data = {}) {
@@ -46,6 +48,7 @@ function generatorFields(config = {}, { quick = false, field } = {}) {
     else if (kind !== "textarea") input.type = kind;
     if (min !== undefined) input.min = min;
     if (max !== undefined) input.max = max;
+    input.setAttribute("aria-label",title);
     input.autocomplete = "off";
     input.value = value ?? "";
     label.append(input);
@@ -102,11 +105,28 @@ function generatorFields(config = {}, { quick = false, field } = {}) {
       alphabets:JSON.parse(value("alphabets")), literals:JSON.parse(value("literals")),
     };
   }
-  return { node, read };
+  return { node, read, fields, update };
 }
 
 function generatorRows(cases) {
-  return cases.map(row => ({ rowId:row.caseId, caseId:row.caseId, value:row.value, tags:row.tags, origin:"generated" }));
+  return cases.map(row => ({ rowId:row.caseId, caseId:row.caseId, value:row.value, tags:row.tags,
+    relations:row.relations, origin:"generated" }));
+}
+
+function describeCurrentConstraints(value,config) {
+  if (!config) return "";
+  return [
+    config.required && !value ? "Required value missing" : "",
+    config.min !== undefined && value.length < config.min ? "Below configured minimum" : "",
+    config.max !== undefined && value.length > config.max ? "Above configured maximum" : "",
+    config.pattern?.support === "literal-v1" && value && value !== config.pattern.source ? "Outside configured pattern" : "",
+  ].filter(Boolean).join(" · ") || "No known generation constraint violations";
+}
+
+function describeRowLineage(row) {
+  if (row.origin !== "edited") return row.tags?.join(", ");
+  const original = row.lineageTags ?? row.tags;
+  return original?.length ? "Original generation tags: " + original.join(", ") : "";
 }
 
 function generatorRowPayload(rows) {
@@ -255,7 +275,7 @@ function openTextValues(block, quick, anchor) {
       };
       tr.insertCell().append(label);
       tr.insertCell().append(make("code",JSON.stringify(row.value)));
-      tr.insertCell().textContent = [`${row.value.length} UTF-16 units`,...(row.tags ?? [])].join(" · ");
+      tr.insertCell().textContent = [`${row.value.length} UTF-16 units`,describeRowLineage(row)].filter(Boolean).join(" · ");
       if (assertion.value) {
         const cell = tr.insertCell();
         if (choose.checked) {
@@ -281,7 +301,38 @@ function openTextValues(block, quick, anchor) {
     renderRows();
   };
 
-  let config;
+  let config, editEpoch = 0;
+  const quickForm = make("fieldset");
+  const quickNotice = make("p",null,"muted");
+  const overrides = {};
+  const settingNames = ["preset","required","min","max","pattern"];
+  const identity = {
+    suiteId:initial.suiteId,field:{
+      pageUrl:target.page,elementId:target.id,fingerprint:target.targetIdentity,revision:String(target.revision),kind:field.kind,
+    },
+  };
+  const quickContext = () => ({...identity,overrides:{...overrides}});
+  const sourceNotes = new Map();
+  function showResolution(settings,resolution,apply) {
+    for (const key of settingNames) {
+      const raw = key === "pattern" ? settings.pattern?.source : settings[key];
+      if (apply) config.fields[key].value = raw === undefined ? "" : String(raw);
+      const display = raw === undefined ? "Unknown" : key === "pattern" ? JSON.stringify(raw) : String(raw);
+      const source = resolution.selected[key];
+      sourceNotes.get(key).textContent = display + (source === "unknown" ? "" : " · " + generatorSourceLabels[source]);
+    }
+    config.fields.patternSupport.value = settings.pattern?.support ?? "review";
+    config.update();
+    const reasons = {
+      stale:"catalogue revision is stale",identity:"field identity does not match",unconfirmed:"source is unconfirmed",
+    };
+    quickNotice.textContent = [
+      resolution.conflicts.length ? "Sources differ for " + resolution.conflicts.join(", ") + ". Review the effective settings above." : "",
+      ...resolution.excluded.map(({source,reason}) => `${generatorSourceLabels[source]} excluded because ${reasons[reason]}.`),
+      settings.pattern?.support === "review" ? "The pattern requires review. It will not be used to generate matching values." : "",
+    ].filter(Boolean).join(" ");
+    quickNotice.className = quickNotice.textContent ? "note" : "muted";
+  }
   const datasetName = make("input");
   datasetName.type = "text";
   datasetName.autocomplete = "off";
@@ -289,17 +340,14 @@ function openTextValues(block, quick, anchor) {
   datasetName.setAttribute("aria-label","Dataset name");
   async function savePreview(name) {
     if (!preview) throw Error("Preview the generated values first.");
-    const observed = { min:field.min,max:field.max,required:field.required,pattern:field.pattern };
-    const overrides = Object.fromEntries(Object.entries({
-      min:preview.config.min,max:preview.config.max,required:preview.config.required,pattern:preview.config.pattern?.source,
-    }).filter(([key,value]) => value !== undefined && observed[key] !== value));
-    return generatorRequest("save",{dataset:{
-      name,config:preview.config,rows:generatorRowPayload(rows),
-      provenance:{
-        field:{ pageUrl:target.page,elementId:target.id,fingerprint:target.targetIdentity,revision:String(target.revision),kind:field.kind },
-        observed, overrides,
-      },
-    }});
+    const existing = !name && dataset ? {id:dataset.datasetId,revision:dataset.revision,hash:dataset.contentHash} : undefined;
+    quickForm.disabled = true;
+    try {
+      return await generatorRequest("quick-save",{quick:quickContext(),config:preview.config,
+        selection:{name,digest:preview.digest,saved:existing}});
+    } finally {
+      quickForm.disabled = false;
+    }
   }
 
   footer.append(generatorButton("Use values",() => operation(async () => {
@@ -315,7 +363,8 @@ function openTextValues(block, quick, anchor) {
       return { id, expected };
     });
     if (assertion.value && !confirm("Use these reviewed expected results for the selected rows?")) return;
-    const pinned = dataset ?? await savePreview();
+    const pinned = quick ? await savePreview() : dataset;
+    if (!pinned) throw Error("Open a dataset revision first.");
     if (!dialog.open || draft !== initial || currentBlock(block.key)?.target?.targetIdentity !== target.targetIdentity)
       throw Error("The working copy changed. Reopen this step.");
     remember();
@@ -330,11 +379,53 @@ function openTextValues(block, quick, anchor) {
   })));
   if (quick) {
     config = generatorFields({}, {quick:true,field});
-    content.append(config.node,generatorButton("Preview",() => operation(async () => {
-      preview = await generatorRequest("preview",{config:config.read()});
-      setRows(generatorRows(preview.cases));
-    })));
-    config.node.oninput = () => { if (preview) { preview = undefined; setRows([]); } };
+    quickForm.append(config.node);
+    config.fields.patternSupport.disabled = true;
+    for (const key of settingNames) {
+      const note = make("small",null,"muted");
+      note.id = "quick-setting-" + key;
+      config.fields[key].setAttribute("aria-describedby",note.id);
+      config.fields[key].parentElement.append(note);
+      sourceNotes.set(key,note);
+    }
+    function invalidatePreview() {
+      editEpoch++;
+      preview = undefined;
+      setRows([]);
+    }
+    function editSettings(event) {
+      const key = settingNames.find(name => config.fields[name] === event.target);
+      if (key) {
+        const value = event.target.value;
+        const parsed = value === "" ? null : key === "min" || key === "max" ? Number(value) :
+          key === "required" ? value === "true" : value;
+        overrides[key] = parsed;
+        sourceNotes.get(key).textContent = (parsed === null ? "Unknown" : String(parsed)) + " · Your override";
+        if (key === "pattern") config.fields.patternSupport.value = /^[A-Za-z0-9]+$/.test(value) ? "literal-v1" : "review";
+      }
+      invalidatePreview();
+    }
+    config.node.oninput = editSettings;
+    config.node.onchange = editSettings;
+    async function loadSources(reset) {
+      if (reset) {
+        for (const key of settingNames) delete overrides[key];
+        invalidatePreview();
+      }
+      const epoch = editEpoch;
+      const result = await generatorRequest("quick-context",{quick:quickContext()});
+      if (dialog.open && epoch === editEpoch) showResolution(result.settings,result.resolution,true);
+    }
+    content.append(quickForm,quickNotice,generatorButton("Reset inherited settings",() => operation(() => loadSources(true))),
+      generatorButton("Preview",() => operation(async () => {
+        const epoch = editEpoch;
+        const result = await generatorRequest("preview",{quick:quickContext(),config:config.read()});
+        if (!dialog.open || epoch !== editEpoch) return;
+        preview = result;
+        showResolution(result.config,result.resolution,true);
+        setRows(generatorRows(preview.cases));
+      })));
+    void operation(() => loadSources(false));
     footer.append(datasetName,generatorButton("Save to Generators",() => operation(async () => {
       if (!datasetName.value.trim()) throw Error("Enter a dataset name.");
       dataset = await savePreview(datasetName.value);
@@ -538,6 +629,23 @@ document.addEventListener("open-generators", () => {
   function render() {
     results.replaceChildren();
     const active = generated ?? saved?.generated;
+    if (saved && !generated) {
+      const provenance = saved.provenance;
+      if (provenance?.resolution) {
+        const details = make("details",null,"workspace-help");
+        const list = make("ul");
+        for (const [key,source] of Object.entries(provenance.resolution.selected)) {
+          const value = key === "pattern" ? active.config.pattern?.source : active.config[key];
+          list.append(make("li",`${key} · ${value === undefined ? "Unknown" : JSON.stringify(value)} · ${generatorSourceLabels[source]}`));
+        }
+        details.append(make("summary",`Saved generation sources · v${saved.revision}`),list);
+        if (provenance.resolution.conflicts.length) details.append(make("p","Sources differed for " + provenance.resolution.conflicts.join(", ") + "."));
+        for (const entry of provenance.resolution.excluded) details.append(make("p",`${generatorSourceLabels[entry.source]} excluded · ${entry.reason}`));
+        results.append(details);
+      } else if (provenance) {
+        results.append(make("p","Per-setting sources are unavailable for this saved revision.","muted"));
+      }
+    }
     if (active?.omitted.length) results.append(generatorOmissions(active));
     if (!rows.length) return;
     const table = make("table",null,"generator-table");
@@ -566,8 +674,11 @@ document.addEventListener("open-generators", () => {
           invalidEdits.delete(row.rowId);
           input.setCustomValidity("");
           if (value === row.value) return;
+          const original = active?.cases?.find(item => item.caseId === row.caseId);
+          if (row.origin === "generated") row.lineageTags = row.tags;
           row.value = value;
-          row.origin = row.caseId ? "edited" : "manual";
+          row.origin = !row.caseId ? "manual" : original?.value === value ? "generated" : "edited";
+          row.tags = row.origin === "generated" ? row.lineageTags ?? [] : [];
           dirty = true;
           input.setCustomValidity("");
           render();
@@ -579,10 +690,11 @@ document.addEventListener("open-generators", () => {
         }
       };
       tr.insertCell().append(input);
-      const tags = row.tags?.join(", ");
+      const tags = describeRowLineage(row);
       tr.insertCell().textContent = [
         `${row.value.length} UTF-16 · ${[...row.value].length} points · ${new TextEncoder().encode(row.value).length} bytes`,
-        row.origin,tags,counts.get(row.value) > 1 ? "Duplicate value" : "",
+        row.origin,tags,row.origin === "edited" && describeCurrentConstraints(row.value,active?.config),
+        counts.get(row.value) > 1 ? "Duplicate value" : "",
       ].filter(Boolean).join(" · ");
       const order = make("div",null,"generator-row-actions");
       for (const [offset,caption] of [[-1,"Up"],[1,"Down"]]) {

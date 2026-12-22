@@ -4,6 +4,8 @@ import { DatasetError, DatasetStore, datasetIdSchema, datasetRevisionSchema } fr
 import { generateText } from "./generators/text.js";
 import { MAX_DATASET_BYTES } from "./generators/contracts.js";
 import { textExport } from "./generators/exports.js";
+import { createQuickTextGenerator } from "./quick-text-generator.js";
+import { TextMetadataError, type TextFieldMetadataProvider } from "./text-field-metadata.js";
 import { existsSync, type Dirent } from "node:fs";
 import { mkdir, readFile, readdir, rm, unlink, writeFile, rmdir } from "node:fs/promises";
 import { loadEnvFile } from "node:process";
@@ -300,7 +302,11 @@ function failureShareDetails(report: RunReport, diagnosis: ReturnType<typeof dia
  * there is deliberately no public-network listener or user authentication.
  */
 export async function createReviewServer(outputDir = "generated", suppliedBrowser?: Browser, groqOverride?: ModelProvider, discoveryVaultKey?: string,
-  authenticationDiscovery = false, { experimentalMemory = false, advancedDiscovery: guidedDiscoveryOptIn = false, manualCredentialDiscovery = false, elementTargetReview = false } = {}) {
+  authenticationDiscovery = false, { experimentalMemory = false, advancedDiscovery: guidedDiscoveryOptIn = false,
+    manualCredentialDiscovery = false, elementTargetReview = false, textFieldMetadata }: {
+      experimentalMemory?:boolean; advancedDiscovery?:boolean; manualCredentialDiscovery?:boolean;
+      elementTargetReview?:boolean; textFieldMetadata?:TextFieldMetadataProvider;
+    } = {}) {
   // Only an isolated server created for tests or benchmarks can opt in.
   const advancedDiscovery = experimentalMemory && guidedDiscoveryOptIn;
   const authenticationDiscoveryEnabled = experimentalMemory && authenticationDiscovery;
@@ -1052,6 +1058,21 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       return {pages:[flow,...continuation]};
     },
   });
+  async function suiteTargets(suiteId:string,url:string) {
+    const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(),suiteId);
+    if (!membership.pages.some(page => page.url === url))
+      throw new DiscoveryElementStoreError(400,"Choose a page in this suite.");
+    return manualFlows.draftTargets(url);
+  }
+  const quickText = createQuickTextGenerator({
+    workspace:savedDir,datasets,provider:textFieldMetadata,
+    loadTarget:async ({suiteId,field}) => {
+      const targets = await suiteTargets(suiteId,field.pageUrl);
+      if (String(targets.elementRevision) !== field.revision) return;
+      return targets.elements.find(target => target.id === field.elementId &&
+        target.targetIdentity === field.fingerprint && target.actions.some(action => action.id === "fill"))?.textFieldFacts;
+    },
+  });
   const visual = createVisualStorage(savedDir,visualSources, (name,url,id)=>assertUniqueName(name,url,undefined,undefined,id),savedFlowTests,async ({definition,bindings},ms)=>{
     const [click,boundary]=bindings as [{target:import("./discovery-flow-run-policy.js").FlowTarget},
       {transition:import("./runner.js").ReviewedFlowTransition}];
@@ -1159,6 +1180,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         const resolved = resolveIterations(item.graph,item,plan);
         return runIterations({
           startedAt:job.startedAt,approvalDigest:job.revisionDigest,plan,resolved,signal:controller.signal,
+          onTerminal:() => { job.controller = undefined; },
           execute:async (row,observe,unsafe) => {
             const {targets,capture} = resolveInstructions(row);
             return runDiscoveryFlow(row.definition,base.href,targets,suppliedBrowser,timeoutMs,{
@@ -1285,7 +1307,15 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           const offset = typeof input.offset === "number" && Number.isSafeInteger(input.offset) && input.offset >= 0 ? input.offset : 0;
           const limit = 100;
           switch (input.operation) {
+            case "quick-context":
+              json(res,200,await serializePersistence(() => quickText.prefill(input.quick)));
+              return;
             case "preview": {
+              if (input.quick !== undefined) {
+                const { generated,provenance,digest } = await serializePersistence(() => quickText.materialize(input.quick,input.config));
+                json(res,200,{...generated,resolution:provenance.resolution,digest});
+                return;
+              }
               const result = generateText(input.config);
               if (Buffer.byteLength(JSON.stringify(result)) > MAX_DATASET_BYTES) {
                 throw new DatasetError("The preview exceeds 8 MiB. Reduce the case count or value limits.", 413);
@@ -1295,6 +1325,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
             }
             case "save":
               json(res, 200, await datasets.save(input.dataset));
+              return;
+            case "quick-save":
+              json(res,200,await serializePersistence(() => quickText.save(input.quick,input.config,input.selection)));
               return;
             case "validate": {
               const revision = await datasets.save(input.dataset,true);
@@ -1334,8 +1367,9 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
         } catch (error) {
           const errors = error && typeof error === "object" && "issues" in error && Array.isArray(error.issues) ? error.issues : [];
           const problem = errors[0];
-          json(res, error instanceof DatasetError ? error.status : problem ? 400 : 500, {
-            error: error instanceof DatasetError ? error.message :
+          const known = error instanceof DatasetError || error instanceof DiscoveryElementStoreError || error instanceof TestSuiteStoreError;
+          json(res, known ? error.status : error instanceof TextMetadataError || problem ? 400 : 500, {
+            error: known || error instanceof TextMetadataError ? error.message :
               problem ? [problem.path.join("."), problem.message].filter(Boolean).join(" · ") :
               "The generator could not complete this operation. Check workspace storage and the data size.",
           });
@@ -1522,12 +1556,7 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
           return;
         }
         try {
-          const result = await serializePersistence(async () => {
-            const membership = await testSuites.pageMembership(await discoveryUrlGroups.readCatalogue(), suiteId);
-            if (!membership.pages.some(page => page.url === url))
-              throw new DiscoveryElementStoreError(400, "Choose a page in this suite.");
-            return manualFlows.draftTargets(url);
-          });
+          const result = await serializePersistence(() => suiteTargets(suiteId,url));
           json(res, 200, result);
         } catch (error) {
           const known = error instanceof TestSuiteStoreError || error instanceof DiscoveryElementStoreError;
@@ -3256,7 +3285,8 @@ export async function createReviewServer(outputDir = "generated", suppliedBrowse
       if (path === "/api/run/cancel") {
         const id=(body as {id?:string})?.id;
         const job=id && jobs.get(id);
-        if (!job || id!==activeRun || !job.controller || job.report || job.state!=="running") {
+        if (!job || id!==activeRun || !job.controller || job.controller.signal.aborted ||
+            job.report && job.report.iterationGroup?.completion !== "running" || job.state!=="running") {
           json(res,409,{error:"This individual run is no longer active."}); return;
         }
         job.controller.abort();
