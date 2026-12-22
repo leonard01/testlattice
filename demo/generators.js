@@ -633,6 +633,7 @@ document.addEventListener("open-generators", () => {
   }
 
   function render() {
+    removeSelected.disabled = !chosen.size;
     results.replaceChildren();
     const active = generated ?? saved?.generated;
     if (saved && !generated) {
@@ -667,7 +668,10 @@ document.addEventListener("open-generators", () => {
       selected.type = "checkbox";
       selected.checked = chosen.has(row.rowId);
       selected.setAttribute("aria-label",`Select row ${index + 1}`);
-      selected.onchange = () => { if (selected.checked) chosen.add(row.rowId); else chosen.delete(row.rowId); };
+      selected.onchange = () => {
+        if (selected.checked) chosen.add(row.rowId); else chosen.delete(row.rowId);
+        removeSelected.disabled = !chosen.size;
+      };
       tr.insertCell().append(selected);
       const input = make("textarea");
       input.autocomplete = "off";
@@ -754,8 +758,18 @@ document.addEventListener("open-generators", () => {
       return act(callback);
     });
   }
+  const removeSelected = generatorButton("Remove selected",() => {
+    if (pending || !chosen.size) return;
+    rows = rows.filter(row => !chosen.has(row.rowId));
+    for (const id of chosen) invalidEdits.delete(id);
+    chosen.clear();
+    dirty = true;
+    page = Math.max(0,Math.min(page,Math.ceil(rows.length / generatorPageSize)-1));
+    render();
+  });
   rowActions.append(
     generatorButton("Save dataset",() => act(() => save()),""),
+    generatorButton("Save as new",() => act(() => save(true))),
     generatorButton("Add row",() => act(() => {
       if (rows.length >= 5000) throw Error("Datasets support up to 5,000 rows.");
       rows.push({rowId:crypto.randomUUID(),value:"",origin:"manual"});
@@ -763,20 +777,11 @@ document.addEventListener("open-generators", () => {
       page = Math.floor((rows.length - 1) / generatorPageSize);
       render();
     })),
-    generatorButton("Remove selected",() => {
-      if (pending || !chosen.size) return;
-      rows = rows.filter(row => !chosen.has(row.rowId));
-      for (const id of chosen) invalidEdits.delete(id);
-      chosen.clear();
-      dirty = true;
-      page = Math.max(0,Math.min(page,Math.ceil(rows.length / generatorPageSize)-1));
-      render();
-    }),
+    removeSelected,
     generatorButton("Validate rows",() => act(async () => {
       const result = await generatorRequest("validate",{dataset:draftDataset(false,false)});
       feedback.textContent = `${result.count} rows valid for storage · ${result.duplicates} rows with duplicate values.`;
     })),
-    generatorButton("Save as new",() => act(() => save(true))),
     exportTrigger,exportPanel,
   );
   exportPanel.append(

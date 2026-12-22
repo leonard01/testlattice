@@ -6,7 +6,7 @@ import type {Group} from "./visual-graph.js";
 import { normalizeIterationText } from "./iteration-contract.js";
 import { draftProblem, rowTextLabel } from "../demo/visual-model.js";
 import { transitionProblem } from "../demo/visual-graph.js";
-import { authoredStepSchema, resolveOrdinarySteps, type createManualDiscoveryFlowStore, type ResolvedManualFlow } from "./manual-discovery-flow-store.js";
+import { authoredStepSchema, datasetFillTemplateSchema, resolveOrdinarySteps, type createManualDiscoveryFlowStore, type ResolvedManualFlow } from "./manual-discovery-flow-store.js";
 import type { createDiscoveryElementStore } from "./discovery-element-store.js";
 import { mapManualFlow } from "./manual-discovery-flow-verification.js";
 import { assertCredentialsReviewed, requireHumanCredentialValues } from "./credential-guard.js";
@@ -195,16 +195,22 @@ export async function compileVisual(graph:Graph, sources: Sources, id:string, ve
     const target = catalogue?.elements.find(t => t.id === b.target?.id);
     if (b.target) check(target && target.name === b.target.name && target.type === b.target.type,
       prefix + "Reselect the saved element.");
-    const issue = draftProblem({...b,target:target && {...target,...b.target}},catalogue,previous,!!verification && !next || !!next && (next.kind !== "Page transition" || next.mode === "interaction" && (!!order[index+2] || reviewing || !!verification)));
+    const datasetFill = !reviewing && !verification && graph.iterations?.fill === b.key && b.action === "fill";
+    const hasNext = !!verification && !next || !!next && (next.kind !== "Page transition" ||
+      next.mode === "interaction" && (!!order[index+2] || reviewing || !!verification));
+    const issue = draftProblem({...b,target:target && {...target,...b.target}},catalogue,previous,hasNext,datasetFill);
     check(!issue, prefix + issue);
     const action = b.kind === "Action";
     if (action || b.assertion === "find-text" || b.assertion === "assert-new-text") {
       fields(b,action ? ["target","action","value","timeoutMs","waitForNextMs"] :
         ["assertion","expected",...(b.assertion === "find-text" ? ["scope","region","rowTextFrom"] : ["afterKey"])]);
-      const parsed = authoredStepSchema.safeParse({id:stepId(b.key), ...(action ?
+      const sourceValue = rowSource?.value ?? "";
+      const step = {id:stepId(b.key), ...(action ?
         {elementId:target?.id,action:b.action,...(b.value!==undefined && {value:b.value}),timeoutMs:b.timeoutMs,waitForNextMs:b.waitForNextMs} :
-        {action:b.assertion,value:rowSource ? normalizeIterationText(rowSource.value ?? "") : b.expected,...(b.region && {region:b.region}),...(b.scope === "heading" && {target:"heading"}),
-          ...(b.afterKey && {afterStepId:stepId(b.afterKey)})})});
+        {action:b.assertion,value:rowSource ? normalizeIterationText(sourceValue.length <= 500 ? sourceValue : "") : b.expected,...(b.region && {region:b.region}),...(b.scope === "heading" && {target:"heading"}),
+          ...(b.afterKey && {afterStepId:stepId(b.afterKey)})})};
+      const authored = authoredStepSchema.safeParse(step);
+      const parsed = datasetFill && !authored.success ? datasetFillTemplateSchema.safeParse({...step,value:""}) : authored;
       check(parsed.success, prefix + "Check the interaction, timing and expected value.");
       const saved = target ? await sources.recall({url:page}) : undefined;
       check(!saved || saved.revision === catalogue?.elementRevision, prefix + "Element revision changed.");

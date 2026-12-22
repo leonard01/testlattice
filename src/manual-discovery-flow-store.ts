@@ -23,6 +23,8 @@ const interactionIdentity = stepIdentity.extend({
   waitForNextMs: flowTiming,
   targetSourceUrl: z.string().refine(url => canonicalDiscoveryPageURL(url) === url).optional(),
 });
+// A graphical dataset template receives its input from sealed rows at execution.
+export const datasetFillTemplateSchema = interactionIdentity.extend({action: z.literal("fill"), value: z.literal("")}).strict();
 const interactionValue = z.string().max(500).refine(value => !!value.trim());
 const numberValue = z.string().max(500).regex(/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/)
   .refine(value => Number.isFinite(Number(value)));

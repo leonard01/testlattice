@@ -369,10 +369,15 @@ test("#444 · current row whole-page assertion is reviewed, pinned and observed 
     await command("Add action");
     await field("Saved element").selectOption({label:"Project query (Text field)"});
     await field("Interaction").selectOption("fill");
-    await field("Input value").fill("Manual");
+    await expect(field("Input value")).toHaveValue("");
     await command("Add action");
     await field("Saved element").selectOption({label:"Search projects (Button)"});
     await field("Interaction").selectOption("click");
+    await command("Add verification");
+    await field("Expected text").fill("Project search");
+    const missingManual = await validate();
+    expect(missingManual.status()).toBe(409);
+    expect((await missingManual.json()).error).toMatch(/nonblank value/i);
 
     await selectNode(1);
     const quick = page.getByRole("dialog",{name:"Generate test values"});
@@ -393,19 +398,31 @@ test("#444 · current row whole-page assertion is reviewed, pinned and observed 
     const dataset = await quickOperation("Save to Generators","quick-save");
     for (const value of work) await quick.getByRole("row").filter({hasText:JSON.stringify(value)}).getByRole("checkbox").check();
     await quickOperation("Use values","quick-save");
+    await expect(field("Input value")).toHaveValue("");
     await selectNode(2);
     await buttonIn(builder,"Add verification").click();
     await page.getByRole("dialog",{name:"Add verification"}).getByRole("button",{name:checkTitle,exact:true}).click();
     await expect(builder.locator("#vb-properties")).toContainText("Current row from Enter text on Project query");
-    await command("Add verification");
-    await field("Expected text").fill("Project search");
-
     const quickValidation = await validate();
     expect(quickValidation.ok(),await quickValidation.text()).toBeTruthy();
     const {iterationPreview:preview} = await quickValidation.json();
     const resolved = (rows:typeof preview) => rows.map((row:{steps:{expected?:string;expectedSource?:string}[]}) =>
       row.steps.find(step => step.expectedSource)?.expected);
     expect(resolved(preview)).toEqual(["Alpha","Beta","Gamma"]);
+    const approveRows = async () => {
+      page.once("dialog",dialog => dialog.accept());
+      const approval = page.waitForResponse(r => r.url().endsWith("/visual-drafts/approve"));
+      await command("Approve");
+      const response = await approval;
+      expect(response.ok(),await response.text()).toBeTruthy();
+      return (await response.json()).record;
+    };
+    const quickApproval = await approveRows();
+    expect(quickApproval.version).toBe(1);
+    await selectNode(1);
+    page.once("dialog",dialog => dialog.accept());
+    await buttonIn(builder,"Use manual value").click();
+    await expect(field("Input value")).toHaveValue("");
 
     const edited = async (baseRevision:number, replacements:Record<string,string>) => {
       const response = await api("generators",{operation:"save",dataset:{
@@ -445,18 +462,16 @@ test("#444 · current row whole-page assertion is reviewed, pinned and observed 
       expect(invalid.status()).toBe(409);
       expect((await invalid.json()).error).toMatch(/Row 1 needs visible text.*collapse/i);
     }
-    await pick(dataset.revision,work);
+    const restoredRows = await edited(blankRows.revision,{});
+    await pick(restoredRows.revision,work);
+    await expect(field("Input value")).toHaveValue("");
     const accepted = await validate();
     expect(accepted.ok(),await accepted.text()).toBeTruthy();
     expect(resolved((await accepted.json()).iterationPreview)).toEqual(["Alpha","Beta","Gamma"]);
-    page.once("dialog",dialog => dialog.accept());
-    const approval = page.waitForResponse(r => r.url().endsWith("/visual-drafts/approve"));
-    await command("Approve");
-    const response = await approval;
-    expect(response.ok(),await response.text()).toBeTruthy();
-    const {record} = await response.json();
-    await edited(blankRows.revision,{"  Alpha ":"Different",Beta:"Changed",Gamma:"Latest"});
-    await command("Run approved v1");
+    const record = await approveRows();
+    expect(record.version).toBe(2);
+    await edited(restoredRows.revision,{"  Alpha ":"Different",Beta:"Changed",Gamma:"Latest"});
+    await command("Run approved v2");
     const dialog = page.getByRole("dialog",{name:"Run approved revision"});
     const started = page.waitForResponse(r => r.url().endsWith("/api/run") && r.request().method() === "POST");
     await buttonIn(dialog,"Run this revision").click();
@@ -466,14 +481,14 @@ test("#444 · current row whole-page assertion is reviewed, pinned and observed 
     const result = async () => (await request.get(app+"/api/runs/"+id)).json();
     await expect.poll(async () => (await result()).state,{timeout:45000}).toBe("finished");
     const {report} = await result();
-    expect(report.iterationGroup.datasetRevision).toBe(dataset.revision);
+    expect(report.iterationGroup.datasetRevision).toBe(restoredRows.revision);
     const rows = report.iterationGroup.rows;
     expect(rows.map((row:{verdict:string}) => row.verdict)).toEqual(["passed","assertion-failed","passed"]);
     expect(rows.map((row:{assertionId:string;steps:{id:string;expected?:string}[]}) =>
       row.steps.find(step => step.id === row.assertionId)?.expected)).toEqual(["Alpha","Beta","Gamma"]);
     expect(rows[2].steps).toContainEqual(expect.objectContaining({expected:"Project search",status:"passed"}));
     expect(submitted).toEqual(work);
-    await info.attach("444-approval-and-run",{contentType:"application/json",body:JSON.stringify({record,preview,submitted,report},null,2)});
+    await info.attach("444-approval-and-run",{contentType:"application/json",body:JSON.stringify({quickApproval,record,preview,submitted,report},null,2)});
   } finally {
     await close(server);
     await close(fixture);
@@ -490,6 +505,8 @@ test("#442, R-02 and IA-03/04 · Generators toolbar and consistent row provenanc
     await page.goto(app);
     await button(page,"Generators").click();
     const workspace = page.locator("#generators-panel");
+    const remove = buttonIn(workspace,"Remove selected");
+    await expect(remove).toBeDisabled();
     const edit = async (index:number,value:string) => {
       const input = workspace.getByLabel(`Value for row ${index}`,{exact:true});
       await input.fill(JSON.stringify(value));
@@ -510,6 +527,11 @@ test("#442, R-02 and IA-03/04 · Generators toolbar and consistent row provenanc
       await buttonIn(workspace,"Add row").click();
       await edit(await workspace.getByRole("row").count()-1,value);
     }
+    const firstRow = workspace.getByLabel("Select row 1",{exact:true});
+    await firstRow.check();
+    await expect(remove).toBeEnabled();
+    await firstRow.uncheck();
+    await expect(remove).toBeDisabled();
     expect((await response("Save dataset","save")).status()).toBe(400);
     for (const format of ["JSON","CSV","TXT"]) {
       const result = await response("Export "+format,"export");
@@ -578,6 +600,7 @@ test("#442, R-02 and IA-03/04 · Generators toolbar and consistent row provenanc
     await expect(workspace.getByRole("status")).toContainText("Opened revision 3");
     await expect(details(1)).toHaveText(beforeSave);
     await expect(details(2)).toHaveText(editedDetails);
+    await expect(workspace.locator('[aria-label="Dataset results actions"] > button').nth(1)).toHaveText("Save as new");
     const duplicate = await response("Save as new","save");
     const duplicateData = await duplicate.json();
     expect(duplicate.ok(),duplicateData.error).toBeTruthy();
@@ -612,6 +635,11 @@ test("#442, R-02 and IA-03/04 · Generators toolbar and consistent row provenanc
       await expect(menu).toBeHidden();
       await expect(exportButton).toBeFocused();
     }
+    const previousCount = await workspace.getByRole("row").count();
+    await firstRow.check();
+    await remove.click();
+    await expect(workspace.getByRole("row")).toHaveCount(previousCount - 1);
+    await expect(remove).toBeDisabled();
     await info.attach("r-02-provenance-evidence",{contentType:"application/json",body:JSON.stringify({
       approvedSelection:downloadedValues,original:originalData.rows[0],edited:revised.rows[0],
       restored:restored.rows[0],remainedEdited:restored.rows[1],beforeSave,editedDetails,

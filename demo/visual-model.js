@@ -111,13 +111,14 @@ export function targetProblem(block, catalogue) {
 
 // Mirror the input constraints of authoredStepSchema. Parity tests exercise
 // these client hints against the canonical schemas, including invalid values.
-function actionProblem(block, hasNext) {
+function actionProblem(block, hasNext, datasetFill) {
   const option = interaction(block);
   if (!option) return "Choose an available interaction.";
   for (const time of [block.timeoutMs, block.waitForNextMs])
     if (time !== undefined && ![1000, 3000, 5000, 10000, 15000].includes(time))
       return "Choose a supported time or Default.";
   if (!hasNext && block.waitForNextMs !== undefined) return "Add a following step or clear the maximum wait.";
+  if (datasetFill && option.id === "fill") return "";
   if (!option.needsValue) return block.value === undefined ? "" : "Clear the unused input.";
   const value = block.value;
   if (typeof value !== "string" || !value.trim() || value.length > 500) return "Enter a nonblank value up to 500 characters.";
@@ -139,11 +140,11 @@ export const locatorLabels = {
 };
 export const roles = ["button", "textbox", "checkbox", "radio", "combobox", "heading", "status", "listitem"];
 
-export function draftProblem(block, catalogue, previous, hasNext = false) {
+export function draftProblem(block, catalogue, previous, hasNext = false, datasetFill = false) {
   if (block.kind === "Reusable flow") return block.view ? "" : "Choose a saved flow.";
   if (!block.page) return "Choose a suite page.";
   if (block.kind === "Page transition") return "Destination configuration is unavailable in this preview.";
-  if (block.kind === "Action") return targetProblem(block, catalogue) || actionProblem(block, hasNext);
+  if (block.kind === "Action") return targetProblem(block, catalogue) || actionProblem(block, hasNext, datasetFill);
   const { assertion, expected, by, locator } = block;
   if (!Object.hasOwn(checks, assertion)) return "Choose an assertion.";
   if (assertion === "assert-url") {
